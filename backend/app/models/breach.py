@@ -79,12 +79,12 @@ class Breach(Base, UUIDMixin, TimestampMixin):
     #: When the source last reported this incident. A row's facts can be unchanged
     #: for months while the incident is still arriving in every scan, and "is this
     #: still current?" is a different question from "did it change?" (WI-08, WI-11).
-    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: When the source first confirmed the incident. Distinct from ``last_seen_at``
     #: and from ``attributes.is_verified``: the flag is the source's standing
     #: statement, and this is the moment it became true, which is what an operator
     #: reconstructing a timeline needs (WI-11).
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property
     def metadata_incomplete(self) -> bool:
@@ -135,8 +135,8 @@ class BreachCatalogue(Base, UUIDMixin, TimestampMixin):
     #: The source's own catalogue timestamps: when it added the incident, and when
     #: it last changed it. Distinct from this row's ``created_at``/``updated_at``,
     #: which are when *we* first saw and last refreshed it.
-    added_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    modified_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    added_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    modified_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pwn_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     data_classes: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     attributes: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)

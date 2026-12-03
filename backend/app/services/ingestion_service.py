@@ -982,6 +982,16 @@ async def _ingest_dns_batch(db, *, connector, findings, job_id, finding_kind, re
                 payload=arrivals[index][1]["payload"],
                 dedup=arrivals[index][1]["dedup"],
             )
+    from app.services.tls_identity_service import CERTIFICATE_SOURCES, project_observations
+
+    if source in CERTIFICATE_SOURCES:
+        try:
+            async with db.begin_nested():
+                await project_observations(db)
+        except Exception:
+            # Projection is idempotent and also runs in the nightly sweep; a
+            # projection hiccup must never discard ingested DNS observations.
+            pass
     return result
 
 

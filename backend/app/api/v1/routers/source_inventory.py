@@ -187,7 +187,6 @@ async def exposure(request: Request, source: str | None = Query(None, pattern="^
         conditions.append(SourceObservation.source == source)
     total = (await db.execute(select(func.count(SourceObservation.id)).where(*conditions))).scalar_one()
     rows = list((await db.execute(select(SourceObservation).where(*conditions).order_by(SourceObservation.last_seen_at.desc()).offset((page-1)*size).limit(size))).scalars())
-    await AuditLogger.emit_background(db, action="source.observations.list", user_id=user.id, ip_address=extract_ip(request), details={"module": "exposure", "total": total})
     return ExposureObservationListResponse(
         items=[
             ExposureObservationResponse(
@@ -290,7 +289,6 @@ async def promote_exposure_observation(observation_id: uuid.UUID, request: Reque
 async def phishing_evidence(candidate_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_db), user=Depends(require_active_account)):
     if await db.get(PhishingDomain, candidate_id) is None:
         raise HTTPException(404, "Candidate not found")
-    await AuditLogger.emit_background(db, action="source.observations.list", user_id=user.id, ip_address=extract_ip(request), details={"module": "phishing", "candidate_id": str(candidate_id)})
     rows = list((await db.execute(select(SourceObservation).where(SourceObservation.candidate_id == candidate_id).order_by(SourceObservation.last_seen_at.desc()).limit(200))).scalars())
     return PhishingEvidenceResponse(
         items=[

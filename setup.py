@@ -1126,10 +1126,111 @@ class Answers:
     api_keys: Dict[str, str] = field(default_factory=dict)
     require_mfa: bool = False
     keep_defaults: bool = True
+    #: Optional IPv4 /16 parent network (e.g. `172.30.0.0/16`) used to derive
+    #: OPENDRP_NETWORK_SUBNET and its edge/data/connector /24 subnets.
+    subnet: str = ""
     #: Keys the operator named on the command line. In `--repair` mode these are
     #: applied even when a value already exists, because an explicit flag is an
     #: instruction rather than a gap being filled.
     explicit: Set[str] = field(default_factory=set)
+
+
+def derive_subnets(parent_cidr: str) -> Optional[Dict[str, str]]:
+    """Derive the four OpenDRP Compose subnet vars from an IPv4 /16 network."""
+    try:
+        net = ipaddress.ip_network(parent_cidr.strip(), strict=True)
+    except ValueError:
+        return None
+    if not isinstance(net, ipaddress.IPv4Network) or net.prefixlen != 16:
+        return None
+    octets = str(net.network_address).split(".")
+    prefix = f"{octets[0]}.{octets[1]}"
+    return {
+        "OPENDRP_NETWORK_SUBNET": str(net),
+        "OPENDRP_EDGE_SUBNET": f"{prefix}.10.0/24",
+        "OPENDRP_DATA_SUBNET": f"{prefix}.20.0/24",
+        "OPENDRP_CONNECTOR_SUBNET": f"{prefix}.30.0/24",
+    }
+
+
+def docker_network_overlap_warning(parent_cidr: str) -> Optional[str]:
+    """Warn if an existing non-OpenDRP Docker network overlaps ``parent_cidr``."""
+    parent = parse_network(parent_cidr)
+    if parent is None:
+        return None
+    try:
+        listed = subprocess.run(
+            ["docker", "network", "ls", "--format", "{{.Name}}"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if listed.returncode != 0:
+            return None
+        names = [
+            line.strip()
+            for line in listed.stdout.splitlines()
+            if line.strip() and not line.strip().startswith("opendrp-")
+        ]
+        if not names:
+            return None
+        inspected = subprocess.run(
+            [
+                "docker",
+                "network",
+                "inspect",
+                "--format",
+                "{{.Name}}={{range .IPAM.Config}}{{.Subnet}} {{end}}",
+                *names,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if inspected.returncode != 0:
+            return None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    used: List[ipaddress._BaseNetwork] = []
+    conflicts: List[str] = []
+    for line in inspected.stdout.splitlines():
+        if "=" not in line:
+            continue
+        name, raw_subnets = line.split("=", 1)
+        for token in raw_subnets.split():
+            net = parse_network(token)
+            if net is None:
+                continue
+            used.append(net)
+            if net.version == parent.version and net.overlaps(parent):
+                conflicts.append(f"{name} ({net})")
+    if not conflicts:
+        return None
+
+    suggestion = None
+    for second in range(30, 32):
+        candidate = ipaddress.IPv4Network(f"172.{second}.0.0/16")
+        if not any(u.version == 4 and u.overlaps(candidate) for u in used):
+            suggestion = str(candidate)
+            break
+    if suggestion is None:
+        for second in range(18, 30):
+            candidate = ipaddress.IPv4Network(f"172.{second}.0.0/16")
+            if not any(u.version == 4 and u.overlaps(candidate) for u in used):
+                suggestion = str(candidate)
+                break
+    hint = (
+        f" Re-run with `python setup.py --repair --subnet {suggestion}`."
+        if suggestion
+        else " Choose a free /16 range with `--subnet`."
+    )
+    return (
+        f"OPENDRP_NETWORK_SUBNET ({parent}) overlaps existing Docker network(s): "
+        f"{', '.join(conflicts)}.{hint}"
+    )
 
 
 def frontend_origin(answers: Answers) -> str:
@@ -1167,6 +1268,10 @@ def installation_values(answers: Answers) -> Dict[str, str]:
         "REQUIRE_MFA_FOR_ADMINS": "true" if answers.require_mfa else "false",
         **({"OPENDRP_VERSION": answers.release_version} if answers.release_version else {}),
     }
+    if answers.subnet:
+        derived = derive_subnets(answers.subnet)
+        if derived:
+            values.update(derived)
     return values
 
 
@@ -1724,6 +1829,11 @@ def run_check(
 
     env = EnvFile.read(target)
     findings: List[Finding] = []
+    overlap = docker_network_overlap_warning(
+        env.values.get("OPENDRP_NETWORK_SUBNET", "")
+    )
+    if overlap:
+        findings.append(Finding("warning", overlap))
     template_active = {
         line.split("=", 1)[0]
         for line in template.lines
@@ -1902,6 +2012,11 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     )
     parser.add_argument("--no-mfa", dest="mfa", action="store_false")
     parser.add_argument(
+        "--subnet",
+        default=None,
+        help="IPv4 /16 parent network for Compose bridges, for example 172.30.0.0/16",
+    )
+    parser.add_argument(
         "--no-compose-check",
         action="store_true",
         help="skip the `docker compose config` verification of the written file",
@@ -1938,6 +2053,16 @@ def answers_from_args(args: argparse.Namespace) -> Answers:
     if args.mfa is not None:
         answers.require_mfa = bool(args.mfa)
         answers.explicit.add("REQUIRE_MFA_FOR_ADMINS")
+    if args.subnet:
+        answers.subnet = args.subnet.strip()
+        answers.explicit.update(
+            {
+                "OPENDRP_NETWORK_SUBNET",
+                "OPENDRP_EDGE_SUBNET",
+                "OPENDRP_DATA_SUBNET",
+                "OPENDRP_CONNECTOR_SUBNET",
+            }
+        )
     return answers
 
 
@@ -2035,6 +2160,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "and the\nmoving `latest` tag is not allowed. The version this "
             "checkout declares could\nnot be read from backend/app/__init__.py, so "
             "name one here.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if answers.subnet and derive_subnets(answers.subnet) is None:
+        print(
+            f"--subnet expects an IPv4 /16 network (for example 172.30.0.0/16), got: {answers.subnet}",
             file=sys.stderr,
         )
         return 2

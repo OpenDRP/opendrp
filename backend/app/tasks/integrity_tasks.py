@@ -91,4 +91,10 @@ async def verify_audit_chain_task(self=None, *, full: bool = True) -> dict:
     except Exception as exc:
         log.error("audit_chain_emit_failed", err=str(exc)[:200])
 
+    if result.ok and result.truncated and full and self is not None:
+        try:
+            verify_audit_chain_task.apply_async(kwargs={"full": True}, countdown=5)
+        except Exception as exc:  # pragma: no cover - broker optional in unit tests
+            log.warning("audit_chain_continuation_schedule_failed", err=str(exc)[:200])
+
     return details

@@ -448,14 +448,13 @@ class TestApiFilter:
     ):
         await self._seed(db_session)
 
-        await client.get(
+        resp = await client.get(
             "/api/v1/breaches", params={"exposure_kind": "stealer_log"}, headers=auth_headers_viewer
         )
+        assert resp.status_code == 200
 
         rows = await _audit_rows(db_session, "breach.list")
-        assert rows, "the list read must leave an audit row"
-        assert rows[-1]["exposure_kind"] == "stealer_log"
-        assert rows[-1]["results"] == 1
+        assert rows == [], "routine breach listing must not pollute the audit chain"
 
 
 async def _never_called(*args, **kwargs):  # pragma: no cover - defensive

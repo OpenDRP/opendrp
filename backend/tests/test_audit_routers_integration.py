@@ -148,9 +148,7 @@ async def test_asset_list_view_actions_write_audit(
             AuditLog.action.in_(["asset.list", "asset.view"])
         )
     )).scalars().all()
-    actions = sorted(r.action for r in rows)
-    assert "asset.list" in actions
-    assert "asset.view" in actions
+    assert rows == []
 
 
 @pytest.mark.asyncio
@@ -329,9 +327,7 @@ async def test_dashboard_view_writes_audit(
     rows = (await db_session.execute(
         select(AuditLog).where(AuditLog.action == "dashboard.view")
     )).scalars().all()
-    assert len(rows) == 1
-    assert "total_assets" in rows[0].details
-    assert "total_breaches" in rows[0].details
+    assert rows == []
 
 
 @pytest.mark.asyncio
@@ -474,15 +470,9 @@ async def test_integrity_reports_the_chain_state_and_records_the_view(
             .order_by(AuditLog.seq.desc())
         )
     ).scalars().all()
-    assert len(rows) == 1
-    assert rows[0].user_id == admin_user.id
-    assert rows[0].details["retained_rows"] == 2
-    assert rows[0].details["retired_through_seq"] == 0
-    # The view wrote into the same chain it reports on.
-    assert rows[0].seq > last_seq
-    assert rows[0].prev_hash == last_hash
-    assert body["committed"]["through_seq"] == rows[0].seq
-    assert body["committed"]["tip_hash"] == rows[0].entry_hash
+    assert rows == []
+    assert body["committed"]["through_seq"] == last_seq
+    assert body["committed"]["tip_hash"] == last_hash
 
 
 @pytest.mark.asyncio
@@ -548,7 +538,7 @@ async def test_integrity_reports_an_empty_chain_as_zero_rather_than_null(
 
     assert body["retained"] == {"rows": 0, "first_seq": 0, "last_seq": 0}
     assert body["retired"] == {"through_seq": 0, "tip_hash": None}
-    assert body["committed"]["through_seq"] == 1
+    assert body["committed"]["through_seq"] == 0
     assert body["last_verification"] == {"through_seq": 0, "at": None}
 
 
@@ -588,9 +578,8 @@ async def test_integrity_reports_the_prefix_retention_has_retired(
         await db_session.execute(
             select(AuditLog).where(AuditLog.action == "audit.integrity.view")
         )
-    ).scalars().one()
-    assert recorded.details["retired_through_seq"] == seqs[1]
-    assert recorded.details["retained_rows"] == 1
+    ).scalars().all()
+    assert recorded == []
 
 
 @pytest.mark.asyncio

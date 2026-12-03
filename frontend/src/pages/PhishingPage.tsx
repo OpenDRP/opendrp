@@ -110,80 +110,90 @@ function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
   // twenty requests, and most of them are never read.
   const query = useQuery({ queryKey: ["phishing-evidence", threat.id], queryFn: () => endpoints.phishingEvidence(threat.id), enabled: open });
   const unresolved = "Not resolved yet";
-  return <div className="text-xs"><Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>Signals</Button>
-    {open && <div className="space-y-2">
-      <p className="text-muted-foreground">Matches are candidates, not verified malicious verdicts.</p>
-      <div className="space-y-0.5">
-        <p className="font-medium text-foreground">Score</p>
-        <p>
-          <span className="text-muted-foreground">Confidence:</span>{" "}
-          <span className="font-mono">{threat.confidence}</span> — {alertBandLabel(threat.alert_band)}
-        </p>
-        {Object.entries(threat.signals ?? {}).length ? (
-          Object.entries(threat.signals).map(([name, points]) => (
-            <p key={name}>
-              {signalLabel(name)} <span className="font-mono text-muted-foreground">{points > 0 ? `+${points}` : points}</span>
-            </p>
-          ))
-        ) : (
-          <p className="text-muted-foreground">
-            No signal has fired for this candidate yet: nothing has been established about it, so it
-            scores nothing and stays in the list.
-          </p>
-        )}
-      </div>
-      <div className="space-y-0.5">
-        <p className="font-medium text-foreground">Decision</p>
-        {threat.verdict ? (
-          <>
-            <p>
-              <span className="text-muted-foreground">Verdict:</span>{" "}
-              {verdictLabel(threat.verdict)}
-            </p>
-            {/* An empty line would read as "no reason given", which is a different
-                claim from "the reason was not recorded" — a confirmation may
-                legitimately carry none. */}
-            <p>
-              <span className="text-muted-foreground">Reason:</span>{" "}
-              {threat.verdict_reason || "None recorded"}
-            </p>
-            <p>
-              <span className="text-muted-foreground">Decided:</span>{" "}
-              {threat.verdict_at ? formatDateTime(threat.verdict_at) : unresolved}
-            </p>
-          </>
-        ) : (
-          <p className="text-muted-foreground">
-            No decision recorded: this candidate is routed by its score alone.
-          </p>
-        )}
-      </div>
-      <div className="space-y-0.5">
-        <p className="font-medium text-foreground">Registrar / abuse</p>
-        <p><span className="text-muted-foreground">Registered:</span> {threat.domain_created_at ? formatDateTime(threat.domain_created_at) : unresolved}</p>
-        <p><span className="text-muted-foreground">Registrar:</span> {threat.whois_registrar || unresolved}</p>
-        <p><span className="text-muted-foreground">Abuse contact:</span> {threat.whois_abuse_email || unresolved}</p>
-      </div>
-      <div className="space-y-0.5">
-        <p className="font-medium text-foreground">Source evidence</p>
-        {query.isLoading ? <p>Loading evidence…</p> : query.isError ? <p>Evidence could not be loaded.</p> : query.data?.items.length ? query.data.items.map((e: PhishingEvidence, i: number) => (
-          <p key={i}>
-            {sourceLabel(e.source)} · {e.matched_asset}
-            {/* What the row *is* comes before when it happened: a certificate that claims
-                the brand and a registration record about a candidate we already have are
-                different statements, and a bare source and timestamp reads as one. */}
-            {e.fields?.capability ? <> · {evidenceCapabilityLabel(e.fields.capability)}</> : null}
-            {e.fields?.verdict ? <> · {verdictLabel(e.fields.verdict)}</> : null}
-            {e.fields?.registrar ? <> · registrar: {e.fields.registrar}</> : null}
-            {e.fields?.created ? <> · registered: {formatDateTime(e.fields.created)}</> : null}
-            {e.fields?.mail_capable === true ? " · receives mail" : e.fields?.mail_capable === false ? " · no mail records" : null}
-            {" · observed: "}{e.observed_at ? formatDateTime(e.observed_at) : "unknown"}
-            {" · first: "}{formatDateTime(e.first_seen_at)} · last: {formatDateTime(e.last_seen_at)}
-          </p>
-        )) : <p>No recorded source evidence.</p>}
-      </div>
-    </div>}
-  </div>;
+  return (
+    <div className="text-xs">
+      <Button size="sm" variant="ghost" onClick={() => setOpen(true)} aria-expanded={open}>Signals</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto text-xs">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-base break-all">{threat.phishing_domain}</DialogTitle>
+            <DialogDescription>Matches are candidates, not verified malicious verdicts.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-0.5">
+              <p className="font-medium text-foreground">Score</p>
+              <p>
+                <span className="text-muted-foreground">Confidence:</span>{" "}
+                <span className="font-mono">{threat.confidence}</span> — {alertBandLabel(threat.alert_band)}
+              </p>
+              {Object.entries(threat.signals ?? {}).length ? (
+                Object.entries(threat.signals).map(([name, points]) => (
+                  <p key={name}>
+                    {signalLabel(name)} <span className="font-mono text-muted-foreground">{points > 0 ? `+${points}` : points}</span>
+                  </p>
+                ))
+              ) : (
+                <p className="text-muted-foreground">
+                  No signal has fired for this candidate yet: nothing has been established about it, so it
+                  scores nothing and stays in the list.
+                </p>
+              )}
+            </div>
+            <div className="space-y-0.5">
+              <p className="font-medium text-foreground">Decision</p>
+              {threat.verdict ? (
+                <>
+                  <p>
+                    <span className="text-muted-foreground">Verdict:</span>{" "}
+                    {verdictLabel(threat.verdict)}
+                  </p>
+                  {/* An empty line would read as "no reason given", which is a different
+                      claim from "the reason was not recorded" — a confirmation may
+                      legitimately carry none. */}
+                  <p>
+                    <span className="text-muted-foreground">Reason:</span>{" "}
+                    {threat.verdict_reason || "None recorded"}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Decided:</span>{" "}
+                    {threat.verdict_at ? formatDateTime(threat.verdict_at) : unresolved}
+                  </p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">
+                  No decision recorded: this candidate is routed by its score alone.
+                </p>
+              )}
+            </div>
+            <div className="space-y-0.5">
+              <p className="font-medium text-foreground">Registrar / abuse</p>
+              <p><span className="text-muted-foreground">Registered:</span> {threat.domain_created_at ? formatDateTime(threat.domain_created_at) : unresolved}</p>
+              <p><span className="text-muted-foreground">Registrar:</span> {threat.whois_registrar || unresolved}</p>
+              <p><span className="text-muted-foreground">Abuse contact:</span> {threat.whois_abuse_email || unresolved}</p>
+            </div>
+            <div className="space-y-0.5">
+              <p className="font-medium text-foreground">Source evidence</p>
+              {query.isLoading ? <p>Loading evidence…</p> : query.isError ? <p>Evidence could not be loaded.</p> : query.data?.items.length ? query.data.items.map((e: PhishingEvidence, i: number) => (
+                <p key={i}>
+                  {sourceLabel(e.source)} · {e.matched_asset}
+                  {/* What the row *is* comes before when it happened: a certificate that claims
+                      the brand and a registration record about a candidate we already have are
+                      different statements, and a bare source and timestamp reads as one. */}
+                  {e.fields?.capability ? <> · {evidenceCapabilityLabel(e.fields.capability)}</> : null}
+                  {e.fields?.verdict ? <> · {verdictLabel(e.fields.verdict)}</> : null}
+                  {e.fields?.registrar ? <> · registrar: {e.fields.registrar}</> : null}
+                  {e.fields?.created ? <> · registered: {formatDateTime(e.fields.created)}</> : null}
+                  {e.fields?.mail_capable === true ? " · receives mail" : e.fields?.mail_capable === false ? " · no mail records" : null}
+                  {" · observed: "}{e.observed_at ? formatDateTime(e.observed_at) : "unknown"}
+                  {" · first: "}{formatDateTime(e.first_seen_at)} · last: {formatDateTime(e.last_seen_at)}
+                </p>
+              )) : <p>No recorded source evidence.</p>}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }
 
 export default function PhishingPage() {

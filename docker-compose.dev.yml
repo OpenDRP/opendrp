@@ -116,7 +116,6 @@ services:
       - ./SECURITY.md:/SECURITY.md:ro
       - ./CODE_OF_CONDUCT.md:/CODE_OF_CONDUCT.md:ro
       - ./LICENSE:/LICENSE:ro
-      - ./AGENTS.md:/AGENTS.md:ro
       - ./backend/alembic/versions:/backend/alembic/versions:ro
       - ./frontend/src:/frontend/src:ro
       # The repository-level environment gate resolves its checkout root as `/`

@@ -74,26 +74,6 @@ async def list_jobs(
         search=search,
     )
     pages = max(1, math.ceil(total / size)) if total > 0 else 1
-    await AuditLogger.emit(
-        db,
-        action="jobs.list",
-        user_id=str(current_user.id),
-        ip_address=extract_ip(request),
-        details={
-            "page": page,
-            "size": size,
-            "total": total,
-            "as_admin": as_admin,
-            "filters": {
-                "job_type": job_type,
-                "job_type_in": job_type_in,
-                "status": status,
-                "created_by": str(created_by) if created_by else None,
-                "search": search,
-            },
-        },
-    )
-    await db.commit()
     return PaginatedResponse[JobResponse](
         items=[_to_response(j) for j in jobs],
         total=total,
@@ -115,10 +95,6 @@ async def get_job(
         raise NotFoundException("Job not found")
     if current_user.role != "admin" and job.created_by not in {None, current_user.id}:
         raise NotFoundException("Job not found")
-    await AuditLogger.emit_background(
-        db, action="job.view", user_id=current_user.id,
-        ip_address=extract_ip(request), details={"job_id": str(job_id)},
-    )
     return _to_response(job)
 
 

@@ -426,27 +426,6 @@ async def list_breaches(
     total = total_result.scalar() or 0
 
     pages = math.ceil(total / size) if size > 0 else 0
-    await AuditLogger.emit_background(
-        db,
-        action="breach.list",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={
-            "search_used": bool(search),
-            "page": page,
-            "size": size,
-            "results": int(total),
-            "new_since_last_scan": new_since_last_scan,
-            "exposure_kind": exposure_kind,
-            "severity": severity,
-            "flag": flag,
-            "status": status,
-            "source": source,
-            "domain": domain,
-            "sort": sort,
-            "order": order,
-        },
-    )
     return BreachListResponse(
         # Validated rather than handed over as the row's column dump: the payload is
         # built from the table's own columns, so what the response declares and what
@@ -815,13 +794,6 @@ async def get_breach(
     if not breach:
         raise NotFoundException("Breach not found")
     matched_assets = await _asset_matches_for_breaches(db, [breach])
-    await AuditLogger.emit_background(
-        db,
-        action="breach.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details=_breach_audit_snapshot(breach, breach_id),
-    )
     return _breach_payload(breach, matched_assets.get(breach.id))
 @router.patch("/{breach_id}", response_model=BreachResponse)
 async def update_breach(

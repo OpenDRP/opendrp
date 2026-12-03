@@ -185,7 +185,6 @@ _CONNECTOR_SEED = (
         },
         "aliases": ["shodan", "shodan-phishing-default"],
         "source": "shodan",
-        "status": "enabled",
     },
     {
         "name": "breaches-hibp",
@@ -204,11 +203,6 @@ _CONNECTOR_SEED = (
         # the requests from one budget and name a refusal instead of returning a
         # short list that reads like "no breaches".
         "source": "hibp",
-        # Enabled, unlike the other provider-backed workers: the approval step for
-        # this one is the account policy (readiness plus an approved account), not
-        # the row's status, and a disabled row would make a scan wait for a switch
-        # the operator was never told to flip.
-        "status": "enabled",
     },
     {
         "name": "dns-rdap",
@@ -248,6 +242,9 @@ _CONNECTOR_SEED = (
             "config_schema": {},
         },
         "aliases": ["dns-ctlogs", "ctlogs-dns-security-default"],
+        # Opt-in like the keyed workers: api.ctlogs.dev requires either an API
+        # token or explicit non-commercial acknowledgement before scanning.
+        "status": "disabled",
     },
     {
         "name": "dns-virustotal",
@@ -262,7 +259,6 @@ _CONNECTOR_SEED = (
         },
         "aliases": ["dns-virustotal", "virustotal-dns-security-default"],
         "source": "virustotal",
-        "status": "enabled",
     },
     {
         # The provider read of our *own* addresses. Its free host lookup is the
@@ -283,7 +279,6 @@ _CONNECTOR_SEED = (
         },
         "aliases": ["dns-shodan", "shodan-dns-security-default"],
         "source": "shodan",
-        "status": "enabled",
     },
     {
         # The active probe: it asks the service itself what certificate it serves, so

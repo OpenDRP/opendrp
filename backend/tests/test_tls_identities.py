@@ -552,8 +552,12 @@ async def test_the_sweep_and_the_triage_view_read_the_same_rows(db_session):
             )
         ],
     )
+    # Observations from certificate sources are projected immediately at ingest
+    # time, so the triage view already sees them before the nightly sweep runs.
+    pre_items, pre_total = await identities_payload(db_session)
+    assert pre_total == 1 and len(pre_items[0]["sightings"]) == 2
     summary = await run_certificate_sweep(db_session, now=NOW)
-    assert summary["identities"] == 1 and summary["sightings"] == 2
+    assert summary["identities"] == 0 and summary["sightings"] == 0
     assert summary["queued"]["R1"] == 1
 
     items, total = await identities_payload(db_session)

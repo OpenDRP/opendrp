@@ -207,12 +207,9 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             }
             for name in ("dns-netlas", "phishing-netlas", "exposure-netlas"):
                 assert _json_value(shipped[name].config) == netlas_caps
-            assert shipped["phishing-shodan"].config is None
-            assert shipped["dns-virustotal"].config is None
-            # The provider-backed DNS workers are enabled by the profile that starts
-            # them, so each ships with no settings of its own for an operator to fill
-            # in: the credential lives on the account their quota is drawn from.
-            assert shipped["dns-shodan"].config is None
+            for name in ("phishing-shodan", "dns-virustotal", "dns-shodan", "breaches-hibp", "dns-ctlogs"):
+                assert shipped[name].status == "disabled"
+                assert _json_value(shipped[name].config) == {}
             assert shipped["phishing-dnstwist"].config is None
             assert shipped["phishing-dnstwist"].token_hash is None
             assert shipped["phishing-dnstwist"].status == "enabled"
@@ -289,14 +286,10 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
                 "shodan",
                 "virustotal",
             ]
-            assert sorted(
-                row.provider for row in opt_in if row.status == "disabled"
-            ) == ["netlas", "netlas", "netlas"]
+            assert all(row.status == "disabled" for row in opt_in)
             #: The breach worker reads a provider key, so it is one of the
-            #: provider-backed rows and is gated the same way: a scan waits for a
-            #: readiness row and an approved account instead of returning a short
-            #: list that reads like "no breaches". It ships enabled because the
-            #: account policy, not the row's status, is the approval step.
+            #: provider-backed rows and is gated the same way: seeded disabled
+            #: until an operator configures its key and approves the account.
             hibp = (
                 await connection.execute(
                     text(
@@ -308,7 +301,7 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             assert (hibp.provider, hibp.quota_group, hibp.status) == (
                 "hibp",
                 "default",
-                "enabled",
+                "disabled",
             )
             assert hibp.source_account_id is not None
             #: A fresh installation seeds the platform's own declarations and

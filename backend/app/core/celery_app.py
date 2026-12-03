@@ -229,11 +229,12 @@ celery_app.conf.update(
             "schedule": crontab(hour=4, minute=45),
             "options": {"queue": "default"},
         },
-        # A bounded resumable full pass: one chunk per minute. Retirement
-        # cannot delete the part an active cycle has not verified yet.
+        # Daily full pass (04:30 UTC, after the 04:15 retention sweep). When
+        # the retained chain exceeds one chunk, the task self-schedules the
+        # next chunk rather than ticking every minute on an idle host.
         "verify-audit-chain-daily": {
             "task": "verify_audit_chain",
-            "schedule": 60.0,
+            "schedule": crontab(hour=4, minute=30),
             "options": {"queue": "default"},
         },
     },
@@ -379,6 +380,26 @@ def _task_request_id(sender) -> str | None:
     return sanitize_request_id(raw)
 
 
+#: Periodic housekeeping tasks that run on a beat timer. Recording
+#: ``task.started`` / ``task.completed`` into the tamper-evident audit chain on
+#: every 15s/60s tick generates ~28,800 noise rows/day on an idle host.
+#: Failures (``task.failed``) and each task's own domain events are always
+#: recorded.
+_QUIET_PERIODIC_TASKS: frozenset[str] = frozenset(
+    {
+        "deliver_pending_alerts",
+        "process_enrichment_events",
+        "refresh_scan_schedules",
+        "verify_audit_chain",
+        "check_dns_expiry_alerts",
+        "send_phishing_digest",
+        "send_breach_digest",
+        "rescore_phishing_candidates",
+        "purge_expired_data",
+    }
+)
+
+
 @signals.task_prerun.connect
 def _on_task_prerun(sender=None, task_id=None, args=None, kwargs=None, **_signal_kwargs):
     name = getattr(sender, "name", None) or str(sender)
@@ -386,18 +407,19 @@ def _on_task_prerun(sender=None, task_id=None, args=None, kwargs=None, **_signal
     # with the HTTP request that caused them.
     request_id = _task_request_id(sender)
     set_request_id(request_id)
-    _sync_emit(
-        action="task.started",
-        task_id=task_id,
-        task_name=name,
-        args=tuple(args or ()),
-        kwargs=dict(kwargs or {}),
-        # Passed explicitly rather than relying on the context variable: the emit
-        # runs in a fresh event loop, and the id must not depend on how a
-        # contextvar happens to be copied into it. Omitted entirely when there is
-        # none — a null in ``details`` would be a value someone has to filter out.
-        **(_request_id_detail(request_id)),
-    )
+    if name not in _QUIET_PERIODIC_TASKS:
+        _sync_emit(
+            action="task.started",
+            task_id=task_id,
+            task_name=name,
+            args=tuple(args or ()),
+            kwargs=dict(kwargs or {}),
+            # Passed explicitly rather than relying on the context variable: the emit
+            # runs in a fresh event loop, and the id must not depend on how a
+            # contextvar happens to be copied into it. Omitted entirely when there is
+            # none — a null in ``details`` would be a value someone has to filter out.
+            **(_request_id_detail(request_id)),
+        )
     _sync_job_status("start", task_id)
 
 
@@ -405,15 +427,16 @@ def _on_task_prerun(sender=None, task_id=None, args=None, kwargs=None, **_signal
 def _on_task_postrun(sender=None, task_id=None, args=None, kwargs=None, retval=None, state=None, **_signal_kwargs):
     name = getattr(sender, "name", None) or str(sender)
     request_id = current_request_id()
-    _sync_emit(
-        action="task.completed",
-        task_id=task_id,
-        task_name=name,
-        args=tuple(args or ()),
-        kwargs=dict(kwargs or {}),
-        state=state or "SUCCESS",
-        **_request_id_detail(request_id),
-    )
+    if name not in _QUIET_PERIODIC_TASKS:
+        _sync_emit(
+            action="task.completed",
+            task_id=task_id,
+            task_name=name,
+            args=tuple(args or ()),
+            kwargs=dict(kwargs or {}),
+            state=state or "SUCCESS",
+            **_request_id_detail(request_id),
+        )
     # Cleared on the way out. The variable lives in the worker's context, so
     # without this the *next* task — which may carry no headers at all — would
     # inherit this one's identifier and be attributed to it.

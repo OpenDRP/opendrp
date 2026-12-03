@@ -228,7 +228,7 @@ def test_the_published_totals_are_the_sums_compose_produces() -> None:
 def test_a_stale_total_in_the_configuration_table_is_reported(tmp_path: Path) -> None:
     document = (_ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
     stale = document.replace(
-        "| Base (always on) | 8.0 GiB | 9.0 |",
+        "| Base (always on) | 7.5 GiB | 8.25 |",
         "| Base (always on) | 7.0 GiB | 7.75 |",
     )
     assert stale != document, "the row this test edits is not in the table"
@@ -239,7 +239,7 @@ def test_a_stale_total_in_the_configuration_table_is_reported(tmp_path: Path) ->
 
     assert failures, "a total that disagrees with the Compose file has to be reported"
     assert "7 GiB" in failures[0]
-    assert "8 GiB" in failures[0]
+    assert "7.5 GiB" in failures[0]
 
 
 def test_a_stale_total_in_the_host_requirements_table_is_reported(
@@ -247,7 +247,7 @@ def test_a_stale_total_in_the_host_requirements_table_is_reported(
 ) -> None:
     document = (_ROOT / "docs" / "deployment.md").read_text(encoding="utf-8")
     stale = document.replace(
-        "| Installation, no profiles (`docker-compose.yml`) | 8.0 GiB | 9.0 |",
+        "| Installation, no profiles (`docker-compose.yml`) | 7.5 GiB | 8.25 |",
         "| Installation, no profiles (`docker-compose.yml`) | 7.0 GiB | 7.75 |",
     )
     assert stale != document, "the row this test edits is not in the table"

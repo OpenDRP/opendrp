@@ -179,6 +179,7 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
                     "shodan",
                     "hibp",
                     "virustotal",
+                    "ctlogs",
                 }
             ),
             frozenset(
@@ -189,6 +190,7 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
                     "shodan",
                     "hibp",
                     "virustotal",
+                    "ctlogs",
                     "backup",
                 }
             ),
@@ -199,7 +201,7 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
         (
             frozenset(),
             frozenset({"backup"}),
-            frozenset({"netlas", "shodan", "hibp", "virustotal"}),
+            frozenset({"netlas", "shodan", "hibp", "virustotal", "ctlogs"}),
         ),
     ),
 )

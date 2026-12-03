@@ -1059,10 +1059,6 @@ async def connector_health(
     is what the status page needs.
     """
     items, now = await connector_health_items(db, user=user)
-    await AuditLogger.emit_background(
-        db, action="connectors.health.view", ip_address=extract_ip(request),
-        user_id=user.id, details={"count": len(items)},
-    )
     return ConnectorHealthResponse(items=items, generated_at=now)
 
 
@@ -1072,13 +1068,6 @@ async def list_connectors(
     db: AsyncSession = Depends(get_db),
 ):
     items = await ConnectorService(db).list_connectors()
-    await AuditLogger.emit_background(
-        db,
-        action="connectors.list",
-        ip_address=extract_ip(request),
-        user_id=None,
-        details={"count": len(items)},
-    )
     specs = await load_modules(db)
     return [_connector_out(conn, specs) for conn in items]
 
@@ -1099,13 +1088,6 @@ async def list_modules(
     the frontend was built appears without a frontend change.
     """
     modules = await ConnectorService(db).module_job_types()
-    await AuditLogger.emit_background(
-        db,
-        action="connectors.modules.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={"modules": sorted(modules)},
-    )
     return ConnectorModulesResponse(
         modules={
             name: ConnectorModuleEntry.model_validate(entry)

@@ -210,14 +210,12 @@ async def test_one_page_load_writes_one_view_row_instead_of_three(
     acquisitions per load. Counting rows is the same statement, and it can be
     asserted on SQLite as well as on PostgreSQL.
     """
-    # What the page used to cost: three endpoints, three rows.
     for path in ("/api/v1/dashboard/stats", "/api/v1/connectors/health", "/api/v1/alerts/health"):
         assert (await client.get(path, headers=auth_headers_viewer)).status_code == 200
 
-    before = await _count(db_session, "dashboard.view")
-    assert before == 1
-    assert await _count(db_session, "connectors.health.view") == 1
-    assert await _count(db_session, "alerts.health.view") == 1
+    assert await _count(db_session, "dashboard.view") == 0
+    assert await _count(db_session, "connectors.health.view") == 0
+    assert await _count(db_session, "alerts.health.view") == 0
     disabled_email_views = await _count(db_session, "outbound.blocked")
     assert disabled_email_views == 0
 
@@ -225,11 +223,9 @@ async def test_one_page_load_writes_one_view_row_instead_of_three(
     response = await client.get("/api/v1/dashboard/overview", headers=auth_headers_viewer)
 
     assert response.status_code == 200, response.text
-    assert await _count(db_session, "dashboard.view") == before + 1
-    # One row for the whole page: the health sections are inside it.
-    assert await _count(db_session, "dashboard.view") == 2
-    assert await _count(db_session, "connectors.health.view") == 1
-    assert await _count(db_session, "alerts.health.view") == 1
+    assert await _count(db_session, "dashboard.view") == 0
+    assert await _count(db_session, "connectors.health.view") == 0
+    assert await _count(db_session, "alerts.health.view") == 0
 
 
 @pytest.mark.asyncio
@@ -237,23 +233,12 @@ async def test_the_view_row_names_the_sections_it_carried(client, auth_headers_v
     response = await client.get("/api/v1/dashboard/overview", headers=auth_headers_viewer)
     assert response.status_code == 200, response.text
 
-    row = (
-        await db_session.execute(
-            select(AuditLog)
-            .where(AuditLog.action == "dashboard.view")
-            .order_by(AuditLog.timestamp.desc())
-        )
-    ).scalars().first()
-    assert row is not None
-    # Specific enough to replace the two health view rows it absorbed: a reader
-    # can still tell which sections an account saw in one look.
-    assert row.details["sections"] == ["summary", "connectors", "channels"]
-    assert "total_assets" in row.details
-    # And still free of delivery identifiers: the queue is numbers only. The
-    # actor's own address is the audit contract's business, not the queue's.
-    serialized = str(row.details)
-    assert "batch-" not in serialized
-    assert "person@example.test" not in serialized
+    # Routine dashboard reads do not append rows to the tamper-evident audit chain.
+    assert await _count(db_session, "dashboard.view") == 0
+    body = response.json()
+    assert "summary" in body
+    assert "connectors" in body
+    assert "channels" in body
 
 
 @pytest.mark.asyncio
@@ -291,5 +276,5 @@ async def test_a_refused_probe_is_still_a_security_event_on_the_overview_path(
         alerts_router._smtp_probe = original
 
     assert response.status_code == 200, response.text
-    assert await _count(db_session, "dashboard.view") == 1
+    assert await _count(db_session, "dashboard.view") == 0
     assert await _count(db_session, "outbound.blocked") == 1

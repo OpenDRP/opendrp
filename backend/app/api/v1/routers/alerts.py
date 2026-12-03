@@ -650,13 +650,6 @@ async def alert_channels_health(
     user=Depends(require_active_account),
 ):
     items, delivery_queue, blocked = await channel_health_payload(db)
-    await AuditLogger.emit_background(
-        db,
-        action="alerts.health.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={"channels": {item["channel"]: item["health"] for item in items}},
-    )
     if blocked:
         await AuditLogger.emit_background(
             db,

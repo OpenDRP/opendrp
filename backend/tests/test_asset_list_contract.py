@@ -243,10 +243,7 @@ class TestAssetListAuditPolicy:
                 )
             ).scalars()
         )
-        assert len(rows) == 1, f"scrolling wrote {len(rows)} audit rows instead of 1"
-        assert rows[0].details["page"] == 1
-        assert rows[0].details["sort"] == "created_at"
-        assert rows[0].details["order"] == "desc"
+        assert rows == [], f"routine asset listing should not write audit rows, got {len(rows)}"
 
 
 @pytest.mark.anyio

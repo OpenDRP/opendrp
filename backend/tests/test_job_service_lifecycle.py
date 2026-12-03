@@ -414,8 +414,7 @@ class TestJobsRouter:
                 )
             ).scalars()
         )
-        assert rows, "jobs listing must be audited"
-        assert rows[-1].details.get("total") >= 1
+        assert rows == [], "high-frequency jobs polling must not pollute the audit chain"
 
     @pytest.mark.asyncio
     async def test_admin_reads_any_job_and_the_read_is_audited(
@@ -437,7 +436,7 @@ class TestJobsRouter:
                 )
             ).scalars()
         )
-        assert rows and rows[-1].details.get("job_id") == str(job.id)
+        assert rows == [], "job status polling must not pollute the audit chain"
 
     @pytest.mark.asyncio
     async def test_another_accounts_job_is_a_404_not_a_403(

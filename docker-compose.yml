@@ -1316,6 +1316,7 @@ services:
       - opendrp-connectors
 
   connector-dns-ctlogs:
+    profiles: ["ctlogs"]
     build:
       context: .
       dockerfile: ./connectors/dns_security/Dockerfile
@@ -1561,6 +1562,7 @@ services:
     image: postgres:17-alpine
     container_name: opendrp-backup
     profiles: ["backup"]
+    user: "1000:1000"
     restart: unless-stopped
     mem_limit: 512m
     cpus: "0.5"

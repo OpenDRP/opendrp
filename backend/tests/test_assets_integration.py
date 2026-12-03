@@ -541,9 +541,10 @@ class TestAssetAuditDetails:
 
         from app.models.audit import AuditLog
 
-        await client.get(
+        resp = await client.get(
             "/api/v1/assets?asset_type=domain&size=1", headers=auth_headers_admin
         )
+        assert resp.status_code == 200
         rows = list(
             (
                 await db_session.execute(
@@ -551,8 +552,7 @@ class TestAssetAuditDetails:
                 )
             ).scalars()
         )
-        matched = [row for row in rows if row.details.get("asset_type") == "domain"]
-        assert matched, "the asset_type filter was recorded as something other than 'domain'"
+        assert rows == [], "routine asset listing must not pollute the audit chain"
 
     async def test_an_exposure_promotion_records_its_provider(
         self, client, db_session, auth_headers_analyst
@@ -885,7 +885,8 @@ class TestAssetFindings:
 
         asset = await self._asset(db_session)
         await self._related_rows(db_session)
-        await client.get(f"/api/v1/assets/{asset.id}/findings", headers=auth_headers_admin)
+        resp = await client.get(f"/api/v1/assets/{asset.id}/findings", headers=auth_headers_admin)
+        assert resp.status_code == 200
 
         rows = list(
             (
@@ -894,8 +895,4 @@ class TestAssetFindings:
                 )
             ).scalars()
         )
-        assert rows, "the asset → findings view left no audit row"
-        details = rows[-1].details
-        assert details["asset_value"] == "findings.example"
-        assert details["module"] == "phishing"
-        assert details["counts"]["total"] == 5
+        assert rows == [], "routine asset → findings listing must not pollute the audit chain"

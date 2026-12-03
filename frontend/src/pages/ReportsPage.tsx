@@ -65,7 +65,8 @@ export default function ReportsPage() {
     const completedIds = new Set(completed.map(({ jobId }) => jobId));
     setGenerationJobIds((current) => current.filter((jobId) => !completedIds.has(jobId)));
     for (const { job } of completed) {
-      qc.invalidateQueries({ queryKey: ["reports"] });
+      void qc.refetchQueries({ queryKey: ["reports"] });
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
       if (job.status === "success" || job.status === "partial") {
         toast({ title: "Report is ready" });
       } else {
@@ -77,7 +78,7 @@ export default function ReportsPage() {
   const { data, isLoading, isPlaceholderData, isError, refetch, isFetching } = useQuery<Paginated<Report>>({
     queryKey: ["reports", page, size],
     queryFn: () => endpoints.listReports({ page, size }),
-    staleTime: 10_000,
+    staleTime: 2_000,
     placeholderData: { items: [], total: 0, page: 1, size: 50, pages: 0 },
     refetchInterval: (q) => {
       const state = q.state.data;
@@ -304,7 +305,7 @@ export default function ReportsPage() {
           <CardTitle className="text-base">Report history</CardTitle>
           <CardDescription className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
             <Info className="h-3 w-3" aria-hidden="true" />
-            A “Truncated” report contains at most the configured REPORT_MAX_ROWS per section; totals remain complete.
+            A “Truncated” report contains at most the configured row limit per section; totals remain complete.
           </CardDescription>
           <CardDescription>
             Total: <span className="font-semibold text-foreground">{formatNumber(data?.total ?? 0)}</span>

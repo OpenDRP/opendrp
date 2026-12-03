@@ -107,7 +107,32 @@ class TestCeleryWiring:
                 return {int(v) for v in value}
             return {int(value)}
 
-        assert entry["schedule"] == 60.0  # One bounded resumable chunk per minute.
+        from celery.schedules import crontab
+
+        assert isinstance(entry["schedule"], crontab)
+        assert _cron_values(entry["schedule"].hour) == {4}
+        assert _cron_values(entry["schedule"].minute) == {30}
+
+    def test_periodic_housekeeping_tasks_do_not_spam_audit_chain(self, monkeypatch):
+        from types import SimpleNamespace
+        from app.core import celery_app as ca
+
+        recorded: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            ca,
+            "_sync_emit",
+            lambda action, task_id, task_name, *a, **kw: recorded.append((action, task_name)),
+        )
+        monkeypatch.setattr(ca, "_sync_job_status", lambda *a, **kw: None)
+
+        quiet_sender = SimpleNamespace(name="deliver_pending_alerts", request=None)
+        ca._on_task_prerun(sender=quiet_sender, task_id="t1")
+        ca._on_task_postrun(sender=quiet_sender, task_id="t1", state="SUCCESS")
+        assert recorded == []
+
+        # Failures on periodic tasks are still audited.
+        ca._on_task_failure(sender=quiet_sender, task_id="t1", exception=RuntimeError("boom"))
+        assert recorded == [("task.failed", "deliver_pending_alerts")]
 
     def test_only_core_tasks_are_exported(self):
         from app import tasks
