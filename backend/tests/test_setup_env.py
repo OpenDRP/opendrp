@@ -596,7 +596,8 @@ def test_git_ignored_answers_unknown_outside_a_repository(tmp_path: Path) -> Non
 # ==============================================================================
 # The audit
 # ==============================================================================
-def test_check_passes_the_file_the_wizard_wrote(tmp_path: Path, capsys) -> None:
+def test_check_passes_the_file_the_wizard_wrote(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(setup_wizard, "docker_network_overlap_warning", lambda _cidr: None)
     target = _fresh_copy(tmp_path)
     assert _run(target, *_production_args()) == 0
 

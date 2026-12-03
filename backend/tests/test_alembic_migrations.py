@@ -207,12 +207,9 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             }
             for name in ("dns-netlas", "phishing-netlas", "exposure-netlas"):
                 assert _json_value(shipped[name].config) == netlas_caps
-            assert shipped["phishing-shodan"].config is None
-            assert shipped["dns-virustotal"].config is None
-            # The provider-backed DNS workers are enabled by the profile that starts
-            # them, so each ships with no settings of its own for an operator to fill
-            # in: the credential lives on the account their quota is drawn from.
-            assert shipped["dns-shodan"].config is None
+            for name in ("phishing-shodan", "dns-virustotal", "dns-shodan", "breaches-hibp", "dns-ctlogs"):
+                assert shipped[name].status == "disabled"
+                assert _json_value(shipped[name].config) == {}
             assert shipped["phishing-dnstwist"].config is None
             assert shipped["phishing-dnstwist"].token_hash is None
             assert shipped["phishing-dnstwist"].status == "enabled"
