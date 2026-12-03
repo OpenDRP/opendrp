@@ -21,8 +21,10 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.security import hash_password
 from app.models.asset import Asset
+from app.models.connector import Connector, ConnectorStatus
 from app.models.user import User, UserRole
 from app.schemas.asset import validate_and_normalize_asset_value
+from app.services.source_accounts import approve_policy, provision_account
 
 DEMO_ASSETS: tuple[tuple[str, str, str], ...] = (
     ("domain", "hibp-integration-tests.com", "critical"),
@@ -30,14 +32,48 @@ DEMO_ASSETS: tuple[tuple[str, str, str], ...] = (
     ("keyword_title", "Have I Been Pwned", "high"),
 )
 
+# (source_id, connector_name, api_key_env, flag_env, requests_per_minute, daily_budget)
+DEMO_KEYED_CONNECTORS: tuple[tuple[str, str, str, str, int, int], ...] = (
+    ("hibp", "breaches-hibp", "HIBP_API_KEY", "DEMO_ENABLE_HIBP", 10, 500),
+    ("shodan", "phishing-shodan", "SHODAN_API_KEY", "DEMO_ENABLE_SHODAN", 5, 100),
+)
+
+
+def _is_provider_configured(env_var: str, flag_var: str) -> bool:
+    """Return True when the demo deploy flagged or supplied an API key."""
+    flag = os.environ.get(flag_var, "").strip().lower()
+    if flag in {"1", "true", "yes"}:
+        return True
+    if flag in {"0", "false", "no"}:
+        return False
+
+    raw_val = os.environ.get(env_var, "").strip()
+    if not raw_val:
+        return False
+    lowered = raw_val.lower()
+    return not (
+        lowered.startswith("replace-")
+        or lowered.startswith("your-")
+        or (lowered.startswith("<") and lowered.endswith(">"))
+    )
+
+
+def _configured_providers() -> set[str]:
+    return {
+        source_id
+        for source_id, _, env_var, flag_var, _, _ in DEMO_KEYED_CONNECTORS
+        if _is_provider_configured(env_var, flag_var)
+    }
+
 
 async def seed_demo_data(
     db: AsyncSession,
     *,
     admin_email: str | None = None,
     admin_password: str | None = None,
+    enable_providers: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Populate the demo viewer, optional admin, and starter assets idempotently."""
+    """Populate the demo viewer, optional admin, starter assets, and keyed connectors."""
     viewer_email = settings.DEMO_VIEWER_EMAIL.strip().lower()
     viewer_created = 0
     existing_viewer = (
@@ -94,11 +130,44 @@ async def seed_demo_data(
             )
             assets_created += 1
 
+    providers_to_enable = (
+        _configured_providers() if enable_providers is None else enable_providers
+    )
+    connectors_enabled: list[str] = []
+    for source_id, connector_name, env_var, _, rpm, daily in DEMO_KEYED_CONNECTORS:
+        if source_id not in providers_to_enable:
+            continue
+        connector = (
+            await db.execute(select(Connector).where(Connector.name == connector_name))
+        ).scalar_one_or_none()
+        if connector is None:
+            continue
+
+        account, _, _ = await provision_account(
+            db,
+            source_id=source_id,
+            name="default",
+            credential_ref=env_var,
+        )
+        await approve_policy(
+            db,
+            account.id,
+            {
+                "approved": True,
+                "requests_per_minute": rpm,
+                "daily_budget": daily,
+            },
+        )
+        connector.source_account_id = account.id
+        connector.status = ConnectorStatus.ENABLED
+        connectors_enabled.append(connector_name)
+
     await db.commit()
     return {
         "viewer_created": viewer_created,
         "admin_created": admin_created,
         "assets_created": assets_created,
+        "connectors_enabled": connectors_enabled,
         "viewer_email": viewer_email,
     }
 
@@ -125,7 +194,8 @@ def main() -> int:
         "[OK] Demo seeded: "
         f"viewer={summary['viewer_email']} (created={summary['viewer_created']}), "
         f"admin_created={summary['admin_created']}, "
-        f"assets_created={summary['assets_created']}"
+        f"assets_created={summary['assets_created']}, "
+        f"connectors_enabled={summary['connectors_enabled']}"
     )
     return 0
 

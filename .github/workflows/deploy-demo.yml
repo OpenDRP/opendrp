@@ -121,9 +121,25 @@ jobs:
           docker compose pull
           docker compose up -d --wait
           python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp --rotate --apply
-          demo_admin_email="$(grep -E '^DEMO_ADMIN_EMAIL=' .env | head -n1 | cut -d= -f2- || true)"
-          demo_admin_password="$(grep -E '^DEMO_ADMIN_PASSWORD=' .env | head -n1 | cut -d= -f2- || true)"
-          docker compose exec -T -e "DEMO_ADMIN_EMAIL=${demo_admin_email}" -e "DEMO_ADMIN_PASSWORD=${demo_admin_password}" backend python -m scripts.seed_demo
+          read_env_val() {
+            grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed -E "s/^[\"']|[\"']$//g; s/^[[:space:]]+|[[:space:]]+$//g" || true
+          }
+          is_key_set() {
+            val="$(read_env_val "$1")"
+            [ -n "${val}" ] && ! printf '%s' "${val}" | grep -qiE '^(replace-|your-|<.*>$)'
+          }
+          demo_admin_email="$(read_env_val DEMO_ADMIN_EMAIL)"
+          demo_admin_password="$(read_env_val DEMO_ADMIN_PASSWORD)"
+          demo_enable_hibp=0
+          demo_enable_shodan=0
+          if is_key_set HIBP_API_KEY; then demo_enable_hibp=1; fi
+          if is_key_set SHODAN_API_KEY; then demo_enable_shodan=1; fi
+          docker compose exec -T \
+            -e "DEMO_ADMIN_EMAIL=${demo_admin_email}" \
+            -e "DEMO_ADMIN_PASSWORD=${demo_admin_password}" \
+            -e "DEMO_ENABLE_HIBP=${demo_enable_hibp}" \
+            -e "DEMO_ENABLE_SHODAN=${demo_enable_shodan}" \
+            backend python -m scripts.seed_demo
           curl -fsS http://127.0.0.1:3000/api/v1/ready
           echo
           docker image prune -f
