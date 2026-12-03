@@ -366,10 +366,12 @@ class ConnectorService:
                     )
                     + ": queued source work is bound to its original account"
                 )
+                await release_scan_slot(
+                    connector.name, params.get("scan_admission_token")
+                )
                 await self.db.commit()
                 return None
         now = datetime.now(timezone.utc)
-        await self.recover_expired_jobs(now=now)
         job.status = JobStatus.running
         job.started_at = now
         job.last_heartbeat_at = now

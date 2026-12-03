@@ -37,9 +37,9 @@ OPEN_FINDING_STATUSES = ("active", "investigating")
 def _as_utc(value: datetime | None) -> datetime | None:
     """A stored timestamp as an aware UTC datetime.
 
-    The catalogue's ``added_date`` is declared without a zone on the model, and a
-    source's own date carries no offset: both spellings are read as the same instant,
-    which is what makes a comparison against the window mean anything.
+    Columns are ``DateTime(timezone=True)`` on PostgreSQL, while the unit
+    suite's SQLite hands naive UTC datetimes back; normalising both to aware
+    UTC keeps comparisons consistent across dialects.
     """
     if value is None:
         return None
@@ -93,11 +93,6 @@ async def breach_kpi(
     """
     aware_now = _as_utc(now) or datetime.now(timezone.utc)
     start = aware_now - timedelta(days=days)
-    # The column is naive on the model while the window is an aware instant, so the
-    # bound is handed over in the same UTC-without-offset spelling the value is stored
-    # in — a timezone suffix here would compare a string against a timestamp on SQLite
-    # and be re-interpreted in the session's zone on PostgreSQL.
-    start_naive = start.replace(tzinfo=None)
 
     total_findings = int((await db.execute(select(func.count(Breach.id)))).scalar_one())
     active_findings = int(
@@ -115,7 +110,7 @@ async def breach_kpi(
             await db.execute(
                 select(func.count(BreachCatalogue.id)).where(
                     BreachCatalogue.added_date.is_not(None),
-                    BreachCatalogue.added_date >= start_naive,
+                    BreachCatalogue.added_date >= start,
                 )
             )
         ).scalar_one()

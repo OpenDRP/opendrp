@@ -377,10 +377,12 @@ is about what the toolchain was allowed to hide rather than about the bug itself
    `make verify-replicas` performs the real check — login on one replica, token
    and refresh cookie used against the other, CSRF enforced on the replica that
    never issued the cookie, and the audit row visible from both.
-4. **CodeQL does not run while the repository is private** (it requires GitHub
-   Advanced Security). The workflow is committed and gated on repository
-   visibility, so it starts with the first push after the project is public.
-   `bandit` and the full-history secret scan do run today.
+4. **CodeQL runs on public repositories, not private forks without GHAS.**
+   The workflow is committed and gated on `github.event.repository.private == false`
+   (since GitHub Advanced Security is required for private repos). Now that
+   OpenDRP is public, `codeql (python)` and `codeql (javascript-typescript)` run
+   on every push to `main` and every pull request, alongside `bandit` and the
+   full-history secret scan.
 5. **The frontend API client is hand-written.** The paths are no longer unchecked:
    `backend/scripts/check_api_types.py` reads every `api.<verb>` call under
    `frontend/src` (109 today, eight of them outside `lib/api.ts`) and compares the
