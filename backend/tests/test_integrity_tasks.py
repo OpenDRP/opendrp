@@ -109,6 +109,23 @@ class TestVerifiedChain:
         assert environment.verify.await_args.kwargs["full"] is True
         assert environment.emit.await_args.kwargs["details"]["full"] is True
 
+    @pytest.mark.asyncio
+    async def test_a_truncated_full_pass_schedules_the_next_chunk(self, env, monkeypatch):
+        environment = env(ChainVerification(checked=10000, through_seq=10000, truncated=True))
+        scheduled: list[dict] = []
+        monkeypatch.setattr(
+            it.verify_audit_chain_task,
+            "apply_async",
+            lambda **kw: scheduled.append(kw),
+        )
+
+        await asyncio.get_running_loop().run_in_executor(
+            None, functools.partial(it.verify_audit_chain_task.run, object(), full=True)
+        )
+
+        assert environment.emit.await_args.kwargs["action"] == "audit.chain.progress"
+        assert scheduled == [{"kwargs": {"full": True}, "countdown": 5}]
+
 
 class TestBreakNotification:
     """The page a break sends: one outbox row, and it never becomes a second failure.

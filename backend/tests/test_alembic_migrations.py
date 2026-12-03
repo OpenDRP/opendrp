@@ -286,14 +286,10 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
                 "shodan",
                 "virustotal",
             ]
-            assert sorted(
-                row.provider for row in opt_in if row.status == "disabled"
-            ) == ["netlas", "netlas", "netlas"]
+            assert all(row.status == "disabled" for row in opt_in)
             #: The breach worker reads a provider key, so it is one of the
-            #: provider-backed rows and is gated the same way: a scan waits for a
-            #: readiness row and an approved account instead of returning a short
-            #: list that reads like "no breaches". It ships enabled because the
-            #: account policy, not the row's status, is the approval step.
+            #: provider-backed rows and is gated the same way: seeded disabled
+            #: until an operator configures its key and approves the account.
             hibp = (
                 await connection.execute(
                     text(
@@ -305,7 +301,7 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             assert (hibp.provider, hibp.quota_group, hibp.status) == (
                 "hibp",
                 "default",
-                "enabled",
+                "disabled",
             )
             assert hibp.source_account_id is not None
             #: A fresh installation seeds the platform's own declarations and
