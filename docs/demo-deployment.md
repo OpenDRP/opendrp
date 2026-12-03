@@ -75,17 +75,14 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml pull
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --wait
 
 # Bootstrap connector tokens into .env and recreate connector containers
-python3 scripts/bootstrap_connectors.py \
-  --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp \
-  --apply
+python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp --apply
 ```
 
 Create the admin and read-only demo viewer accounts:
 
 ```bash
 # Platform admin (keep credentials private; do not share publicly)
-docker compose -f docker-compose.yml -f docker-compose.demo.yml exec backend \
-  python -m scripts.manage_admin create -e admin@opendrp.dev -p '<STRONG_ADMIN_PASSWORD>'
+docker compose -f docker-compose.yml -f docker-compose.demo.yml exec backend python -m scripts.manage_admin create -e admin@opendrp.dev -p '<STRONG_ADMIN_PASSWORD>'
 
 # Public read-only demo viewer (matches DEMO_VIEWER_EMAIL in .env)
 docker compose -f docker-compose.yml -f docker-compose.demo.yml exec backend python - <<'PY'
@@ -118,10 +115,10 @@ Generate a dedicated `ed25519` key pair for GitHub Actions (from your workstatio
 ssh-keygen -t ed25519 -C "opendrp-github-cd" -f opendrp_demo_cd -N ""
 ```
 
-Append the public key `opendrp_demo_cd.pub` to `/home/deploy/.ssh/authorized_keys` (`chmod 600`) on the VPS, and capture the host fingerprint:
+Append the public key `opendrp_demo_cd.pub` to `/home/deploy/.ssh/authorized_keys` (`chmod 600`) on the VPS, and capture the host fingerprint from your workstation (replace `22222` with your SSH port if different):
 
 ```bash
-ssh-keyscan -H demo.opendrp.dev
+ssh-keyscan -p 22222 -H demo.opendrp.dev
 ```
 
 Create a GitHub Environment named **`demo`** in **Settings → Environments** with the following secrets:
@@ -129,10 +126,10 @@ Create a GitHub Environment named **`demo`** in **Settings → Environments** wi
 | Secret | Value |
 |---|---|
 | `DEMO_SSH_HOST` | `demo.opendrp.dev` (or the VPS IPv4) |
-| `DEMO_SSH_PORT` | `22` |
-| `DEMO_SSH_USER` | `deploy` |
+| `DEMO_SSH_PORT` | SSH port (e.g. `22` or `22222`) |
+| `DEMO_SSH_USER` | `deploy` (or your dedicated deploy user) |
 | `DEMO_DEPLOY_DIR` | `/opt/opendrp` |
 | `DEMO_SSH_KEY` | Full contents of private key `opendrp_demo_cd` |
-| `DEMO_SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -H demo.opendrp.dev` |
+| `DEMO_SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -p <PORT> -H <HOST>` |
 
 Remove the local private key `opendrp_demo_cd` once saved in GitHub Secrets. Every successful `Release` tag run will now automatically deploy `docker-compose.yml` + `docker-compose.demo.yml` to the VPS and prune unused images (`docker image prune -f`) to stay within the 20 GB SSD budget.
