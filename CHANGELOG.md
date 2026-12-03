@@ -11,6 +11,25 @@ with it.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-03
+
+### Added
+
+- Small-VPS demo deployment overlay (`docker-compose.demo.yml`), opt-in
+  one-click read-only `DEMO_MODE` viewer login (`GET /api/v1/auth/demo-status`,
+  `POST /api/v1/auth/demo-login`), idempotent demo seeder
+  (`python -m scripts.seed_demo`) with automatic HIBP/Shodan connector
+  provisioning when API keys are present, and SSH continuous deployment
+  workflow (`.github/workflows/deploy-demo.yml`) triggered on published
+  releases.
+
+### Changed
+
+- Hardened security boundaries and consolidated the backend CI test/coverage
+  execution into a single pass.
+- Polished Exposure refresh/jobs, status filter labels, Reports copy, and
+  immediate TLS projection.
+
 ### Fixed
 
 - The MFA QR code can be rendered while an account is being walked through
@@ -22,6 +41,9 @@ with it.
   `REQUIRE_MFA_FOR_ADMINS` could only type the secret by hand. The route now
   belongs to the same step as the two calls it draws from, and a test pins the
   QR's reachability for an account with a pending factor.
+- Fixed `asyncpg` `DateTime(timezone=True)` mismatch on `Breach` and
+  `BreachCatalogue` models and ran the `backup` service as `uid 1000:1000` so
+  it can archive `0700` `reports_store`.
 
 ## [0.2.4] - 2026-11-07
 
