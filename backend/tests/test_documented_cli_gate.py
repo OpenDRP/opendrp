@@ -90,6 +90,8 @@ _ARGUMENT_FREE_SCRIPTS = frozenset(
         "migrate",
         # Compares the ORM with the revisions it reads from the tree: no options.
         "check_schema_drift",
+        # Seeds the opt-in demo viewer, optional admin, starter assets, and keyed connectors: configured via env vars only.
+        "seed_demo",
     }
 )
 
