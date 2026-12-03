@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PaginatedDataTable, type DataTableColumn } from "@/components/DataTable";
+import { JobsTable } from "@/components/JobsTable";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { describeApiError, endpoints } from "@/lib/api";
@@ -110,11 +112,15 @@ export default function ExposurePage() {
   });
   return <div className="space-y-6">
     <div className="flex justify-between gap-4"><div><h1 className="text-2xl font-bold">Exposure</h1><p className="text-sm text-muted-foreground">Passively observed external services. Not verified vulnerabilities or proof of exploitation.</p></div>
-      {canScan && <Button disabled={scan.isPending} onClick={() => scan.mutate()}>Rescan</Button>}
+      <div className="flex shrink-0 items-center gap-2">
+        <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}><RefreshCw className={`h-4 w-4 mr-2 ${query.isFetching ? "animate-spin" : ""}`} />Refresh</Button>
+        {canScan && <Button disabled={scan.isPending} onClick={() => scan.mutate()}>Rescan</Button>}
+      </div>
     </div>
     <label className="flex items-center gap-2 text-sm">Source<select aria-label="Exposure source" className="rounded border bg-background p-2" value={source} onChange={event => { setSource(event.target.value); setPage(1); }}><option value="">All sources</option>{EXPOSURE_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
     <p className="text-xs text-muted-foreground">Shared IP/CDN and certificate names alone do not establish ownership. Failed or truncated scans never resolve earlier observations. {TIME_ZONE_HINT}.</p>
     <PaginatedDataTable<Observation> ariaLabel="Exposure observations" storageKey="exposure-columns" columns={columns} rows={query.data?.items ?? []} total={query.data?.total ?? 0} page={page} pageSize={size} onPageChange={setPage} onPageSizeChange={n => { setSize(n); setPage(1); }} loading={query.isLoading} isRefreshing={query.isFetching && !query.isLoading} isError={query.isError} onRetry={() => query.refetch()} errorDescription="Exposure observations could not be loaded." emptyText="No observations yet. Configure and enable an opt-in source in Settings." />
+    <JobsTable jobTypes={["exposure.netlas", "exposure.netlas-endpoints", "exposure.shodan-endpoints"]} />
     <ConfirmDialog open={promoting !== null} onOpenChange={open => { if (!open) setPromoting(null); }} title="Add to Assets?" description={promoting ? <>Add <span className="font-mono font-semibold">{promoting.subject}</span> to your monitored assets?</> : undefined} confirmLabel="Add to Assets" confirmLoading={promote.isPending} onConfirm={() => { if (promoting) promote.mutate(promoting.id); setPromoting(null); }} onCancel={() => setPromoting(null)}>
       <p className="text-sm text-muted-foreground">{promoting ? `It is created as an asset of type ${promotedAssetType(promoting.subject)} with criticality ${PROMOTED_ASSET_CRITICALITY}, checked by future scans — not retroactively. A ${promoting.source} observation of a shared IP or CDN name does not prove ownership of the host, so confirm this address really belongs to your organisation before monitoring it.` : ""}</p>
     </ConfirmDialog>

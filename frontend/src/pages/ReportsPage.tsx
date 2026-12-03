@@ -305,7 +305,7 @@ export default function ReportsPage() {
           <CardTitle className="text-base">Report history</CardTitle>
           <CardDescription className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
             <Info className="h-3 w-3" aria-hidden="true" />
-            A “Truncated” report contains at most the configured REPORT_MAX_ROWS per section; totals remain complete.
+            A “Truncated” report contains at most the configured row limit per section; totals remain complete.
           </CardDescription>
           <CardDescription>
             Total: <span className="font-semibold text-foreground">{formatNumber(data?.total ?? 0)}</span>

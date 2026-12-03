@@ -557,7 +557,7 @@ export default function AssetsPage() {
             <Select value={activeFilter === undefined ? "all" : activeFilter ? "active" : "inactive"} onValueChange={(v: string) => { setActiveFilter(v === "all" ? undefined : v === "active"); setPage(1); }}>
               <SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="all">All statuses</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="inactive">Inactive</SelectItem>
               </SelectContent>
