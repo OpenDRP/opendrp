@@ -38,6 +38,7 @@ import type {
   ConnectorHealthResponse,
   DNSObservation,
   DashboardOverview,
+  DemoStatus,
   InvitationAccepted,
   MfaRecoveryCodes,
   MfaSetup,
@@ -396,6 +397,8 @@ export const endpoints = {
         ...(recoveryCode ? { recovery_code: recoveryCode } : {}),
       })
       .then((r) => r.data),
+  demoStatus: () => api.get<DemoStatus>("/auth/demo-status").then((r) => r.data),
+  demoLogin: () => api.post<TokenResponse>("/auth/demo-login").then((r) => r.data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api
       .post<TokenResponse>(

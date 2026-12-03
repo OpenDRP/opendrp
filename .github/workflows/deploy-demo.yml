@@ -1,0 +1,125 @@
+# Continuous deployment to the public OpenDRP demo VPS (demo.opendrp.dev).
+#
+# Runs automatically after the `Release` workflow publishes and smoke-tests
+# a tagged release, or manually via workflow_dispatch for any release version.
+# Requires the `demo` GitHub Environment with SSH secrets documented in
+# docs/demo-deployment.md.
+
+name: Deploy Demo
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version to deploy (e.g. 0.2.5 or latest)
+        required: true
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: demo
+      url: https://demo.opendrp.dev
+    timeout-minutes: 15
+    steps:
+      - name: Determine target release version
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          WORKFLOW_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            version="${INPUT_VERSION#v}"
+          else
+            version="${WORKFLOW_BRANCH#v}"
+          fi
+          if [[ ! "${version}" =~ ^(latest|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Invalid target version '${version}' (expected 'latest' or X.Y.Z)"
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          if [ "${version}" = "latest" ]; then
+            echo "ref=${GITHUB_REF}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ref=refs/tags/v${version}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.target.outputs.ref }}
+
+      - name: Configure SSH client
+        env:
+          DEMO_SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
+          DEMO_SSH_KNOWN_HOSTS: ${{ secrets.DEMO_SSH_KNOWN_HOSTS }}
+          DEMO_SSH_HOST: ${{ secrets.DEMO_SSH_HOST }}
+          DEMO_SSH_USER: ${{ secrets.DEMO_SSH_USER }}
+          DEMO_DEPLOY_DIR: ${{ secrets.DEMO_DEPLOY_DIR }}
+        run: |
+          set -euo pipefail
+          for var in DEMO_SSH_KEY DEMO_SSH_KNOWN_HOSTS DEMO_SSH_HOST DEMO_SSH_USER DEMO_DEPLOY_DIR; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required secret '${var}' in GitHub Environment 'demo'. See docs/demo-deployment.md."
+              exit 1
+            fi
+          done
+          install -d -m 700 "${HOME}/.ssh"
+          printf '%s\n' "${DEMO_SSH_KEY}" > "${HOME}/.ssh/id_ed25519"
+          chmod 600 "${HOME}/.ssh/id_ed25519"
+          printf '%s\n' "${DEMO_SSH_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
+          chmod 644 "${HOME}/.ssh/known_hosts"
+
+      - name: Sync Compose manifests and deploy release via SSH
+        env:
+          DEMO_SSH_HOST: ${{ secrets.DEMO_SSH_HOST }}
+          DEMO_SSH_PORT: ${{ secrets.DEMO_SSH_PORT || '22' }}
+          DEMO_SSH_USER: ${{ secrets.DEMO_SSH_USER }}
+          DEMO_DEPLOY_DIR: ${{ secrets.DEMO_DEPLOY_DIR }}
+          TARGET_VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          ssh_opts=(-i "${HOME}/.ssh/id_ed25519" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          scp "${ssh_opts[@]}" -P "${DEMO_SSH_PORT}" \
+            docker-compose.yml docker-compose.demo.yml \
+            "${DEMO_SSH_USER}@${DEMO_SSH_HOST}:${DEMO_DEPLOY_DIR}/"
+
+          ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
+            "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' TARGET_VERSION='${TARGET_VERSION}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "${DEPLOY_DIR}"
+          if [ ! -f .env ]; then
+            echo "ERROR: ${DEPLOY_DIR}/.env does not exist on target host." >&2
+            exit 1
+          fi
+          if grep -qE '^OPENDRP_VERSION=' .env; then
+            sed -i -E "s|^OPENDRP_VERSION=.*|OPENDRP_VERSION=${TARGET_VERSION}|" .env
+          else
+            printf '\nOPENDRP_VERSION=%s\n' "${TARGET_VERSION}" >> .env
+          fi
+          docker compose -f docker-compose.yml -f docker-compose.demo.yml pull
+          docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --remove-orphans --wait
+          curl -fsS http://127.0.0.1:3000/api/v1/ready
+          echo
+          docker image prune -f
+          REMOTE
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -rf "${HOME}/.ssh/id_ed25519" "${HOME}/.ssh/known_hosts"

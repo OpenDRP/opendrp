@@ -386,3 +386,10 @@ class RefreshTokenRequest(BaseModel):
     """
 
     refresh_token: Optional[str] = None
+
+
+class DemoStatusResponse(BaseModel):
+    """Whether one-click public viewer sign-in is enabled on this deployment."""
+
+    enabled: bool
+    email: Optional[str] = None

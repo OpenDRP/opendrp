@@ -175,6 +175,12 @@ class Settings(BaseSettings):
     # the single reader), so enabling the list never silently disables the flag an
     # installation already relies on.
     REQUIRE_MFA_ROLES: str = Field(default="")
+    # Public live-demo mode (off by default). When enabled, ``/auth/demo-status``
+    # exposes the demo account flag and ``/auth/demo-login`` issues a read-only
+    # viewer session for ``DEMO_VIEWER_EMAIL`` while blocking password, MFA, and
+    # session mutations on that shared account.
+    DEMO_MODE: bool = Field(default=False)
+    DEMO_VIEWER_EMAIL: str = Field(default="demo@opendrp.dev")
     # Keys that may still *decrypt* stored values but no longer encrypt:
     # comma-separated, newest first, and empty outside a rotation. Together with
     # `scripts/rotate_keys` they make replacing `ENCRYPTION_KEY` a procedure that

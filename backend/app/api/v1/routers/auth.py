@@ -10,7 +10,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.responses import Response as FastAPIResponse
 import qrcode
 from qrcode.image.svg import SvgPathImage
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_self_service
@@ -18,7 +18,12 @@ from app.core import totp
 from app.core.audit import AuditLogger
 from app.core.config import settings
 from app.core.crypto import decrypt_value, encrypt_value
-from app.core.exceptions import ConflictException, UnauthorizedException
+from app.core.exceptions import (
+    ConflictException,
+    ForbiddenException,
+    NotFoundException,
+    UnauthorizedException,
+)
 from app.core.rate_limit import RateLimiter
 from app.core import recovery_codes
 from app.core.security import (
@@ -35,6 +40,7 @@ from app.models.user import User, role_name
 from app.schemas.common import RevokedSessionsResponse
 from app.schemas.user import (
     AcceptInvitationRequest,
+    DemoStatusResponse,
     InvitationAccepted,
     LoginRequest,
     MfaCodeRequest,
@@ -206,6 +212,23 @@ async def _issue_session(
         ),
         refresh_fid,
     )
+
+
+def _is_demo_locked_user(user: User) -> bool:
+    """True when the account is the shared public demo viewer and must stay immutable."""
+    if not settings.DEMO_MODE:
+        return False
+    return (
+        user.email.strip().lower() == settings.DEMO_VIEWER_EMAIL.strip().lower()
+        and role_name(user.role) == "viewer"
+    )
+
+
+def _forbid_demo_account_mutation(user: User) -> None:
+    if _is_demo_locked_user(user):
+        raise ForbiddenException(
+            "This demo account is read-only; password, MFA, and session changes are disabled."
+        )
 
 
 def _user_is_db_locked(user: User, now: datetime) -> bool:
@@ -423,6 +446,72 @@ async def login(
     return session
 
 
+@router.get("/demo-status", response_model=DemoStatusResponse)
+async def demo_status() -> DemoStatusResponse:
+    """Expose whether public one-click demo viewer sign-in is enabled."""
+    if not settings.DEMO_MODE:
+        return DemoStatusResponse(enabled=False, email=None)
+    return DemoStatusResponse(
+        enabled=True,
+        email=settings.DEMO_VIEWER_EMAIL.strip().lower(),
+    )
+
+
+@router.post("/demo-login", response_model=TokenResponse, status_code=200)
+async def demo_login(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """Sign into the shared read-only demo viewer account when ``DEMO_MODE=true``."""
+    if not settings.DEMO_MODE:
+        raise NotFoundException("Demo login is not enabled")
+
+    ip = extract_ip(request)
+    if await _rate_limiter.is_locked(f"ip:{ip}"):
+        retry_after = _rate_limiter.lock_window_seconds
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_LOCKOUT_DETAIL,
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    demo_email = settings.DEMO_VIEWER_EMAIL.strip().lower()
+    user = (
+        await db.execute(select(User).where(func.lower(User.email) == demo_email))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active or role_name(user.role) != "viewer":
+        raise ForbiddenException("Demo viewer account is not configured")
+
+    now = datetime.now(timezone.utc)
+    user.last_login_at = now
+    session, refresh_fid = await _issue_session(response, user, db, now)
+    await AuditLogger.emit(
+        db,
+        action="auth.login.success",
+        ip_address=ip,
+        user_id=user.id,
+        details={
+            "email": demo_email,
+            "role": role_name(user.role),
+            "refresh_family_id": refresh_fid,
+            "demo": True,
+        },
+        require_persistence=True,
+        commit=False,
+    )
+    try:
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Session could not be persisted; sign-in was not completed",
+            headers={"Retry-After": "5"},
+        ) from exc
+    return session
+
+
 @router.post("/accept-invitation", status_code=200, response_model=InvitationAccepted)
 async def accept_invitation(
     request: Request,
@@ -498,6 +587,7 @@ async def change_password(
     leaked gets the leak closed in the same request, and only the fresh session
     below survives.
     """
+    _forbid_demo_account_mutation(current_user)
     ip = extract_ip(request)
     now = datetime.now(timezone.utc)
 
@@ -646,6 +736,7 @@ async def revoke_session(
     current_user: User = Depends(require_self_service),
 ) -> None:
     """Revoke one of the caller's sessions; tokens are never returned."""
+    _forbid_demo_account_mutation(current_user)
     family = (
         await db.execute(
             select(RefreshTokenFamily).where(
@@ -683,6 +774,7 @@ async def revoke_other_sessions(
     current_user: User = Depends(require_self_service),
 ) -> RevokedSessionsResponse:
     """Revoke every session except the browser currently presenting the cookie."""
+    _forbid_demo_account_mutation(current_user)
     current_family = _current_family_id(refresh_cookie, request)
     if current_family is None:
         raise UnauthorizedException("The current browser session could not be identified")
@@ -763,6 +855,7 @@ async def rotate_recovery_codes(
     oracle for a six-digit value.
     """
     ip = extract_ip(request)
+    _forbid_demo_account_mutation(current_user)
     if current_user.totp_enabled_at is None:
         raise ConflictException("Enable a second factor before creating recovery codes")
     if _mfa_is_locked(current_user, datetime.now(timezone.utc)):
@@ -1077,6 +1170,7 @@ async def setup_mfa(
     turn a 15-minute session theft into permanent access to the account.
     """
     ip = extract_ip(request)
+    _forbid_demo_account_mutation(current_user)
 
     if current_user.totp_enabled_at is not None:
         # Replacing a factor that is already active is a different operation
@@ -1159,6 +1253,7 @@ async def enable_mfa(
 ) -> MfaEnableResponse:
     """Enable the second factor once a code from the pending secret verifies."""
     ip = extract_ip(request)
+    _forbid_demo_account_mutation(current_user)
 
     if current_user.totp_enabled_at is not None:
         raise ConflictException("A second factor is already enabled for this account")
@@ -1268,6 +1363,7 @@ async def disable_mfa(
     device uses the administrator path instead, which is audited separately.
     """
     ip = extract_ip(request)
+    _forbid_demo_account_mutation(current_user)
 
     if current_user.totp_enabled_at is None:
         raise ConflictException("No second factor is enabled for this account")

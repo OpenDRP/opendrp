@@ -30,6 +30,8 @@ the answer rather than from a short page that looks like the end of the list.
 | `GET` | `/api/v1/health` | Public — liveness, no dependencies |
 | `GET` | `/api/v1/ready` | Public — readiness, checks PostgreSQL and Redis |
 | `POST` | `/api/v1/auth/login` | Public |
+| `GET` | `/api/v1/auth/demo-status` | Public — returns whether one-click public viewer demo login is enabled |
+| `POST` | `/api/v1/auth/demo-login` | Public (when `DEMO_MODE=true`) — issues a read-only viewer session for `DEMO_VIEWER_EMAIL` |
 | `POST` | `/api/v1/auth/accept-invitation` | Public — spends a single-use invitation token and sets the owner's password; unknown and expired tokens answer the same way |
 | `GET` | `/api/v1/auth/me` | Authenticated |
 | `POST` | `/api/v1/auth/password` | Authenticated — replace your own password (the only way an account holder sets one) |

@@ -130,6 +130,7 @@ SCHEMA_PAIRS: Mapping[str, str] = {
     "InvitationAccepted": "InvitationAccepted",
     "BreachDomainVerificationStarted": "BreachDomainVerificationStarted",
     "TLSSightingReview": "TLSSightingReview",
+    "DemoStatus": "DemoStatusResponse",
 }
 
 #: Routes whose successful response describes no row, and the interface the SPA

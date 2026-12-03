@@ -1414,3 +1414,8 @@ export interface TLSSightingReview {
   verdict: TLSSightingVerdict;
   reviewed_at: string | null;
 }
+
+export interface DemoStatus {
+  enabled: boolean;
+  email?: string | null;
+}

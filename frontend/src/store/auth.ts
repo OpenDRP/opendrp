@@ -9,6 +9,7 @@ type AuthState = {
   expiresAt: number | null;
   isHydrated: boolean;
   login: (email: string, password: string, totpCode?: string, recoveryCode?: string) => Promise<User>;
+  demoLogin: () => Promise<User>;
   /** Adopt a session the API minted outside the sign-in flow (a password change
    *  rotates the session, so the client has to take the new one or keep sending a
    *  token whose refresh cookie the server just revoked). */
@@ -48,6 +49,16 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       : totpCode
         ? await endpoints.login(email, password, totpCode)
         : await endpoints.login(email, password);
+    set({
+      user: data.user,
+      token: data.access_token,
+      expiresAt: Date.now() + data.expires_in * 1000 - 60_000,
+    });
+    return data.user;
+  },
+
+  demoLogin: async () => {
+    const data = await endpoints.demoLogin();
     set({
       user: data.user,
       token: data.access_token,
