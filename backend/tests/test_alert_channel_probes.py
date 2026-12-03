@@ -632,12 +632,11 @@ class TestAlertHealthEndpoint:
         response = await client.get("/api/v1/alerts/health", headers=auth_headers_viewer)
 
         assert response.status_code == 200
-        # The view itself is always recorded, and the refusal comes after it.
+        # Routine health polling is not audited; the outbound refusal still is.
         assert [call["action"] for call in recorded] == [
-            "alerts.health.view",
             "outbound.blocked",
         ]
-        assert recorded[1]["details"] == {
+        assert recorded[0]["details"] == {
             "operation": "alert_channel_probe",
             "channels": {"email": "blocked_network"},
         }

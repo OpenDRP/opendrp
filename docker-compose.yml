@@ -1316,6 +1316,7 @@ services:
       - opendrp-connectors
 
   connector-dns-ctlogs:
+    profiles: ["ctlogs"]
     build:
       context: .
       dockerfile: ./connectors/dns_security/Dockerfile

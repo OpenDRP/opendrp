@@ -159,7 +159,6 @@ async def list_observations(
         return bool(key_variants(value) & asset_keys)
     monitors = (await db.execute(select(DNSExpiryMonitor).where(DNSExpiryMonitor.subject.in_(candidates)))).scalars().all()
     controls = {(m.subject, m.kind): monitor_payload(m, datetime.now(timezone.utc)) for m in monitors}
-    await AuditLogger.emit_background(db, action="dns_security.observations.list", ip_address=extract_ip(request), user_id=user.id, details={"source": source, "observation_type": observation_type, "count": len(rows), "total": total})
     items: list[DNSObservationResponse] = []
     for row, value, evidence_count, first_seen in rows:
         # The control and the promotable target are asked once per row: both used to
@@ -562,7 +561,6 @@ async def list_certificates(
     from app.services.tls_identity_service import identities_payload
 
     items, total = await identities_payload(db, verdict=verdict, foreign_only=foreign_only, page=page, size=size)
-    await AuditLogger.emit_background(db, action="dns_security.certificates.list", ip_address=extract_ip(request), user_id=user.id, details={"verdict": verdict, "foreign_only": foreign_only, "count": len(items), "total": total})
     # The projection stays the service's; what the boundary adds is the contract. A key
     # the composer drops is a failure here instead of a blank cell in the triage view.
     return TLSCertificatePageResponse(
@@ -612,7 +610,6 @@ async def list_certificate_exceptions(
     from app.services.tls_identity_service import exceptions_payload
 
     items = await exceptions_payload(db)
-    await AuditLogger.emit_background(db, action="dns_security.certificate_exceptions.list", ip_address=extract_ip(request), user_id=user.id, details={"count": len(items)})
     return items
 
 

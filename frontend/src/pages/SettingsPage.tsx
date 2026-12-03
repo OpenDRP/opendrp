@@ -500,7 +500,6 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <Card><CardHeader><CardTitle className="text-base">Alert delivery queue</CardTitle></CardHeader><CardContent>{queue.data ? <><p>{Object.entries(queue.data.counts).map(([status, count]) => `${status}: ${count}`).join(" · ") || "No queued deliveries"}</p><p className="text-sm text-muted-foreground">Provider acceptance is not human receipt. Ambiguous deliveries require operator reconciliation and are not replayed automatically.</p><details><summary>Recent delivery diagnostics</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(queue.data.items, null, 2)}</pre></details></> : <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>}</CardContent></Card>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Settings</h1>
@@ -521,7 +520,7 @@ export default function SettingsPage() {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Applied runtime configuration</CardTitle>
             <CardDescription>
-              Safe values read by this running backend container. If a changed `.env` value
+              Safe values read by this running backend container. If a changed <code>.env</code> value
               is absent here, recreate the service; a plain restart does not reload its environment.
             </CardDescription>
           </CardHeader>
@@ -534,6 +533,8 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      <Card><CardHeader><CardTitle className="text-base">Alert delivery queue</CardTitle></CardHeader><CardContent>{queue.data ? <><p>{Object.entries(queue.data.counts).map(([status, count]) => `${status}: ${count}`).join(" · ") || "No queued deliveries"}</p><p className="text-sm text-muted-foreground">Provider acceptance is not human receipt. Ambiguous deliveries require operator reconciliation and are not replayed automatically.</p><details><summary>Recent delivery diagnostics</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(queue.data.items, null, 2)}</pre></details></> : <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>}</CardContent></Card>
 
       {isLoading ? (
         <div className="grid gap-4">
@@ -749,7 +750,9 @@ export default function SettingsPage() {
                       <FormField control={form.control} name="alert_recipient_email" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Additional recipient (optional)</FormLabel>
-                          <p className="text-xs text-muted-foreground">Existing value is masked. Replace the mask only when changing it; leave it unchanged to keep the current address.</p>
+                          {Boolean(field.value) && (
+                            <p className="text-xs text-muted-foreground">Existing value is masked. Replace the mask only when changing it; leave it unchanged to keep the current address.</p>
+                          )}
                           <FormControl><Input {...field} type="email" placeholder="soc@example.com" /></FormControl>
                           <FormMessage />
                         </FormItem>
@@ -923,7 +926,9 @@ export default function SettingsPage() {
                   <FormField control={form.control} name="smtp_from_email" render={({ field }) => (
                     <FormItem className="md:col-span-2">
                       <FormLabel>From address</FormLabel>
-                      <p className="text-xs text-muted-foreground">Existing value is masked. Replace the mask only when changing it; leave it unchanged to keep the current address.</p>
+                      {Boolean(field.value) && (
+                        <p className="text-xs text-muted-foreground">Existing value is masked. Replace the mask only when changing it; leave it unchanged to keep the current address.</p>
+                      )}
                       <FormControl><Input {...field} type="email" placeholder="noreply@opendrp.example.com" /></FormControl>
                       <FormMessage />
                     </FormItem>

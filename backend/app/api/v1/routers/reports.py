@@ -215,13 +215,6 @@ async def list_reports(
     for dto, artifact in zip(items_dto, availability):
         dto.file_available = artifact is not None
     pages = math.ceil(total / size) if size > 0 else 0
-    await AuditLogger.emit_background(
-        db,
-        action="report.list",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={"page": page, "size": size, "results": int(total)},
-    )
     return PaginatedResponse(items=items_dto, total=total, page=page, size=size, pages=pages)
 
 

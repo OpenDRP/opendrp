@@ -368,6 +368,58 @@ class TestAssetInvolvementOrdering:
             newer.strftime("%Y-%m-%dT%H:%M")
         )
 
+    async def test_phishing_source_observations_are_not_counted_as_exposure(
+        self, client, db_session, auth_headers_admin
+    ):
+        """Phishing evidence rows in SourceObservation must not double-count as Exposure."""
+        from app.models.source_observation import SourceObservation
+
+        asset = await self._create_for(client, auth_headers_admin)
+        now = datetime.now(timezone.utc)
+        db_session.add(
+            SourceObservation(
+                module="phishing",
+                source="dnstwist",
+                observation_key=f"phish-{uuid.uuid4().hex}",
+                subject="lookalike.example",
+                matched_asset=asset["asset_value"],
+                observed_at=now,
+                first_seen_at=now,
+                last_seen_at=now,
+            )
+        )
+        db_session.add(
+            SourceObservation(
+                module="exposure",
+                source="netlas",
+                observation_key=f"exp-{uuid.uuid4().hex}",
+                subject=asset["asset_value"],
+                matched_asset=asset["asset_value"],
+                observed_at=now,
+                first_seen_at=now,
+                last_seen_at=now,
+            )
+        )
+        await db_session.commit()
+
+        listed = await client.get(
+            "/api/v1/assets", headers=auth_headers_admin, params={"size": 200}
+        )
+        row = next(item for item in listed.json()["items"] if item["id"] == asset["id"])
+        assert row["findings"]["exposure"] == 1
+        assert row["findings"]["total"] == 1
+
+        detail = await client.get(
+            f"/api/v1/assets/{asset['id']}/findings",
+            headers=auth_headers_admin,
+            params={"module": "exposure"},
+        )
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        assert body["counts"]["exposure"] == 1
+        assert body["total"] == 1
+        assert body["items"][0]["source"] == "netlas"
+
     async def _create_for(self, client, headers) -> dict:
         response = await client.post(
             "/api/v1/assets",

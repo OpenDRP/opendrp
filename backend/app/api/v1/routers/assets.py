@@ -256,35 +256,6 @@ async def list_assets(
         )
         for asset in items
     ]
-    # Read auditing is per result set, not per keystroke (WI-17/AST-13). The list
-    # used to be recorded on every request, so one search typed into the filter
-    # box wrote a `drp_audit_logs` row per debounced keystroke and per page
-    # scrolled — the audit chain grew with the operator's scrolling instead of
-    # with the number of distinct reads. A listing is recorded once, on its first
-    # page; the pages that continue it are the same read. `asset.view` still
-    # records every individual asset lookup, which is the read that names a row.
-    if page == 1:
-        await AuditLogger.emit_background(
-            db,
-            action="asset.list",
-            ip_address=extract_ip(request),
-            user_id=user.id,
-            details={
-                # The plain value, never `str(enum)`: the same field is written by
-                # asset.create and by the promotion routes, and a SIEM index cannot
-                # filter on a Python repr.
-                "asset_type": asset_type_value(asset_type) if asset_type else None,
-                "criticality": str(criticality) if criticality else None,
-                "is_active": is_active,
-                "has_findings": has_findings,
-                "search_used": bool(search),
-                "sort": sort,
-                "order": order,
-                "page": page,
-                "size": size,
-                "results": int(total),
-            },
-        )
     pages = math.ceil(total / size) if size > 0 else 0
     return PaginatedResponse(items=rows, total=total, page=page, size=size, pages=pages)
 
@@ -854,16 +825,6 @@ async def get_asset(
     asset = await AssetService(db).get_asset(asset_id)
     if not asset:
         raise NotFoundException("Asset not found")
-    await AuditLogger.emit_background(
-        db,
-        action="asset.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={
-            "asset_id": str(asset.id),
-            **asset_audit_snapshot(asset),
-        },
-    )
     return asset
 
 
@@ -993,24 +954,6 @@ async def list_asset_findings(
 
     total = counts[selected]
     all_counts = {**counts, "total": summary.total}
-    # Read auditing is per result set, like `asset.list` (AST-44): the card asks
-    # for one page per module tab, and paging through a tab must not append a row
-    # per click to the audit chain. The first page of a tab is the read; the
-    # pages that continue it are the same read.
-    if page == 1:
-        await AuditLogger.emit_background(
-            db,
-            action="asset.findings.list",
-            ip_address=extract_ip(request),
-            user_id=user.id,
-            details={
-                "asset_id": str(asset.id),
-                "asset_type": asset_type_value(asset.asset_type),
-                "asset_value": asset.asset_value,
-                "module": selected,
-                "counts": all_counts,
-            },
-        )
 
     # `selected` is bounded by this route's query pattern and `asset_type` by the
     # column's enum, so the two casts only state what the request and the schema

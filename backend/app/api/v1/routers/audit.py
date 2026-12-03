@@ -320,17 +320,6 @@ async def audit_integrity(
         "tip_hash": state.retired_tip_hash,
     }
 
-    await AuditLogger.emit(
-        db,
-        action="audit.integrity.view",
-        ip_address=extract_ip(request),
-        user_id=current_user.id,
-        details={
-            "retained_rows": retained_rows,
-            "retired_through_seq": retired["through_seq"],
-        },
-    )
-
     archive = (await db.execute(select(AuditArchive).order_by(AuditArchive.last_seq.desc()).limit(1))).scalar_one_or_none()
     return AuditIntegrity(
         full_verification=AuditFullVerification(

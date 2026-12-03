@@ -368,21 +368,6 @@ async def _record_view(
     single-request overview is as specific as the three it replaced: a reader can
     still tell which health views were included in what the account saw.
     """
-    kpi = payload["kpi"]
-    await AuditLogger.emit_background(
-        db,
-        action="dashboard.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={
-            "total_assets": int(kpi["total_assets"]),
-            "total_phishing": int(kpi["total_phishing"]),
-            "total_breaches": int(kpi["total_breaches"]),
-            "active_threats_7d": kpi["active_threats_7d"],
-            "new_breach_incidents_7d": kpi["new_breach_incidents_7d"],
-            "sections": sections,
-        },
-    )
     return payload
 
 

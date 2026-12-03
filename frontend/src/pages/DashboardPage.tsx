@@ -81,6 +81,8 @@ const PROVIDER_ERROR_LABELS: Record<string, string> = {
   provider_application_error: "the provider reported an internal error",
   provider_rejected_request: "the provider rejected the request",
   network_or_invalid_response: "the provider answer was unreadable",
+  public_tier_noncommercial_ack_required:
+    "requires an API token or explicit non-commercial opt-in",
 };
 
 /** What the probe itself did. Only `ok` is an observation of the channel;
@@ -274,11 +276,20 @@ function HealthCard({ item, icon: Icon }: { item: ConnectorHealth | AlertChannel
               : " · never seen"}
           </div>
         )}
-        {"credential_state" in item && item.credential_state !== "valid" && (
+        {"credential_state" in item &&
+          item.credential_state !== "valid" &&
+          !(
+            item.quota_reason === "provider_account_missing" &&
+            !item.blocked_reason &&
+            item.credential_state === "unknown" &&
+            !item.provider_error
+          ) && (
           // Readiness is a different fact from health: an online worker with a
           // rejected key is "failed", while an online worker nobody asked to
           // check it is "healthy" and `unknown` here. Hiding this left the
           // operator with a badge that could not explain a refused scan (D5).
+          // Keyless workers (no provider account and not blocked) have no
+          // provider key to check, so we do not warn about a missing key.
           <div
             className={`text-xs ${
               item.credential_state === "invalid"
@@ -337,7 +348,10 @@ function HealthCard({ item, icon: Icon }: { item: ConnectorHealth | AlertChannel
             Scans are blocked: {BLOCKED_REASON_LABELS[item.blocked_reason] ?? humanizeCode(item.blocked_reason)}
           </div>
         )}
-        {"quota_remaining" in item && (item.quota_remaining != null || item.quota_reason) && (
+        {"quota_remaining" in item &&
+          (item.quota_remaining != null ||
+            (item.quota_reason &&
+              !(item.quota_reason === "provider_account_missing" && !item.blocked_reason))) && (
           <div className="text-xs text-muted-foreground">
             {item.quota_remaining != null
               ? `Provider quota: ${formatNumber(item.quota_remaining)}${

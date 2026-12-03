@@ -31,6 +31,7 @@ from app.services.asset_matching import (
     key_variants,
     keys_predicate,
     related_finding_observed_at,
+    related_finding_scope_predicates,
     related_finding_value_columns,
     sql_email_like,
     sql_key,
@@ -292,6 +293,7 @@ class AssetService:
         it is not counted twice for the domain asset.
         """
         columns = related_finding_value_columns()
+        scopes = related_finding_scope_predicates()
         observed = related_finding_observed_at()
         owners, domain_owners = self._key_owners(assets)
         all_keys = sorted(owners)
@@ -312,15 +314,18 @@ class AssetService:
         for module, module_columns in columns.items():
             expressions = [sql_key(column) for column in module_columns]
             labels = [expression.label(f"key{index}") for index, expression in enumerate(expressions)]
+            scope = scopes.get(module)
             # Pass 1: rows whose own identifier is one of the page's keys.
             for chunk in _batched(all_keys, batches):
+                match = or_(*[expression.in_(chunk) for expression in expressions])
+                predicate = and_(scope, match) if scope is not None else match
                 statement = (
                     select(
                         *labels,
                         func.count().label("rows"),
                         func.max(observed[module]).label("latest"),
                     )
-                    .where(or_(*[expression.in_(chunk) for expression in expressions]))
+                    .where(predicate)
                     .group_by(*labels)
                 )
                 for row in (await self.db.execute(statement)).all():
@@ -411,13 +416,15 @@ class AssetService:
         and only :func:`key_variants` can convert between the two.
         """
         columns = related_finding_value_columns()
-        probes = [
-            select(literal(1))
-            .where(column.is_not(None), sql_key(column) == asset_sql_key())
-            .correlate(Asset)
-            for module_columns in columns.values()
-            for column in module_columns
-        ]
+        scopes = related_finding_scope_predicates()
+        probes = []
+        for module, module_columns in columns.items():
+            scope = scopes.get(module)
+            for column in module_columns:
+                conditions = [column.is_not(None), sql_key(column) == asset_sql_key()]
+                if scope is not None:
+                    conditions.append(scope)
+                probes.append(select(literal(1)).where(*conditions).correlate(Asset))
         breach_email = columns["breaches"][1]
         probes.append(
             select(literal(1))

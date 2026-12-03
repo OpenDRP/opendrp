@@ -61,13 +61,6 @@ async def list_modules(
 ):
     """Every registered module, including disabled ones (flagged as such)."""
     specs = await load_modules(db)
-    await AuditLogger.emit_background(
-        db,
-        action="modules.list",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={"count": len(specs)},
-    )
     return ModuleListResponse(
         modules=[ModuleOut(**spec.to_public_dict()) for _, spec in sorted(specs.items())],
         generated_at=datetime.now(timezone.utc),
@@ -203,13 +196,6 @@ async def list_findings(
         )
         .scalars()
         .all()
-    )
-    await AuditLogger.emit_background(
-        db,
-        action="findings.list",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={"module": module or "", "count": len(rows), "total": total},
     )
     return PaginatedResponse[FindingOut](
         items=[FindingOut.model_validate(row) for row in rows],

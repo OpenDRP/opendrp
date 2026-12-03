@@ -377,7 +377,7 @@ export default function AuditPage() {
         </div>
       </div>
 
-      <Card><CardHeader><CardTitle className="text-base">Integrity and archive status</CardTitle></CardHeader><CardContent>{integrity.isError ? <p>Integrity status unavailable — verification is not established.</p> : integrity.data ? <><p>Committed: {integrity.data.committed?.through_seq ?? "unknown"} · Retired: {integrity.data.retired?.through_seq ?? 0}</p><p>Last check: {integrity.data.last_verification?.at ?? "never"}</p><p>Full check: {integrity.data.full_verification?.at ?? "never"} · cursor {integrity.data.full_verification?.cursor ?? 0}/{integrity.data.full_verification?.upper_seq ?? 0} · {integrity.data.full_verification?.failure_reason ? `BROKEN: ${integrity.data.full_verification.failure_reason} at ${integrity.data.full_verification.failure_seq}` : integrity.data.full_verification?.in_progress ? "in progress" : "idle"}</p><p>Archive: {integrity.data.archive?.configured ? "configured" : "missing — retention blocked"} · Hold: {integrity.data.archive?.hold ? "active" : "off"}</p></> : <p>Loading integrity status…</p>}</CardContent></Card>
+      <Card><CardHeader><CardTitle className="text-base">Integrity and archive status</CardTitle></CardHeader><CardContent className="space-y-1 text-sm">{integrity.isError ? <p>Integrity status unavailable — verification is not established.</p> : integrity.data ? <><p>Committed: {integrity.data.committed?.through_seq ?? "unknown"} · Retired: {integrity.data.retired?.through_seq ?? 0}</p><p>Incremental check: {integrity.data.last_verification?.at ? formatDateTime(integrity.data.last_verification.at) : "never"}</p><p>Full check: {integrity.data.full_verification?.at ? formatDateTime(integrity.data.full_verification.at) : "never"} · cursor {integrity.data.full_verification?.cursor ?? 0}/{integrity.data.full_verification?.upper_seq ?? 0} · {integrity.data.full_verification?.failure_reason ? `BROKEN: ${integrity.data.full_verification.failure_reason} at ${integrity.data.full_verification.failure_seq}` : integrity.data.full_verification?.in_progress ? "in progress" : "idle"}</p><p>Archive: {integrity.data.archive?.configured ? "configured" : "missing — retention blocked"} · Hold: {integrity.data.archive?.hold ? "active" : "off"}</p></> : <p>Loading integrity status…</p>}</CardContent></Card>
       <Card>
         <CardHeader className="pb-4">
           <CardTitle className="text-base">Filters</CardTitle>
@@ -396,10 +396,10 @@ export default function AuditPage() {
               title="Show entries with a higher sequence number, oldest first — the way to start at the point where a verification stopped."
               value={afterSeq}
               onChange={(e) => { setAfterSeq(e.target.value); setPage(1); }}
-            /><select aria-label="Audit outcome" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }}><option value="">All outcomes</option><option value="success">Non-failure actions</option><option value="failure">Failure actions</option></select></div>
-          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            /><select aria-label="Audit outcome" className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }}><option value="">All outcomes</option><option value="success">Non-failure actions</option><option value="failure">Failure actions</option></select></div>
+          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
             <div className="relative lg:col-span-2">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               <Input
                 id="audit-filter-search"
                 aria-label="Search audit entries"

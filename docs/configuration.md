@@ -216,10 +216,10 @@ profile. Each further line adds the set it names.
 
 | Set | `mem_limit` sum | `cpus` sum |
 |---|---:|---:|
-| Base (always on) | 8.0 GiB | 9.0 |
-| + `netlas` profile (3 workers) | 9.5 GiB | 11.25 |
-| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 10.5 GiB | 12.75 |
-| + `shodan` (2 workers), `hibp`, `virustotal` profiles (1 worker each otherwise) | 12.5 GiB | 15.75 |
+| Base (always on) | 7.5 GiB | 8.25 |
+| + `netlas` profile (3 workers) | 9.0 GiB | 10.5 |
+| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 10.0 GiB | 12.0 |
+| + `shodan` (2 workers), `hibp`, `virustotal`, `ctlogs` profiles (1 worker each otherwise) | 12.5 GiB | 15.75 |
 | + `backup` profile | 13.0 GiB | 16.25 |
 
 Every number above is checked against `docker-compose.yml` by

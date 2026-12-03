@@ -33,13 +33,6 @@ async def get_settings(
     user=Depends(require_admin),
 ):
     settings = await SettingsService(db).get_singleton()
-    await AuditLogger.emit_background(
-        db,
-        action="settings.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={},
-    )
     return settings
 
 
@@ -55,13 +48,6 @@ async def get_runtime_configuration(
     answers the common self-host question "did the recreated container receive
     my setting?" without turning the Settings page into a secret disclosure.
     """
-    await AuditLogger.emit_background(
-        db,
-        action="settings.runtime.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={},
-    )
     return {
         "app_env": core_settings.APP_ENV,
         "version": core_settings.OPENDRP_VERSION or "development",

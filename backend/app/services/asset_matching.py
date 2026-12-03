@@ -408,6 +408,24 @@ def related_finding_observed_at() -> dict[str, Any]:
     }
 
 
+def related_finding_scope_predicates() -> dict[str, ColumnElement[bool] | None]:
+    """Per-module table-scoping predicates for shared tables.
+
+    ``SourceObservation`` stores both ``exposure`` observations and per-source
+    ``phishing`` evidence rows (e.g. from ``dnstwist``). Without scoping the
+    ``exposure`` module to ``SourceObservation.module == "exposure"``, phishing
+    evidence rows are double-counted under an asset's Exposure tab and total.
+    """
+    models = related_finding_models()
+    return {
+        "phishing": None,
+        "breaches": None,
+        "dns": None,
+        "exposure": models["exposure"].module == "exposure",
+        "findings": None,
+    }
+
+
 def related_finding_predicates(asset_type: object, value: object) -> dict[str, ColumnElement]:
     """Per-module predicates for "the findings that belong to this asset" (WI-12).
 
@@ -417,10 +435,12 @@ def related_finding_predicates(asset_type: object, value: object) -> dict[str, C
     """
     keys = asset_key_variants(asset_type, value)
     columns = related_finding_value_columns()
-    predicates = {
-        name: or_(*[keys_predicate(column, keys) for column in module_columns])
-        for name, module_columns in columns.items()
-    }
+    scopes = related_finding_scope_predicates()
+    predicates: dict[str, ColumnElement] = {}
+    for name, module_columns in columns.items():
+        match = or_(*[keys_predicate(column, keys) for column in module_columns])
+        scope = scopes.get(name)
+        predicates[name] = and_(scope, match) if scope is not None else match
     # A monitored domain also explains the mailboxes at it, exactly as the cascade
     # and the resolver do; a mailbox key never widens it.
     by_email_domain = email_suffix_predicate(columns["breaches"][1], keys)

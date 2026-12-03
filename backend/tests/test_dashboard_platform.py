@@ -129,7 +129,7 @@ async def test_platform_block_adds_no_audit_row_and_no_identifiers(
             select(func.count(AuditLog.id)).where(AuditLog.action == "dashboard.view")
         )
     ).scalar_one()
-    assert after == before + 1
+    assert after == before
     assert platform_delivery_counts(response.json())["pending"] == 1
     serialized = json.dumps(response.json())
     assert "person@example.test" not in serialized

@@ -163,24 +163,6 @@ async def list_threats(
         for row in rows
     ]
     pages = math.ceil(total / size) if size > 0 else 0
-    await AuditLogger.emit_background(
-        db,
-        action="phishing.threat.list",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={
-            "detection_source": str(detection_source) if detection_source else None,
-            "status": str(status) if status else None,
-            "search_used": bool(search),
-            "min_confidence": min_confidence,
-            "signal": str(signal) if signal else None,
-            "sort": sort,
-            "order": order,
-            "page": page,
-            "size": size,
-            "results": int(total),
-        },
-    )
     return PaginatedResponse(items=items, total=total, page=page, size=size, pages=pages)
 
 
@@ -220,18 +202,6 @@ async def get_threat(
     t = (await db.execute(select(DrpPhishingDomain).where(DrpPhishingDomain.id == threat_id))).scalar_one_or_none()
     if not t:
         raise NotFoundException("Phishing threat not found")
-    await AuditLogger.emit_background(
-        db,
-        action="phishing.threat.view",
-        ip_address=extract_ip(request),
-        user_id=user.id,
-        details={
-            "threat_id": str(threat_id),
-            "phishing_domain": str(t.phishing_domain),
-            "ip_address": str(t.ip_address or ""),
-            "status": str(t.status or ""),
-        },
-    )
     return PhishingThreatResponse.from_row(
         t,
         policy=await resolve_alert_policy(db),
