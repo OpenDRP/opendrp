@@ -390,7 +390,7 @@ the timeline registry-driven?
 **Surface:** `backend/alembic/`, `backend/app/models/__init__.py`,
 `backend/scripts/check_migrations.py`, `backend/scripts/check_schema_drift.py`,
 `backend/scripts/migrate.py`, `backend/scripts/seed_defaults.py`,
-`backend/scripts/seed_data.py` — 1 migration plus 1,300 LOC of scripts.
+`backend/scripts/seed_data.py`, `backend/scripts/seed_demo.py` — 1 migration plus 1,300 LOC of scripts.
 **Ask:** does the baseline migration reproduce the models (indexes, constraints,
 server defaults)? Do seeders run idempotently and leave connectors disabled? Does
 drift check cover every table and column the app reads? Are destructive migrations
@@ -449,7 +449,7 @@ the user impact.
 
 #### S27 — Operations: Compose, images, nginx, CI, repo gates, backups
 **Surface:** `docker-compose.yml`, `docker-compose.dev.yml`,
-`docker-compose.replicas.yml`, `docker/`, `backend/Dockerfile`, `frontend/Dockerfile`,
+`docker-compose.demo.yml`, `docker-compose.replicas.yml`, `docker/`, `backend/Dockerfile`, `frontend/Dockerfile`,
 `connectors/*/Dockerfile`, `.github/workflows/`, `Makefile`, `setup.py`,
 `backend/pyproject.toml`, `connectors/base/pyproject.toml`, `frontend/package.json`,
 `frontend/tsconfig.json`, `frontend/tsconfig.app.json`, `frontend/tsconfig.node.json`,
@@ -483,7 +483,7 @@ operating question over files that answer nothing else.
   read together (AUD-075). **Done:** the release is one number in all ten statements,
   and the gate reads the three that were missing.
 - **S27b — CI and the Makefile** (`.github/workflows/ci.yml`,
-  `.github/workflows/release.yml`, `Makefile`): 3 files, 1,414 lines when read (the
+  `.github/workflows/release.yml`, `.github/workflows/deploy-demo.yml`, `Makefile`): 4 files, 1,414 lines when read (the
   Makefile is 438 now; the two fixes below added its help entries and the port
   resolution). **Closed 2026-10-22** (progress entry 016). Read: both workflows,
   the Makefile, the README CI section and CONTRIBUTING's command tables.

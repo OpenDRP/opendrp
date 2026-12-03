@@ -367,6 +367,8 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `MFA_ISSUER` | `OpenDRP` | type only |
 | `REQUIRE_MFA_FOR_ADMINS` | `false` | type only |
 | `REQUIRE_MFA_ROLES` | *(empty)* | role names must exist (`admin`, `analyst`, `viewer`) |
+| `DEMO_MODE` | `false` | type only |
+| `DEMO_VIEWER_EMAIL` | `demo@opendrp.dev` | type only |
 | `ENCRYPTION_PREVIOUS_KEYS` | *(empty)* | comma-separated, each must be a valid Fernet key |
 | `JWT_PREVIOUS_SECRET_KEYS` | *(empty)* | comma-separated; in production each needs `len >= 32` and no placeholder |
 | `REPORTS_STORE_DIR` | `/workspace/reports_store` | resolved with `realpath`; every artifact read is contained by it |

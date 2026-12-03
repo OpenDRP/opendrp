@@ -4,11 +4,18 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { User } from "@/types/api";
 
-const { loginMock, toastMock } = vi.hoisted(() => ({ loginMock: vi.fn(), toastMock: vi.fn() }));
+const { loginMock, demoStatusMock, demoLoginMock, toastMock } = vi.hoisted(() => ({
+  loginMock: vi.fn(),
+  demoStatusMock: vi.fn(),
+  demoLoginMock: vi.fn(),
+  toastMock: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
   endpoints: {
     login: loginMock,
+    demoStatus: demoStatusMock,
+    demoLogin: demoLoginMock,
   },
   describeApiError: (error: any) => { const d = error?.response?.data?.detail; if (typeof d === "string") return d; if (Array.isArray(d)) return d.map((x: any) => x?.msg ?? String(x)).join("; "); return String(error?.message ?? error ?? ""); },
 }));
@@ -48,6 +55,9 @@ function renderLogin() {
 describe("LoginPage", () => {
   beforeEach(() => {
     loginMock.mockReset();
+    demoStatusMock.mockReset();
+    demoLoginMock.mockReset();
+    demoStatusMock.mockResolvedValue({ enabled: false, email: null });
     toastMock.mockReset();
     useAuthStore.getState().clearAuth();
     useAuthStore.setState({ isHydrated: true });
@@ -219,5 +229,32 @@ describe("LoginPage", () => {
 
     expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text");
     expect(screen.getByLabelText("Password")).toHaveValue("Password123!");
+  });
+
+  it("reveals one-click demo button only when demoStatus reports enabled", async () => {
+    const userEventApi = userEvent.setup();
+    renderLogin();
+    await waitFor(() => expect(demoStatusMock).toHaveBeenCalledTimes(1));
+    expect(
+      screen.queryByRole("button", { name: /Explore Live Demo/i }),
+    ).not.toBeInTheDocument();
+
+    demoStatusMock.mockResolvedValueOnce({ enabled: true, email: "demo@opendrp.dev" });
+    const viewerResponse = {
+      ...response,
+      access_token: "demo-viewer-token",
+      user: { ...user, email: "demo@opendrp.dev", role: "viewer" as const },
+    };
+    demoLoginMock.mockResolvedValueOnce(viewerResponse);
+    renderLogin();
+
+    const demoBtn = await screen.findByRole("button", { name: /Explore Live Demo/i });
+    expect(screen.getByText(/Read-only viewer \(demo@opendrp\.dev\)/i)).toBeInTheDocument();
+
+    await userEventApi.click(demoBtn);
+
+    expect(demoLoginMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(useAuthStore.getState().token).toBe("demo-viewer-token"));
+    expect(useAuthStore.getState().user?.role).toBe("viewer");
   });
 });

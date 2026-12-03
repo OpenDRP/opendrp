@@ -56,6 +56,7 @@ They are working records, not operator guidance. The maintained pages are under
 | [044-live-ops-and-audit-cleanup.md](044-live-ops-and-audit-cleanup.md) | done | Cleans audit log noise (Celery tick spam, per-minute chain checks, UI polling/routine reads) and fixes operational/UX defects found during the first live Docker Desktop deployment (default connector states, `dns-ctlogs`, Asset Detail Exposure double-counting, DNS/Reports UI sync, and Settings/table polish). |
 | [045-ops-ergonomics-and-ui-polish.md](045-ops-ergonomics-and-ui-polish.md) | done | Projects TLS certificates immediately on DNS batch ingestion, adds Docker subnet overlap detection to `setup.py`, and polishes Phishing Signals modal, Jobs Details modal, and Telegram settings visibility. |
 | [046-targeted-audit-and-hardening.md](046-targeted-audit-and-hardening.md) | done | Targeted three-stage audit and hardening pass: (1) Postgres/asyncpg schema parity and connector/Celery runtime integration, (2) Auth/MFA/SSRF security review and PR #69 landing, (3) backend CI speedup, accepted-risks review, and one-command connector token bootstrap. |
+| [047-demo-deployment-and-cd.md](047-demo-deployment-and-cd.md) | done | Small-VPS (1 vCPU / 1 GB RAM / 20 GB SSD) `docker-compose.demo.yml` overlay, read-only one-click `DEMO_MODE` viewer login, Caddy HTTPS runbook, and GitHub Actions SSH CD workflow. |
 
 ## Writing the next one
 

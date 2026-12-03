@@ -297,6 +297,10 @@ services:
       # the flag above: the union is what the API enforces. Only the API resolves
       # the gate, so only the API needs it.
       REQUIRE_MFA_ROLES: ${REQUIRE_MFA_ROLES:-}
+      # Public demo mode (off by default): allows one-click viewer sign-in while
+      # blocking password/MFA/session mutations on the shared demo viewer account.
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_VIEWER_EMAIL: ${DEMO_VIEWER_EMAIL:-demo@opendrp.dev}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Only the API serves the scrape endpoint; the workers carry the same
       # settings because they run the same application, but a metric is read

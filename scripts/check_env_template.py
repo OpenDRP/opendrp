@@ -126,6 +126,7 @@ CONNECTOR_ROOT_SKIPS = {"base", "__pycache__"}
 DEFAULT_COMPOSE_FILES = (
     "docker-compose.yml",
     "docker-compose.dev.yml",
+    "docker-compose.demo.yml",
     "docker-compose.replicas.yml",
 )
 

@@ -1,0 +1,127 @@
+# ==============================================================================
+# Small-footprint Demo / Single-VPS Overlay (1 vCPU, 1 GB RAM, 20 GB SSD)
+# ==============================================================================
+# Layers on top of `docker-compose.yml` to fit OpenDRP onto a 1 GB RAM VPS for
+# public demo hosting (`demo.opendrp.dev`) with a read-only viewer account and
+# automatic CD from GitHub releases.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+#
+# Requires Docker Compose v2.24+ (for `!reset` on connector `profiles`).
+# See docs/demo-deployment.md for swap, Caddy HTTPS, and SSH CD setup.
+# ==============================================================================
+
+x-demo-logging: &demo-logging
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  postgres:
+    mem_limit: 192m
+    cpus: "0.5"
+    shm_size: 64mb
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=40"
+      - "-c"
+      - "shared_buffers=32MB"
+      - "-c"
+      - "effective_cache_size=128MB"
+      - "-c"
+      - "work_mem=2MB"
+      - "-c"
+      - "maintenance_work_mem=16MB"
+    logging: *demo-logging
+
+  redis:
+    mem_limit: 64m
+    cpus: "0.25"
+    command:
+      - "redis-server"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"
+      - "--maxmemory"
+      - "48mb"
+      - "--maxmemory-policy"
+      - "noeviction"
+      - "--save"
+      - ""
+    logging: *demo-logging
+
+  backend:
+    mem_limit: 320m
+    cpus: "0.75"
+    environment:
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-WARNING}
+      AUTHENTICATED_RATE_LIMIT_PER_MINUTE: ${AUTHENTICATED_RATE_LIMIT_PER_MINUTE:-120}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DEMO_VIEWER_EMAIL: ${DEMO_VIEWER_EMAIL:-demo@opendrp.dev}
+    logging: *demo-logging
+
+  # Merge `celery-worker`, `celery-worker-alerts`, and `celery-beat` into a
+  # single process (~205 MiB RAM saved) for the 1 GB VPS budget.
+  celery-worker:
+    mem_limit: 256m
+    cpus: "0.5"
+    command: >
+      celery -A app.core.celery_app worker
+        -B
+        --schedule=/tmp/celerybeat-schedule
+        --loglevel=warning
+        --queues=default,reports,alerts
+        -P solo
+    environment:
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-3}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-2}
+      LOG_LEVEL: ${LOG_LEVEL:-WARNING}
+    logging: *demo-logging
+
+  celery-worker-alerts:
+    profiles: ["full-stack-only"]
+
+  celery-beat:
+    profiles: ["full-stack-only"]
+
+  frontend:
+    mem_limit: 64m
+    cpus: "0.25"
+    logging: *demo-logging
+
+  connector-phishing-dnstwist:
+    mem_limit: 256m
+    cpus: "0.5"
+    logging: *demo-logging
+
+  connector-dns-rdap:
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
+  connector-dns-resolver:
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
+  connector-dns-tlsprobe:
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
+  connector-phishing-shodan:
+    profiles: !reset []
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
+  connector-breaches-hibp:
+    profiles: !reset []
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging

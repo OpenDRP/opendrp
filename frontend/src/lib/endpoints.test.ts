@@ -60,6 +60,18 @@ const cases: Case[] = [
     call: () => endpoints.login("a@example.com", "secret", undefined, "rc-1"),
   },
   {
+    name: "demoStatus",
+    method: "get",
+    url: "/auth/demo-status",
+    call: () => endpoints.demoStatus(),
+  },
+  {
+    name: "demoLogin",
+    method: "post",
+    url: "/auth/demo-login",
+    call: () => endpoints.demoLogin(),
+  },
+  {
     name: "changePassword",
     method: "post",
     url: "/auth/password",

@@ -38,6 +38,8 @@ _PUBLIC_REASONS: dict[str, str] = {
     "GET /api/v1/health": "public liveness probe: it must answer before any session exists",
     "GET /api/v1/ready": "public readiness probe, same reason as liveness",
     "POST /api/v1/auth/login": "sign-in: no authenticated user exists yet by definition",
+    "GET /api/v1/auth/demo-status": "public feature probe for the sign-in screen before any session exists",
+    "POST /api/v1/auth/demo-login": "opt-in public viewer sign-in (404 unless DEMO_MODE=true; strictly viewer role only)",
     "POST /api/v1/auth/refresh": "authenticates with the refresh token, not an access token",
     "POST /api/v1/auth/logout": "best-effort: a signed-out or expired session must be able to end itself",
     "POST /api/v1/auth/accept-invitation": "the invitation token is the credential; the account cannot sign in yet",

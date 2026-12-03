@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation, Navigate } from "react-router";
 import { ShieldCheck, Eye, EyeOff, Loader2 } from "lucide-react";
-import { describeApiError } from "@/lib/api";
+import { describeApiError, endpoints } from "@/lib/api";
 import { APP_NAME, APP_TAGLINE } from "@/lib/appMeta";
 import { useAuthStore } from "@/store/auth";
+import type { DemoStatus } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,7 @@ import { toast } from "@/components/ui/use-toast";
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, token, isHydrated } = useAuthStore();
+  const { login, demoLogin, token, isHydrated } = useAuthStore();
 
   // Intentionally empty: no demo/default credentials are pre-filled on a
   // production surface (stale defaults mislead operators).
@@ -21,6 +22,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoInfo, setDemoInfo] = useState<DemoStatus | null>(null);
   // The second factor is requested only after the API has verified the password
   // and said a code is required. Asking up front would tell anyone who types an
   // address whether that account uses MFA.
@@ -33,6 +36,18 @@ export default function LoginPage() {
 
   useEffect(() => {
     document.title = `Sign in · ${APP_NAME}`;
+    let active = true;
+    endpoints
+      .demoStatus?.()
+      .then((info) => {
+        if (active) setDemoInfo(info);
+      })
+      .catch(() => {
+        // Silent fallback: never block regular login if demo status check fails.
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (isHydrated && token) {
@@ -128,6 +143,23 @@ export default function LoginPage() {
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setDemoLoading(true);
+    try {
+      await demoLogin();
+      toast({ title: "Signed in to live demo", description: "Read-only viewer session active." });
+      navigate(from, { replace: true });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Demo sign in failed",
+        description: describeApiError(err, "Unable to open the live demo right now."),
+      });
+    } finally {
+      setDemoLoading(false);
     }
   };
 
@@ -230,12 +262,31 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <Button type="submit" className="w-full h-10" disabled={loading}>
+              <Button type="submit" className="w-full h-10" disabled={loading || demoLoading}>
                 {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 {loading ? "Signing in..." : "Sign in"}
               </Button>
 
             </form>
+            {demoInfo?.enabled && (
+              <div className="mt-4 pt-4 border-t border-border/60 space-y-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full h-10"
+                  onClick={handleDemoLogin}
+                  disabled={loading || demoLoading}
+                >
+                  {demoLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  {demoLoading ? "Opening live demo..." : "Explore Live Demo (Read-only Viewer)"}
+                </Button>
+                {demoInfo.email && (
+                  <p className="text-center text-xs text-muted-foreground">
+                    Read-only viewer ({demoInfo.email})
+                  </p>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
