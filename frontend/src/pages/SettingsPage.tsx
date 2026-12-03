@@ -771,45 +771,48 @@ export default function SettingsPage() {
                       </FormControl>
                     </FormItem>
                   )} />
-                  {form.watch("telegram_alerts_enabled") && (
-                    <div className="space-y-3 pt-1">
-                      <FormField control={form.control} name="telegram_chat_ids" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Chat IDs (one per line)</FormLabel>
-                          <FormControl>
-                            <Textarea rows={3} {...field} onChange={(event) => { setTelegramValidation(null); field.onChange(event); }} placeholder={"-100123456789\n@soc_channel"} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )} />
-                      <FormField control={form.control} name="telegram_bot_token" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Bot token</FormLabel>
-                          <FormControl><Input {...field} type="password" autoComplete="off" onChange={(event) => { setTelegramValidation(null); field.onChange(event); }} placeholder="123456:ABC-DEF..." /></FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )} />
-                      {telegramValidation && (
-                        <div className="space-y-1 rounded-md border p-3 text-xs">
-                          <div className="font-medium">Telegram chat validation: {telegramValidation.valid}/{telegramValidation.total} accessible</div>
-                          {telegramValidation.results.map((result) => (
-                            <div key={result.chat_id} className={result.ok ? "text-emerald-600" : "text-destructive"}>
-                              {result.ok ? "✓" : "✗"} <span className="font-mono">{result.chat_id}</span> — {result.ok ? `${result.chat_type || "chat"} is accessible` : result.error}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" size="sm" disabled={validateTgMut.isPending || saveMut.isPending || testTgMut.isPending} onClick={validateTelegramFromForm}>
-                          {validateTgMut.isPending ? "Validating..." : "Validate chat IDs"}
-                        </Button>
-                        <Button type="button" variant="outline" size="sm" disabled={testTgMut.isPending || saveMut.isPending || validateTgMut.isPending} onClick={testTelegramFromForm}>
-                          <SendIcon className="w-3.5 h-3.5 mr-2" />
-                          {testTgMut.isPending ? "Sending..." : "Send test message"}
-                        </Button>
+                  <div className="space-y-3 pt-1">
+                    {!form.watch("telegram_alerts_enabled") && (
+                      <p className="text-xs text-muted-foreground">
+                        Configure bot credentials below, then enable Telegram alerts above to start delivering notifications.
+                      </p>
+                    )}
+                    <FormField control={form.control} name="telegram_chat_ids" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Chat IDs (one per line)</FormLabel>
+                        <FormControl>
+                          <Textarea rows={3} {...field} onChange={(event) => { setTelegramValidation(null); field.onChange(event); }} placeholder={"-100123456789\n@soc_channel"} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="telegram_bot_token" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Bot token</FormLabel>
+                        <FormControl><Input {...field} type="password" autoComplete="off" onChange={(event) => { setTelegramValidation(null); field.onChange(event); }} placeholder="123456:ABC-DEF..." /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    {telegramValidation && (
+                      <div className="space-y-1 rounded-md border p-3 text-xs">
+                        <div className="font-medium">Telegram chat validation: {telegramValidation.valid}/{telegramValidation.total} accessible</div>
+                        {telegramValidation.results.map((result) => (
+                          <div key={result.chat_id} className={result.ok ? "text-emerald-600" : "text-destructive"}>
+                            {result.ok ? "✓" : "✗"} <span className="font-mono">{result.chat_id}</span> — {result.ok ? `${result.chat_type || "chat"} is accessible` : result.error}
+                          </div>
+                        ))}
                       </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <Button type="button" variant="outline" size="sm" disabled={validateTgMut.isPending || saveMut.isPending || testTgMut.isPending} onClick={validateTelegramFromForm}>
+                        {validateTgMut.isPending ? "Validating..." : "Validate chat IDs"}
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" disabled={testTgMut.isPending || saveMut.isPending || validateTgMut.isPending} onClick={testTelegramFromForm}>
+                        <SendIcon className="w-3.5 h-3.5 mr-2" />
+                        {testTgMut.isPending ? "Sending..." : "Send test message"}
+                      </Button>
                     </div>
-                  )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
