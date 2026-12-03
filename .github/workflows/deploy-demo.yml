@@ -93,9 +93,15 @@ jobs:
           set -euo pipefail
           ssh_opts=(-i "${HOME}/.ssh/id_ed25519" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
 
+          ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
+            "mkdir -p '${DEMO_DEPLOY_DIR}/scripts'"
+
           scp "${ssh_opts[@]}" -P "${DEMO_SSH_PORT}" \
             docker-compose.yml docker-compose.demo.yml \
             "${DEMO_SSH_USER}@${DEMO_SSH_HOST}:${DEMO_DEPLOY_DIR}/"
+          scp "${ssh_opts[@]}" -P "${DEMO_SSH_PORT}" \
+            scripts/bootstrap_connectors.py \
+            "${DEMO_SSH_USER}@${DEMO_SSH_HOST}:${DEMO_DEPLOY_DIR}/scripts/"
 
           ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
             "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' TARGET_VERSION='${TARGET_VERSION}' bash -s" <<'REMOTE'
@@ -110,8 +116,14 @@ jobs:
           else
             printf '\nOPENDRP_VERSION=%s\n' "${TARGET_VERSION}" >> .env
           fi
-          docker compose -f docker-compose.yml -f docker-compose.demo.yml pull
-          docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --remove-orphans --wait
+          export COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml
+          docker compose down -v --remove-orphans
+          docker compose pull
+          docker compose up -d --wait
+          python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp --rotate --apply
+          demo_admin_email="$(grep -E '^DEMO_ADMIN_EMAIL=' .env | head -n1 | cut -d= -f2- || true)"
+          demo_admin_password="$(grep -E '^DEMO_ADMIN_PASSWORD=' .env | head -n1 | cut -d= -f2- || true)"
+          docker compose exec -T -e "DEMO_ADMIN_EMAIL=${demo_admin_email}" -e "DEMO_ADMIN_PASSWORD=${demo_admin_password}" backend python -m scripts.seed_demo
           curl -fsS http://127.0.0.1:3000/api/v1/ready
           echo
           docker image prune -f

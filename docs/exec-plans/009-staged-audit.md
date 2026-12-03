@@ -390,7 +390,7 @@ the timeline registry-driven?
 **Surface:** `backend/alembic/`, `backend/app/models/__init__.py`,
 `backend/scripts/check_migrations.py`, `backend/scripts/check_schema_drift.py`,
 `backend/scripts/migrate.py`, `backend/scripts/seed_defaults.py`,
-`backend/scripts/seed_data.py` — 1 migration plus 1,300 LOC of scripts.
+`backend/scripts/seed_data.py`, `backend/scripts/seed_demo.py` — 1 migration plus 1,300 LOC of scripts.
 **Ask:** does the baseline migration reproduce the models (indexes, constraints,
 server defaults)? Do seeders run idempotently and leave connectors disabled? Does
 drift check cover every table and column the app reads? Are destructive migrations

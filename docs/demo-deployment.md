@@ -78,34 +78,13 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --wait
 python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp --apply
 ```
 
-Create the admin and read-only demo viewer accounts:
+Create the admin, read-only demo viewer, and starter demo assets in one command (`DEMO_MODE=true` is required):
 
 ```bash
-# Platform admin (keep credentials private; do not share publicly)
-docker compose -f docker-compose.yml -f docker-compose.demo.yml exec backend python -m scripts.manage_admin create -e admin@opendrp.dev -p '<STRONG_ADMIN_PASSWORD>'
-
-# Public read-only demo viewer (matches DEMO_VIEWER_EMAIL in .env)
-docker compose -f docker-compose.yml -f docker-compose.demo.yml exec backend python - <<'PY'
-import asyncio, secrets
-from app.core.database import AsyncSessionLocal
-from app.core.security import hash_password
-from app.models.user import User, UserRole
-
-async def main():
-    async with AsyncSessionLocal() as db:
-        db.add(User(
-            email="demo@opendrp.dev",
-            password_hash=hash_password(secrets.token_urlsafe(32)),
-            role=UserRole.viewer.value,
-            is_active=True,
-        ))
-        await db.commit()
-
-asyncio.run(main())
-PY
+docker compose -f docker-compose.yml -f docker-compose.demo.yml exec -T backend python -m scripts.seed_demo
 ```
 
-You can also populate sample assets and demo findings once (without overwriting production settings) using the OpenDRP UI or API.
+Note: every run of `Deploy Demo` performs a full hard reset (`docker compose down -v --remove-orphans`) on the demo VPS, re-bootstraps the 6 connector tokens (`--rotate --apply`), runs `python -m scripts.seed_demo` to recreate `demo@opendrp.dev` plus the starter demo assets (`hibp-integration-tests.com`, `pwned`, `Have I Been Pwned`), and prunes unused images (`docker image prune -f`). Optional `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` entries in `.env` will automatically recreate the private admin account on every deploy.
 
 ## 4. Configure GitHub Actions SSH CD
 
