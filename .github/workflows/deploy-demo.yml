@@ -30,7 +30,12 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
     runs-on: ubuntu-latest
     environment:
       name: demo
@@ -58,15 +63,8 @@ jobs:
             exit 1
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          if [ "${version}" = "latest" ]; then
-            echo "ref=${GITHUB_REF}" >> "${GITHUB_OUTPUT}"
-          else
-            echo "ref=refs/tags/v${version}" >> "${GITHUB_OUTPUT}"
-          fi
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ steps.target.outputs.ref }}
 
       - name: Configure SSH client
         env:
