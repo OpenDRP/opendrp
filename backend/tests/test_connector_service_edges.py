@@ -372,3 +372,76 @@ class TestReadySourcesReasons:
         assert breaches["sources"] == [
             {"connector": "unapproved-worker", "status": "account_policy_unapproved"}
         ]
+
+
+class TestClaimWorkConcurrencyAndSlots:
+    @pytest.mark.asyncio
+    async def test_claiming_work_with_unapproved_account_releases_scan_slot(
+        self, db_session, monkeypatch
+    ):
+        from app.services import connector_service as cs_mod
+
+        released: list[tuple[str, str | None]] = []
+
+        async def _fake_release(connector_name: str, token: str | None) -> None:
+            released.append((connector_name, token))
+
+        monkeypatch.setattr(cs_mod, "release_scan_slot", _fake_release)
+
+        account = SourceAccount(
+            source_id="shodan", name="default", policy={"approved": False}
+        )
+        db_session.add(account)
+        await db_session.flush()
+
+        connector = _connector(
+            "slot-release-worker",
+            provider="shodan",
+            source_account_id=account.id,
+            readiness={"credentials_configured": True},
+        )
+        db_session.add(connector)
+        await db_session.commit()
+
+        job = await JobService(db_session).create_job(
+            job_type=connector.default_job_type,
+            created_by=None,
+            title="T",
+            params={
+                "trigger": "manual",
+                "source_account_id": str(account.id),
+                "scan_admission_token": "slot-tok-1",
+            },
+        )
+        await db_session.commit()
+
+        svc = ConnectorService(db_session)
+        assert await svc.claim_work(connector) is None
+        await db_session.refresh(job)
+        assert job.status == JobStatus.cancelled
+        assert "account_policy_unapproved" in (job.error_message or "")
+        assert released == [("slot-release-worker", "slot-tok-1")]
+
+    @pytest.mark.asyncio
+    async def test_claim_work_recovers_expired_jobs_once_before_locking(
+        self, db_session, monkeypatch
+    ):
+        svc = ConnectorService(db_session)
+        connector = _connector("single-recover-worker")
+        db_session.add(connector)
+        await db_session.commit()
+        await _job(db_session, connector.default_job_type)
+
+        calls = 0
+        orig_recover = svc.recover_expired_jobs
+
+        async def _spy_recover(*, now=None):
+            nonlocal calls
+            calls += 1
+            return await orig_recover(now=now)
+
+        monkeypatch.setattr(svc, "recover_expired_jobs", _spy_recover)
+        claimed = await svc.claim_work(connector)
+        assert claimed is not None
+        assert claimed.status == JobStatus.running
+        assert calls == 1

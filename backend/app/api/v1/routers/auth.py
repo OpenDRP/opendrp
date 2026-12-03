@@ -751,6 +751,7 @@ async def security_activity(
 @router.post("/mfa/recovery-codes/rotate", response_model=MfaRecoveryCodesResponse)
 async def rotate_recovery_codes(
     request: Request,
+    response: Response,
     payload: MfaCodeRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_self_service),
@@ -784,6 +785,8 @@ async def rotate_recovery_codes(
     # audit row is the only record that the previous set stopped working.
     await AuditLogger.emit(db, action="auth.mfa.recovery_codes.rotated", ip_address=extract_ip(request), user_id=current_user.id, details={"count": len(plain)}, require_persistence=True, commit=False)
     await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
     return MfaRecoveryCodesResponse(codes=plain)
 
 
@@ -1061,6 +1064,7 @@ async def mfa_status(
 @router.post("/mfa/setup", response_model=MfaSetupResponse)
 async def setup_mfa(
     request: Request,
+    response: Response,
     payload: MfaSetupRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_self_service),
@@ -1112,6 +1116,8 @@ async def setup_mfa(
         await db.rollback()
         raise
 
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
     return MfaSetupResponse(
         secret=secret,
         otpauth_uri=totp.provisioning_uri(
@@ -1135,12 +1141,17 @@ async def mfa_qr(
     import io
     buffer = io.BytesIO()
     image.save(buffer)
-    return FastAPIResponse(content=buffer.getvalue(), media_type="image/svg+xml")
+    return FastAPIResponse(
+        content=buffer.getvalue(),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
 
 
 @router.post("/mfa/enable", response_model=MfaEnableResponse)
 async def enable_mfa(
     request: Request,
+    response: Response,
     payload: MfaCodeRequest,
     refresh_cookie: str | None = Cookie(default=None, alias=_REFRESH_COOKIE),
     db: AsyncSession = Depends(get_db),
@@ -1233,6 +1244,8 @@ async def enable_mfa(
         await db.rollback()
         raise
 
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
     return MfaEnableResponse(
         enabled=True,
         enabled_at=enabled_at,

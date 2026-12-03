@@ -112,6 +112,7 @@ celery_app = Celery(
         # Scan execution lives in connector containers. The core only
         # schedules connector jobs and processes normalized findings.
         "app.tasks.alert_tasks",
+        "app.tasks.integrity_tasks",
         "app.tasks.phishing_tasks",
         "app.tasks.report_tasks",
         "app.tasks.retention_tasks",

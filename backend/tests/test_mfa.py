@@ -955,3 +955,44 @@ class TestRecoveryCodeRotationEdges:
         row = await _last_audit(db_session, "auth.mfa.recovery_codes.rotated")
         assert row is not None
         assert row.details["count"] == 10
+
+
+class TestMfaNoStoreHeaders:
+    """MFA secrets, QR codes, and recovery codes must never be cached by proxies or browsers."""
+
+    @pytest.mark.anyio
+    async def test_mfa_secret_endpoints_emit_no_store_headers(
+        self, client, auth_headers_admin
+    ):
+        setup = await client.post(
+            "/api/v1/auth/mfa/setup",
+            json={"password": PASSWORD},
+            headers=auth_headers_admin,
+        )
+        assert setup.status_code == 200
+        assert setup.headers.get("cache-control") == "no-store"
+        assert setup.headers.get("pragma") == "no-cache"
+        secret = setup.json()["secret"]
+
+        qr = await client.get("/api/v1/auth/mfa/qr", headers=auth_headers_admin)
+        assert qr.status_code == 200
+        assert qr.headers.get("cache-control") == "no-store"
+        assert qr.headers.get("pragma") == "no-cache"
+
+        enable = await client.post(
+            "/api/v1/auth/mfa/enable",
+            json={"password": PASSWORD, "code": _code_for(secret)},
+            headers=auth_headers_admin,
+        )
+        assert enable.status_code == 200
+        assert enable.headers.get("cache-control") == "no-store"
+        assert enable.headers.get("pragma") == "no-cache"
+
+        rotate = await client.post(
+            "/api/v1/auth/mfa/recovery-codes/rotate",
+            json={"password": PASSWORD, "code": _code_for(secret, 1)},
+            headers=auth_headers_admin,
+        )
+        assert rotate.status_code == 200
+        assert rotate.headers.get("cache-control") == "no-store"
+        assert rotate.headers.get("pragma") == "no-cache"

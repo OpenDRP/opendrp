@@ -53,8 +53,6 @@ def _finding(now: datetime, *, days_ago: int, status: str, suffix: str) -> Breac
 
 
 def _incident(now: datetime, *, added_days_ago: int | None, suffix: str) -> BreachCatalogue:
-    # ``added_date`` is stored the way a source reports it: UTC with no offset.
-    naive_now = now.replace(tzinfo=None)
     return BreachCatalogue(
         id=uuid.uuid4(),
         source="hibp",
@@ -65,7 +63,7 @@ def _incident(now: datetime, *, added_days_ago: int | None, suffix: str) -> Brea
         data_classes=["Email addresses"],
         attributes={},
         last_synced_at=now,
-        added_date=None if added_days_ago is None else naive_now - timedelta(days=added_days_ago),
+        added_date=None if added_days_ago is None else now - timedelta(days=added_days_ago),
     )
 
 
