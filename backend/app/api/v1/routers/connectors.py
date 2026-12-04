@@ -13,6 +13,7 @@ Two route groups:
   their tokens.
 """
 
+import json
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -735,7 +736,10 @@ async def submit_findings(
         validated_findings = finding_adapter.validate_python(payload)
     except ValidationError as exc:
         raise BadRequestException(
-            {"message": "invalid connector finding payload", "errors": exc.errors()[:20]}
+            {
+                "message": "invalid connector finding payload",
+                "errors": json.loads(exc.json())[:20],
+            }
         ) from exc
 
     # Snapshot scalar metadata before ingestion commits can expire ORM state.
