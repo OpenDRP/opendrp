@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.models.asset import Asset
 from app.models.connector import Connector, ConnectorStatus
+from app.models.job import Job
 from app.models.source_account import SourceAccount
 from app.models.user import User, role_name
 from scripts import seed_demo
@@ -32,12 +35,14 @@ async def test_seed_demo_data_creates_viewer_optional_admin_and_three_assets_ide
         admin_email="admin@opendrp.dev",
         admin_password="StrongAdminPassword123!",
         enable_providers=set(),
+        trigger_scans=False,
     )
     assert first == {
         "viewer_created": 1,
         "admin_created": 1,
         "assets_created": 3,
         "connectors_enabled": [],
+        "scans_queued": [],
         "viewer_email": "demo@opendrp.dev",
     }
 
@@ -65,12 +70,14 @@ async def test_seed_demo_data_creates_viewer_optional_admin_and_three_assets_ide
         admin_email="admin@opendrp.dev",
         admin_password="StrongAdminPassword123!",
         enable_providers=set(),
+        trigger_scans=False,
     )
     assert second == {
         "viewer_created": 0,
         "admin_created": 0,
         "assets_created": 0,
         "connectors_enabled": [],
+        "scans_queued": [],
         "viewer_email": "demo@opendrp.dev",
     }
 
@@ -105,6 +112,7 @@ async def test_seed_demo_approves_and_enables_keyed_connectors_when_configured(
     first = await seed_demo.seed_demo_data(
         db_session,
         enable_providers={"hibp"},
+        trigger_scans=False,
     )
     assert first["connectors_enabled"] == ["breaches-hibp"]
 
@@ -132,6 +140,7 @@ async def test_seed_demo_approves_and_enables_keyed_connectors_when_configured(
     second = await seed_demo.seed_demo_data(
         db_session,
         enable_providers={"hibp", "shodan"},
+        trigger_scans=False,
     )
     assert second["connectors_enabled"] == ["breaches-hibp", "phishing-shodan"]
 
@@ -147,3 +156,58 @@ async def test_seed_demo_approves_and_enables_keyed_connectors_when_configured(
     assert shodan_acct.source_id == "shodan"
     assert shodan_acct.credential_ref == "SHODAN_API_KEY"
     assert shodan_acct.policy["approved"] is True
+
+
+@pytest.mark.asyncio
+async def test_seed_demo_enqueues_initial_scans_once_idempotently(
+    db_session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "DEMO_VIEWER_EMAIL", "demo@opendrp.dev")
+
+    now = datetime.now(timezone.utc)
+    db_session.add_all(
+        [
+            Connector(
+                name="breaches-hibp",
+                connector_type="breaches",
+                default_job_type="breaches.hibp",
+                provider="hibp",
+                status=ConnectorStatus.DISABLED,
+                last_seen_at=now,
+                readiness={
+                    "credentials_configured": True,
+                    "credential_state": "valid",
+                    "capabilities": ["domain"],
+                },
+            ),
+            Connector(
+                name="dns-rdap",
+                connector_type="dns",
+                default_job_type="dns.rdap",
+                provider=None,
+                status=ConnectorStatus.ENABLED,
+                last_seen_at=now,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    first = await seed_demo.seed_demo_data(
+        db_session,
+        enable_providers={"hibp"},
+        trigger_scans=True,
+    )
+    assert set(first["scans_queued"]) == {"breaches-hibp", "dns-rdap"}
+
+    jobs = list((await db_session.execute(select(Job))).scalars().all())
+    assert len(jobs) == 2
+
+    second = await seed_demo.seed_demo_data(
+        db_session,
+        enable_providers={"hibp"},
+        trigger_scans=True,
+    )
+    assert second["scans_queued"] == []
+    jobs_after = list((await db_session.execute(select(Job))).scalars().all())
+    assert len(jobs_after) == 2
