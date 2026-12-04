@@ -11,6 +11,29 @@ with it.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-04
+
+### Added
+
+- `python -m scripts.seed_demo` now idempotently enqueues initial `breaches`,
+  `dns`, and `phishing` scans for ready connectors when the demo database has
+  no jobs yet, so fresh demo deploys populate findings, DNS/TLS observations,
+  and HIBP breaches automatically.
+
+### Fixed
+
+- `connectors/shodan/main.py` now validates Shodan `domains`/`hostnames`
+  candidates against the core FQDN/IP grammar before emitting
+  `phishing_domain`, falling back to `ip_str` when Shodan returns malformed
+  single-label hostnames such as `local`.
+- `POST /api/v1/connectors/me/findings/{job_id}` now serializes Pydantic
+  `ValidationError` details via `json.loads(exc.json())` so `ValueError`
+  objects in `ctx` return HTTP 400 instead of failing JSON encoding with
+  HTTP 500.
+- `.github/workflows/deploy-demo.yml` now bootstraps core services before
+  issuing connector tokens and triggers automatically via `workflow_run` when
+  the `Release` workflow succeeds.
+
 ## [0.2.5] - 2026-12-03
 
 ### Added
