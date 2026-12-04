@@ -83,6 +83,18 @@ from opendrp_connector.provider import (
 log = structlog.get_logger()
 
 _SHODAN_PAGE_SIZE = 100
+_VALID_HOSTNAME_RE = re.compile(
+    r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$"
+)
+
+
+def _is_valid_host_or_ip(value: str) -> bool:
+    """Match core PhishingFinding hostname/IP validation so malformed Shodan hostnames fall back to ip_str."""
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return bool(_VALID_HOSTNAME_RE.fullmatch(value))
 _SHODAN_MAX_RETRIES = 2
 #: Pages a search may walk when no policy was passed. The value is the historical
 #: constant ``_SHODAN_MAX_PAGES``: it is now the *default* of the ``max_pages``
@@ -1374,12 +1386,14 @@ class ShodanConnector(ConnectorBase):
     def _pick_host(self, m: dict) -> str | None:
         candidates = (m.get("domains") or []) + (m.get("hostnames") or [])
         for c in candidates:
-            s = str(c).strip().lower()
-            if s:
+            s = str(c).strip().rstrip(".").lower()
+            if s and _is_valid_host_or_ip(s):
                 return s[:512]
         ip = m.get("ip_str")
         if ip:
-            return str(ip).strip()[:512]
+            ip_clean = str(ip).strip()
+            if ip_clean and _is_valid_host_or_ip(ip_clean):
+                return ip_clean[:512]
         return None
 
     def _finding(self, host: str, matched: str, m: dict, source: str) -> dict:

@@ -1409,3 +1409,36 @@ async def test_the_health_answer_is_the_shape_the_client_declares(
     assert item["readiness"]["capabilities"] == ["email"]
     # Byte-for-byte: the worker's offset survives, which a datetime field would not.
     assert item["checked_at"] == "2026-10-23T05:00:00.123456+02:00"
+
+
+@pytest.mark.asyncio
+async def test_submit_findings_returns_400_not_500_for_invalid_phishing_domain(
+    client, db_session
+):
+    """Pydantic ValueError in ctx must serialize to HTTP 400 rather than crashing with 500."""
+    _, job = await _register_and_enqueue(
+        db_session,
+        name="phishing-shodan",
+        connector_type="phishing",
+        job_type="phishing.shodan",
+    )
+    headers = await _auth(db_session, "phishing-shodan", "phishing")
+    work = await client.get("/api/v1/connectors/me/work", headers=headers)
+    assert work.status_code == 200
+    lease = work.json()["lease_token"]
+
+    resp = await client.post(
+        f"/api/v1/connectors/me/findings/{job.id}",
+        headers={**headers, "X-Connector-Lease": lease},
+        json=[
+            {
+                "phishing_domain": "local",
+                "matched_asset": "example.com",
+                "ip_address": "203.0.113.10",
+            }
+        ],
+    )
+    assert resp.status_code == 400, resp.text
+    detail = resp.json()["detail"]
+    assert detail["message"] == "invalid connector finding payload"
+    assert any("invalid hostname or IP address" in e["msg"] for e in detail["errors"])

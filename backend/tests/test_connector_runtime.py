@@ -1931,3 +1931,26 @@ class TestTheQuotaBudgetHasOneHome:
             if "quota:virustotal" in path.read_text(encoding="utf-8")
         ]
         assert offenders == []
+
+
+def test_shodan_pick_host_skips_invalid_single_label_hostnames_and_falls_back_to_ip(
+    connector_env,
+):
+    conn = ShodanConnector()
+    assert (
+        conn._pick_host(
+            {"domains": ["local"], "hostnames": ["localhost"], "ip_str": "203.0.113.10"}
+        )
+        == "203.0.113.10"
+    )
+    assert (
+        conn._pick_host(
+            {
+                "domains": ["local"],
+                "hostnames": ["bad_host", "Phish.Example.ORG."],
+                "ip_str": "203.0.113.10",
+            }
+        )
+        == "phish.example.org"
+    )
+    assert conn._pick_host({"domains": ["local"], "hostnames": [], "ip_str": ""}) is None
