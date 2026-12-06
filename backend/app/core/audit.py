@@ -198,7 +198,11 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         # ("who dismissed this, and why?"), and an undeclared action is one a SIEM
         # rule cannot be written against without reading the source.
         "phishing.threat.verdict",
+        "phishing.threat.bulk_verdict",
         "phishing.threat.delete",
+        "suppression.rule.create",
+        "suppression.rule.update",
+        "suppression.rule.delete",
         "phishing.threat.orphans.cleaned",
         # Taking a finding's own value under monitoring (AWI-13/U-1). The
         # already-exists pair is separate because "the inventory already covered

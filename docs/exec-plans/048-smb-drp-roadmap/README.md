@@ -43,7 +43,7 @@ Turns OpenDRP from a detection dashboard into a daily SecOps response workflow.
 * **Scope:**
   * Backend: new `suppression_rules` table + Alembic migration (`scope`: `phishing` / `brand_abuse` / `all`, `match_type`: `exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, `official_app_id`, `pattern`, `reason`, `created_by`, `is_active`).
   * Ingestion hook: skip or auto-suppress matching phishing candidates on ingest with audit visibility; optional retroactive apply to existing unreviewed rows.
-  * API: CRUD `/api/v1/suppressions` (admin/analyst), bulk triage endpoint `POST /api/v1/phishing/bulk-verdict` (`confirmed` / `rejected` / `allowlist` + required reason on reject).
+  * API: CRUD `/api/v1/suppressions` (admin/analyst), bulk triage endpoint `POST /api/v1/phishing/threats/bulk-verdict` (`confirmed` / `rejected` / `allowlist` + required reason on reject).
   * Frontend: checkboxes + bulk action bar on `PhishingPage`, quick *"Add domain / suffix to Allowlist"* action, and Allowlist management tab in `SettingsPage`.
 * **Acceptance:** Adding `amazonaws.com` (`domain_suffix`) suppresses `*.amazonaws.com` on ingest and via bulk triage; `check_api_types.py`, `check_schema_drift.py`, backend pytest, and Vitest pass.
 
@@ -68,7 +68,7 @@ Turns OpenDRP from a detection dashboard into a daily SecOps response workflow.
 * **Scope:**
   * Backend:
     * Extend `PhishingDomain.status` lifecycle with `takedown_requested` and `taken_down` + `takedown_requested_at`, `takedown_resolved_at`, `hosting_abuse_email`, `hosting_asn`, `hosting_org` (populated via IP RDAP lookup).
-    * `GET /api/v1/phishing/{id}/takedown-kit` returning structured abuse contacts (registrar + hosting), ready-to-send abuse notice text (domain, IP, ASN, creation date, signals, UTC timestamp), direct report URLs (Google Safe Browsing, Microsoft Security Intelligence, Cloudflare Abuse, Netcraft, URLhaus), and downloadable Evidence JSON/PDF pack.
+    * Takedown-kit endpoint on phishing threats returning structured abuse contacts (registrar + hosting), ready-to-send abuse notice text (domain, IP, ASN, creation date, signals, UTC timestamp), direct report URLs (Google Safe Browsing, Microsoft Security Intelligence, Cloudflare Abuse, Netcraft, URLhaus), and downloadable Evidence JSON/PDF pack.
     * Daily Celery liveness check for `takedown_requested` domains (DNS resolution + bounded HTTP probe) that flags *"Domain appears offline"* and emits an alert when resolved.
   * Frontend: *"Takedown Kit"* drawer/modal on confirmed phishing rows with one-click copy, `mailto:` prefill, external report links, PDF download, and lifecycle transition buttons.
 * **Acceptance:** Confirmed candidate generates complete takedown kit with both registrar and hosting abuse contacts; offline transition check marks/notifies when target stops resolving.
