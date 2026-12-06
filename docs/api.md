@@ -75,6 +75,7 @@ browser extension would be more likely to keep it.
 | `POST` | `/api/v1/phishing/threats/cleanup-orphans` | admin |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |
+| `GET` | `/api/v1/dns/posture` | viewer+ — deterministic Email Spoofing Posture (SPF/DMARC/CAA grade A–F) and dangling-CNAME subdomain takeover evaluation over stored DNS observations (`?domain=`) |
 | `POST` | `/api/v1/dns/scan` | analyst+ — queues online enabled DNS sources; HTTP 409 when none can start |
 | `DELETE` | `/api/v1/dns/observations/{observation_id}` | analyst+ — remove an observation (resolver RRsets accept `?value=` to remove one member) |
 | `POST` | `/api/v1/dns/observations/{observation_id}/asset` | analyst+ — promote a concrete observed hostname/IP |

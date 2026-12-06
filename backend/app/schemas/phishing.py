@@ -20,6 +20,7 @@ DetectionSource = str
 AlertSignalName = Literal[
     "young_domain",
     "mx_without_spf",
+    "mail_ready",
     "title_match",
     "favicon_perceptual_match",
     "html_similarity",

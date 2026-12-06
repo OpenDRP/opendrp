@@ -271,6 +271,13 @@ const cases: Case[] = [
     call: () => endpoints.listDNSObservations({ status: "historical", page: 1 }),
   },
   {
+    name: "dnsPosture",
+    method: "get",
+    url: "/dns/posture",
+    params: { domain: "example.com" },
+    call: () => endpoints.dnsPosture("example.com"),
+  },
+  {
     name: "scanDNSSecurity",
     method: "post",
     url: "/dns/scan",

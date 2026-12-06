@@ -100,6 +100,7 @@ _PAGE_ROUTE_EXCEPTIONS: Dict[str, str] = {
         )
         for path in (
             "/api/v1/dns-security/scan",
+            "/api/v1/dns-security/posture",
             "/api/v1/dns-security/observations",
             "/api/v1/dns-security/observations/{}",
             "/api/v1/dns-security/observations/{}/asset",
