@@ -67,8 +67,10 @@ def classify_urlscan_verdict(result_payload: dict[str, Any] | None) -> str:
 
 
 def _parse_search_hit(hit: dict[str, Any]) -> dict[str, Any]:
-    task = hit.get("task") if isinstance(hit.get("task"), dict) else {}
-    page = hit.get("page") if isinstance(hit.get("page"), dict) else {}
+    raw_task = hit.get("task")
+    task: dict[str, Any] = raw_task if isinstance(raw_task, dict) else {}
+    raw_page = hit.get("page")
+    page: dict[str, Any] = raw_page if isinstance(raw_page, dict) else {}
     raw_uuid = str(hit.get("_id") or task.get("uuid") or "").strip()
     scan_uuid = raw_uuid if _UUID_RE.match(raw_uuid) else None
 
