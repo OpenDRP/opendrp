@@ -154,6 +154,8 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "settings.test_email_failed",
         "settings.test_telegram_sent",
         "settings.test_telegram_failed",
+        "settings.test_webhook_sent",
+        "settings.test_webhook_failed",
         "settings.telegram.validate",
         "settings.telegram.validate_failed",
         "alert.test_sent",

@@ -59,6 +59,10 @@ class SystemSettingsBase(BaseModel):
     # --- Alert channels ---
     email_alerts_enabled: bool = False
     telegram_alerts_enabled: bool = False
+    webhook_alerts_enabled: bool = False
+    webhook_url: str | None = Field(None, max_length=2048)
+    webhook_secret: str | None = Field(None, max_length=512)
+    webhook_format: Literal["generic_json", "slack", "teams", "discord"] = "generic_json"
     # User UUIDs receiving email alerts; validated in SystemSettingsUpdate.
     alert_email_user_ids: list[str] | None = None
     # Telegram chat IDs, each validated in SystemSettingsUpdate.
@@ -319,6 +323,10 @@ class SystemSettingsResponse(SystemSettingsBase):
             "alert_recipient_email",
             "email_alerts_enabled",
             "telegram_alerts_enabled",
+            "webhook_alerts_enabled",
+            "webhook_url",
+            "webhook_secret",
+            "webhook_format",
             "alert_email_user_ids",
             "telegram_chat_ids",
             "alert_confidence_direct",
@@ -341,6 +349,8 @@ class SystemSettingsResponse(SystemSettingsBase):
             "smtp_password",
             "smtp_from_email",
             "alert_recipient_email",
+            "webhook_url",
+            "webhook_secret",
         ):
             result[field] = decrypt_value(result[field])
         return result
@@ -350,6 +360,8 @@ class SystemSettingsResponse(SystemSettingsBase):
         "smtp_password",
         "smtp_from_email",
         "alert_recipient_email",
+        "webhook_url",
+        "webhook_secret",
     )
     def mask_secret(self, v: str | None) -> str | None:
         if not v:
@@ -532,3 +544,17 @@ class TestTelegramRequest(BaseModel):
                 "chat_id: invalid format (expected @username or numeric id)"
             )
         return s
+
+
+class TestWebhookRequest(BaseModel):
+    url: str | None = Field(None, max_length=2048)
+    format: Literal["generic_json", "slack", "teams", "discord"] | None = None
+
+
+class TestWebhookResponse(BaseModel):
+    ok: bool
+    status: str
+    format: str
+    status_code: int | None = None
+    signed: bool = False
+    error: str | None = None

@@ -610,6 +610,20 @@ const cases: Case[] = [
     body: { to: "soc@example.com" },
     call: () => endpoints.sendTestEmail("soc@example.com"),
   },
+  {
+    name: "sendTestWebhook without overrides",
+    method: "post",
+    url: "/settings/test-webhook",
+    body: {},
+    call: () => endpoints.sendTestWebhook(),
+  },
+  {
+    name: "sendTestWebhook with format override",
+    method: "post",
+    url: "/settings/test-webhook",
+    body: { format: "slack" },
+    call: () => endpoints.sendTestWebhook({ format: "slack" }),
+  },
 
   // --- Jobs and the connector registry --------------------------------------
   {

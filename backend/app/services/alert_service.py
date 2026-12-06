@@ -98,7 +98,24 @@ class AlertService:
 
     async def detach_settings(self, row=None):
         row = row or await self._get_settings()
-        names = ("smtp_host", "smtp_port", "smtp_security_mode", "smtp_user", "smtp_password_decrypted", "smtp_from_email_decrypted", "telegram_bot_token_decrypted", "alert_recipient_email_decrypted", "email_alerts_enabled", "telegram_alerts_enabled", "alert_email_user_ids", "telegram_chat_ids")
+        names = (
+            "smtp_host",
+            "smtp_port",
+            "smtp_security_mode",
+            "smtp_user",
+            "smtp_password_decrypted",
+            "smtp_from_email_decrypted",
+            "telegram_bot_token_decrypted",
+            "alert_recipient_email_decrypted",
+            "email_alerts_enabled",
+            "telegram_alerts_enabled",
+            "webhook_alerts_enabled",
+            "webhook_url_decrypted",
+            "webhook_secret_decrypted",
+            "webhook_format",
+            "alert_email_user_ids",
+            "telegram_chat_ids",
+        )
         self._settings_snapshot = SimpleNamespace(**{name: getattr(row, name, None) for name in names})
         await self.db.commit()
         return self._settings_snapshot
@@ -772,4 +789,126 @@ class AlertService:
             "email_recipients": len(recipients),
             "telegram_chats": len(chats),
             "errors": errors[:5],
+        }
+
+    async def _send_webhook(
+        self,
+        payload: dict,
+        *,
+        url: str | None = None,
+        secret: str | None = None,
+        audit: bool = True,
+    ) -> bool:
+        """Deliver one signed JSON payload to a configured webhook endpoint.
+
+        Validates the destination with ``ensure_allowed`` before any connection,
+        disables redirects to prevent SSRF redirect bypass, and signs the raw
+        bytes with ``X-OpenDRP-Signature-256`` when a webhook secret is set.
+        """
+        import json
+        import time
+        from urllib.parse import urlsplit
+
+        from app.core.outbound import OutboundBlocked, ensure_allowed
+        from app.services.webhook_formatter import sign_webhook_body
+
+        s = await self._get_settings()
+        target_url = (url if url is not None else getattr(s, "webhook_url_decrypted", None) or "").strip()
+        if not target_url:
+            raise AlertDeliveryPermanentError("Webhook URL is not configured")
+        parsed = urlsplit(target_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise AlertDeliveryPermanentError("Webhook URL must be a valid http(s) URL")
+        signing_secret = (
+            secret
+            if secret is not None
+            else (getattr(s, "webhook_secret_decrypted", None) or "")
+        ).strip()
+
+        try:
+            await asyncio.to_thread(ensure_allowed, parsed.hostname, port=parsed.port)
+        except OutboundBlocked as exc:
+            if audit:
+                await self._audit_alert(
+                    action="outbound.blocked",
+                    channel="webhook",
+                    details={"reason": str(exc)[:200]},
+                )
+            raise AlertDeliveryPermanentError(f"Webhook destination refused: {exc}") from exc
+
+        body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "OpenDRP-Webhook/1.0",
+            "X-OpenDRP-Timestamp": str(int(time.time())),
+        }
+        if signing_secret:
+            headers["X-OpenDRP-Signature-256"] = sign_webhook_body(body, signing_secret)
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS,
+                follow_redirects=False,
+            ) as client:
+                resp = await client.post(target_url, content=body, headers=headers)
+        except httpx.TimeoutException as exc:
+            raise AlertDeliveryTransientError(f"Webhook timed out: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise AlertDeliveryTransientError(f"Webhook network error: {exc}") from exc
+
+        if 200 <= resp.status_code < 300:
+            if audit:
+                await self._audit_alert(
+                    action="alert.dispatch.success",
+                    channel="webhook",
+                    details={"status_code": resp.status_code, "signed": bool(signing_secret)},
+                )
+            return True
+        if resp.status_code in {408, 429} or resp.status_code >= 500:
+            raise AlertDeliveryTransientError(
+                f"Webhook endpoint returned retryable HTTP {resp.status_code}"
+            )
+        raise AlertDeliveryPermanentError(
+            f"Webhook endpoint rejected payload with HTTP {resp.status_code}"
+        )
+
+    async def send_test_webhook(
+        self,
+        settings_row,
+        *,
+        url_override: str | None = None,
+        format_override: str | None = None,
+    ) -> dict:
+        """Send a test notification to the configured (or overridden) webhook URL."""
+        from app.core.exceptions import BadRequestException
+        from app.services.webhook_formatter import build_webhook_payload
+
+        fmt = (format_override or getattr(settings_row, "webhook_format", None) or "generic_json").strip()
+        target_url = (url_override or getattr(settings_row, "webhook_url_decrypted", None) or "").strip()
+        secret = (getattr(settings_row, "webhook_secret_decrypted", None) or "").strip()
+        if not target_url:
+            raise BadRequestException("Webhook URL is not configured")
+
+        payload = build_webhook_payload(
+            fmt,
+            title="[OpenDRP] Webhook test alert",
+            module="platform",
+            summary_text="This is a test notification from OpenDRP confirming webhook delivery and formatting.",
+            total=1,
+            included=1,
+            link=self._platform_link("phishing"),
+            items=[{"subject": "test.opendrp.local", "detail": "Test webhook delivery"}],
+            event="opendrp.test",
+        )
+        try:
+            await self._send_webhook(payload, url=target_url, secret=secret or None, audit=True)
+        except (AlertDeliveryPermanentError, AlertDeliveryTransientError) as exc:
+            raise BadRequestException(sanitize_external_error(exc, limit=250)) from exc
+        return {
+            "ok": True,
+            "status": "sent",
+            "format": fmt,
+            "status_code": 200,
+            "signed": bool(secret),
+            "error": None,
         }

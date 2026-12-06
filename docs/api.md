@@ -158,6 +158,7 @@ because the uncertain send has finished either way by then.
 | `GET` | `/api/v1/settings/alert-policy` | admin — the alert budget in force: the saved values where stated, the deployment's `ALERT_*` environment for the rest, plus which row fields were refused |
 | `POST` | `/api/v1/settings/validate-telegram` | admin — check a Telegram `chat_id` against the configured bot |
 | `POST` | `/api/v1/settings/test-email` | admin |
+| `POST` | `/api/v1/settings/test-webhook` | admin — send a signed test webhook (generic JSON, Slack, MS Teams, or Discord) with SSRF egress validation |
 | `POST` | `/api/v1/settings/test-telegram` | admin |
 | `GET`, `POST` | `/api/v1/users` | admin — each row carries `last_login_at` (`null` when the account never completed a sign-in), and `GET` accepts `signed_in=true\|false` for the access-review question ("has signed in" / "never signed in") |
 | `GET` | `/api/v1/users/brief` | admin |

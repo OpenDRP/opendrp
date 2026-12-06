@@ -36,6 +36,14 @@ class SystemSettings(Base, UUIDMixin, TimestampMixin):
     # --- Alert channels (Part 2) ---
     email_alerts_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     telegram_alerts_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    webhook_alerts_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    webhook_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    webhook_secret: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    webhook_format: Mapped[str] = mapped_column(
+        String(32), default="generic_json", server_default="generic_json", nullable=False
+    )
     # JSON list of user UUIDs receiving email alerts.
     alert_email_user_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # JSON list of Telegram chat IDs (strings). This is the only Telegram
@@ -112,3 +120,19 @@ class SystemSettings(Base, UUIDMixin, TimestampMixin):
     @alert_recipient_email_decrypted.setter  # type: ignore[no-redef]
     def alert_recipient_email_decrypted(self, value: Optional[str]) -> None:
         self.alert_recipient_email = encrypt_value(value)
+
+    @hybrid_property
+    def webhook_url_decrypted(self) -> Optional[str]:
+        return decrypt_value(self.webhook_url)
+
+    @webhook_url_decrypted.setter  # type: ignore[no-redef]
+    def webhook_url_decrypted(self, value: Optional[str]) -> None:
+        self.webhook_url = encrypt_value(value)
+
+    @hybrid_property
+    def webhook_secret_decrypted(self) -> Optional[str]:
+        return decrypt_value(self.webhook_secret)
+
+    @webhook_secret_decrypted.setter  # type: ignore[no-redef]
+    def webhook_secret_decrypted(self, value: Optional[str]) -> None:
+        self.webhook_secret = encrypt_value(value)
