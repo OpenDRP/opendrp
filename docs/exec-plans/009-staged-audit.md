@@ -414,7 +414,7 @@ on nulls, enums and pagination?
 #### S24 — SPA: pages, first batch
 **Surface:** `frontend/src/pages/AssetsPage.tsx`,
 `frontend/src/pages/AssetDetailPage.tsx`,
-`frontend/src/pages/BreachesPage.tsx`, `frontend/src/pages/PhishingPage.tsx`, `frontend/src/components/DNSPostureCard.tsx`,
+`frontend/src/pages/BreachesPage.tsx`, `frontend/src/pages/PhishingPage.tsx`,
 `frontend/src/pages/ExposurePage.tsx`, `frontend/src/pages/DNSSecurityPage.tsx`,
 `frontend/src/pages/ModulePage.tsx` — 4,900 LOC.
 **Ask:** does each page render failure, empty and loading distinctly? Can a filter
