@@ -218,7 +218,7 @@ async def send_test_webhook(
     try:
         result = await AlertService(
             db, user_id=user.id, ip_address=extract_ip(request)
-        ).send_test_webhook(s, url_override=req.url, format_override=req.format)
+        ).send_test_webhook(s, format_override=req.format)
     except Exception as e:
         await AuditLogger.emit(
             db,

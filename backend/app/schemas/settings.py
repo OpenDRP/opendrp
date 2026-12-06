@@ -547,7 +547,6 @@ class TestTelegramRequest(BaseModel):
 
 
 class TestWebhookRequest(BaseModel):
-    url: str | None = Field(None, max_length=2048)
     format: Literal["generic_json", "slack", "teams", "discord"] | None = None
 
 

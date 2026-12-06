@@ -153,6 +153,17 @@ async def test_send_test_webhook_signed_delivery(client, auth_headers_admin):
 
 @pytest.mark.asyncio
 async def test_send_test_webhook_blocks_ssrf_loopback(client, auth_headers_admin):
+    put_resp = await client.put(
+        "/api/v1/settings",
+        headers=auth_headers_admin,
+        json={
+            "webhook_alerts_enabled": True,
+            "webhook_url": "http://127.0.0.1:8080/internal-hook",
+            "webhook_format": "generic_json",
+        },
+    )
+    assert put_resp.status_code == 200
+
     mock_post = AsyncMock()
     mock_client = MagicMock()
     mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -163,10 +174,7 @@ async def test_send_test_webhook_blocks_ssrf_loopback(client, auth_headers_admin
         resp = await client.post(
             "/api/v1/settings/test-webhook",
             headers=auth_headers_admin,
-            json={
-                "url": "http://127.0.0.1:8080/internal-hook",
-                "format": "generic_json",
-            },
+            json={"format": "generic_json"},
         )
 
     assert resp.status_code == 400

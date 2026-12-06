@@ -876,15 +876,14 @@ class AlertService:
         self,
         settings_row,
         *,
-        url_override: str | None = None,
         format_override: str | None = None,
     ) -> dict:
-        """Send a test notification to the configured (or overridden) webhook URL."""
+        """Send a test notification to the configured webhook URL stored in settings."""
         from app.core.exceptions import BadRequestException
         from app.services.webhook_formatter import build_webhook_payload
 
         fmt = (format_override or getattr(settings_row, "webhook_format", None) or "generic_json").strip()
-        target_url = (url_override or getattr(settings_row, "webhook_url_decrypted", None) or "").strip()
+        target_url = (getattr(settings_row, "webhook_url_decrypted", None) or "").strip()
         secret = (getattr(settings_row, "webhook_secret_decrypted", None) or "").strip()
         if not target_url:
             raise BadRequestException("Webhook URL is not configured")
