@@ -145,7 +145,10 @@ async def test_suppression_applies_retroactively_and_on_ingestion(
     await db_session.refresh(confirmed)
     assert unreviewed.verdict == "rejected"
     assert unreviewed.status == "resolved"
-    assert "amazonaws.com" in (unreviewed.verdict_reason or "")
+    assert (
+        unreviewed.verdict_reason
+        == "Suppressed by allowlist rule (domain_suffix: amazonaws.com) — AWS noise"
+    )
     # Confirmed human verdict must NOT be overridden
     assert confirmed.verdict == "confirmed"
 
