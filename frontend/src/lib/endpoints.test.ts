@@ -433,6 +433,13 @@ const cases: Case[] = [
     call: () => endpoints.deletePhishingThreat(id),
   },
   {
+    name: "enrichPhishingUrlscan",
+    method: "post",
+    url: `/phishing/threats/${id}/urlscan`,
+    body: { force_submit: true },
+    call: () => endpoints.enrichPhishingUrlscan(id, { force_submit: true }),
+  },
+  {
     name: "cleanOrphanPhishing",
     method: "post",
     url: "/phishing/threats/cleanup-orphans",

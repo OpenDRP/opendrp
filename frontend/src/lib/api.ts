@@ -46,6 +46,7 @@ import type {
   Paginated,
   PhishingThreat,
   PhishingVerdict,
+  UrlscanEnrichmentResponse,
   Report,
   ReportQueued,
   RuntimeConfiguration,
@@ -544,6 +545,10 @@ export const endpoints = {
     api.patch<PhishingThreat>(`/phishing/threats/${id}`, data).then((r) => r.data),
   deletePhishingThreat: (id: string) =>
     api.delete<void>(`/phishing/threats/${id}`).then(() => ({})),
+  enrichPhishingUrlscan: (id: string, payload?: { force_submit?: boolean }) =>
+    api
+      .post<UrlscanEnrichmentResponse>(`/phishing/threats/${id}/urlscan`, payload ?? {})
+      .then((r) => r.data),
   cleanOrphanPhishing: () =>
     api.post<CleanupResult>("/phishing/threats/cleanup-orphans").then((r) => r.data),
   scanDnstwist: () => api.post<ScanStartResult>("/phishing/scan/dnstwist").then((r) => r.data),

@@ -84,6 +84,13 @@ class PhishingThreatResponse(PhishingThreatBase):
     verdict_reason: str | None = Field(default=None, max_length=2000)
     verdict_by: uuid.UUID | None = None
     verdict_at: datetime | None = None
+    urlscan_uuid: str | None = None
+    urlscan_screenshot_url: str | None = None
+    urlscan_result_url: str | None = None
+    urlscan_verdict: str | None = None
+    urlscan_page_title: str | None = None
+    urlscan_final_url: str | None = None
+    urlscan_checked_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -196,3 +203,19 @@ class PhishingThreatUpdate(BaseModel):
 
 class PhishingListResponse(PaginatedResponse):
     items: list[PhishingThreatResponse]
+
+
+class UrlscanEnrichmentRequest(BaseModel):
+    force_submit: bool = False
+
+
+class UrlscanEnrichmentResponse(BaseModel):
+    threat_id: uuid.UUID
+    status: Literal["enriched", "submitted", "not_found"]
+    urlscan_uuid: str | None = None
+    urlscan_screenshot_url: str | None = None
+    urlscan_result_url: str | None = None
+    urlscan_verdict: str | None = None
+    urlscan_page_title: str | None = None
+    urlscan_final_url: str | None = None
+    urlscan_checked_at: datetime | None = None

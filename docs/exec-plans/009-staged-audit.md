@@ -301,6 +301,7 @@ Are large listings paginated in SQL or sliced in Python?
 #### S16 — Phishing
 **Surface:** `backend/app/api/v1/routers/phishing.py`,
 `backend/app/services/phishing_score_service.py`, `backend/app/services/phishing/`,
+`backend/app/services/urlscan_service.py`,
 `backend/app/schemas/phishing.py`, `backend/app/models/phishing.py`, and
 `backend/app/tasks/phishing_tasks.py` (the maintenance pass AUD-033 in plan 011 added
 to give the rescore function a caller; it owns the score this step reads) — 1,998 LOC.

@@ -412,8 +412,27 @@ export interface PhishingThreat {
   /** How many of them, so the column does not have to count strings. */
   source_count?: number;
   status: ThreatStatus;
+  urlscan_uuid?: string | null;
+  urlscan_screenshot_url?: string | null;
+  urlscan_result_url?: string | null;
+  urlscan_verdict?: string | null;
+  urlscan_page_title?: string | null;
+  urlscan_final_url?: string | null;
+  urlscan_checked_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface UrlscanEnrichmentResponse {
+  threat_id: string;
+  status: "enriched" | "submitted" | "not_found";
+  urlscan_uuid?: string | null;
+  urlscan_screenshot_url?: string | null;
+  urlscan_result_url?: string | null;
+  urlscan_verdict?: string | null;
+  urlscan_page_title?: string | null;
+  urlscan_final_url?: string | null;
+  urlscan_checked_at?: string | null;
 }
 
 /**
@@ -629,6 +648,7 @@ export interface SystemSettings {
   id: string;
   version: number;
   telegram_bot_token?: string;
+  urlscan_api_key?: string;
   smtp_host?: string;
   smtp_port?: number;
   smtp_security_mode?: "starttls" | "ssl" | "plain";

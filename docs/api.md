@@ -72,6 +72,7 @@ browser extension would be more likely to keep it.
 | `GET` | `/api/v1/phishing/threats/{threat_id}` | viewer+ |
 | `PATCH`, `DELETE` | `/api/v1/phishing/threats/{threat_id}` | analyst+ — `PATCH` also records the analyst's verdict: `{"verdict": "confirmed"}` alerts on the candidate whatever it scores, `{"verdict": "rejected", "verdict_reason": "..."}` silences the channel (digest included) and **requires** the reason, and `{"verdict": null}` takes the decision back. Every decision is one audit row (`phishing.threat.verdict`) naming the verdict it replaced |
 | `POST` | `/api/v1/phishing/threats/{threat_id}/asset` | analyst+ — take the candidate's own domain under monitoring; answers `already_exists` for a value already in the inventory and writes `phishing.asset.promoted` or `phishing.asset.already_exists` |
+| `POST` | `/api/v1/phishing/threats/{threat_id}/urlscan` | analyst+ — Chromium-free visual enrichment via urlscan.io (searches existing scans or submits an unlisted scan when `urlscan_api_key` is configured in Settings, storing safe `https://urlscan.io/...` screenshot/report URLs and verdict) |
 | `POST` | `/api/v1/phishing/threats/cleanup-orphans` | admin |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |

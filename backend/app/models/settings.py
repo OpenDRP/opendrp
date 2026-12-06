@@ -32,6 +32,7 @@ class SystemSettings(Base, UUIDMixin, TimestampMixin):
 
     alert_recipient_email: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     telegram_bot_token: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_api_key: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
     # --- Alert channels (Part 2) ---
     email_alerts_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -112,3 +113,11 @@ class SystemSettings(Base, UUIDMixin, TimestampMixin):
     @alert_recipient_email_decrypted.setter  # type: ignore[no-redef]
     def alert_recipient_email_decrypted(self, value: Optional[str]) -> None:
         self.alert_recipient_email = encrypt_value(value)
+
+    @hybrid_property
+    def urlscan_api_key_decrypted(self) -> Optional[str]:
+        return decrypt_value(self.urlscan_api_key)
+
+    @urlscan_api_key_decrypted.setter  # type: ignore[no-redef]
+    def urlscan_api_key_decrypted(self, value: Optional[str]) -> None:
+        self.urlscan_api_key = encrypt_value(value)

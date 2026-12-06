@@ -323,6 +323,13 @@ CREATE TABLE drp_phishing_domains (
     verdict_reason character varying(2000),
     verdict_by uuid,
     verdict_at timestamp with time zone,
+    urlscan_uuid character varying(128),
+    urlscan_screenshot_url character varying(1024),
+    urlscan_result_url character varying(1024),
+    urlscan_verdict character varying(64),
+    urlscan_page_title character varying(512),
+    urlscan_final_url character varying(1024),
+    urlscan_checked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -490,6 +497,7 @@ CREATE TABLE system_settings (
     smtp_security_mode character varying(16) DEFAULT 'starttls'::character varying NOT NULL,
     alert_recipient_email character varying(1024),
     telegram_bot_token character varying(1024),
+    urlscan_api_key character varying(1024),
     telegram_chat_ids json,
     email_alerts_enabled boolean DEFAULT false NOT NULL,
     telegram_alerts_enabled boolean DEFAULT false NOT NULL,

@@ -46,6 +46,7 @@ const optionalBudgetNumber = (min: number, max: number) =>
 
 const settingsSchema = z.object({
   telegram_bot_token: z.string().optional(),
+  urlscan_api_key: z.string().optional(),
   smtp_host: z.string().optional(),
   smtp_port: z.coerce.number().int().positive().optional().or(z.literal("").transform(() => undefined)),
   smtp_security_mode: z.enum(["starttls", "ssl", "plain"]),
@@ -154,6 +155,7 @@ export default function SettingsPage() {
     resolver: settingsResolver,
     defaultValues: {
       telegram_bot_token: "",
+      urlscan_api_key: "",
       smtp_host: "",
       smtp_port: undefined,
       smtp_security_mode: "starttls",
@@ -193,6 +195,7 @@ export default function SettingsPage() {
     },
     values: data ? {
       telegram_bot_token: data.telegram_bot_token || "",
+      urlscan_api_key: data.urlscan_api_key || "",
       smtp_host: data.smtp_host || "",
       smtp_port: data.smtp_port,
       smtp_security_mode: data.smtp_security_mode || "starttls",
@@ -821,6 +824,26 @@ export default function SettingsPage() {
                 with the channels because it is the same decision seen from the other
                 side: who receives a message, and which finding is worth one. */}
             <AlertBudgetPanel policy={alertPolicy} />
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Visual Enrichment (urlscan.io)</CardTitle>
+                <CardDescription>
+                  Optional API key for submitting unlisted scans of suspected phishing domains from the Phishing page (searching existing public scans works without a key).
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FormField control={form.control} name="urlscan_api_key" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>urlscan.io API key</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="password" autoComplete="off" placeholder="Optional — paste urlscan.io API key" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader className="pb-3">

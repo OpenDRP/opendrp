@@ -63,6 +63,7 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "phishing.threat.view": "Phishing threat viewed",
     "phishing.threat.update": "Phishing threat updated",
     "phishing.threat.delete": "Phishing threat deleted",
+    "phishing.urlscan.enriched": "Phishing threat enriched via urlscan.io",
     "phishing.scan.scheduled": "Scheduled scan started",
     "breach.list": "Breaches list viewed",
     "breach.view": "Breach viewed",
