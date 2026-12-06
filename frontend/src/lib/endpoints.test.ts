@@ -427,6 +427,20 @@ const cases: Case[] = [
     call: () => endpoints.updatePhishingThreat(id, { status: "investigating" }),
   },
   {
+    name: "getPhishingTakedownKit",
+    method: "get",
+    url: `/phishing/threats/${id}/takedown-kit`,
+    params: { refresh_rdap: true },
+    call: () => endpoints.getPhishingTakedownKit(id, { refresh_rdap: true }),
+  },
+  {
+    name: "downloadPhishingEvidencePack",
+    method: "get",
+    url: `/phishing/threats/${id}/evidence-pack`,
+    responseType: "blob",
+    call: () => endpoints.downloadPhishingEvidencePack(id),
+  },
+  {
     name: "deletePhishingThreat",
     method: "delete",
     url: `/phishing/threats/${id}`,

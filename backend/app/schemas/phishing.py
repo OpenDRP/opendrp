@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field, field_validator
 
@@ -9,7 +9,7 @@ from app.services.alert_policy import AlertPolicy
 from app.services.phishing.age import domain_age_days
 from app.services.phishing_score_service import alert_band, fired_signals
 
-ThreatStatus = Literal["active", "investigating", "resolved"]
+ThreatStatus = Literal["active", "investigating", "takedown_requested", "taken_down", "resolved"]
 DetectionSource = str
 
 #: The signals the alert budget knows, as ``?signal=`` accepts them (WI-11, W1.5).
@@ -84,6 +84,11 @@ class PhishingThreatResponse(PhishingThreatBase):
     verdict_reason: str | None = Field(default=None, max_length=2000)
     verdict_by: uuid.UUID | None = None
     verdict_at: datetime | None = None
+    takedown_requested_at: datetime | None = None
+    takedown_resolved_at: datetime | None = None
+    hosting_abuse_email: str | None = None
+    hosting_asn: str | None = None
+    hosting_org: str | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -196,3 +201,41 @@ class PhishingThreatUpdate(BaseModel):
 
 class PhishingListResponse(PaginatedResponse):
     items: list[PhishingThreatResponse]
+
+
+class TakedownSignalItem(BaseModel):
+    name: str
+    confidence: int
+    value: Any
+    source: str | None = None
+    observed_at: str | None = None
+
+
+class TakedownReportUrl(BaseModel):
+    provider: str
+    label: str
+    url: str
+
+
+class TakedownKitResponse(BaseModel):
+    threat_id: uuid.UUID
+    phishing_domain: str
+    matched_asset: str
+    status: ThreatStatus
+    confidence: int
+    verdict: PhishingVerdict | None = None
+    ip_address: str | None = None
+    web_ports: str | None = None
+    domain_created_at: datetime | None = None
+    takedown_requested_at: datetime | None = None
+    takedown_resolved_at: datetime | None = None
+    registrar_name: str | None = None
+    registrar_abuse_email: str | None = None
+    hosting_org: str | None = None
+    hosting_asn: str | None = None
+    hosting_abuse_email: str | None = None
+    signals: list[TakedownSignalItem] = Field(default_factory=list)
+    abuse_notice_subject: str
+    abuse_notice_body: str
+    report_urls: list[TakedownReportUrl] = Field(default_factory=list)
+    generated_at: datetime

@@ -72,6 +72,8 @@ browser extension would be more likely to keep it.
 | `GET` | `/api/v1/phishing/threats/{threat_id}` | viewer+ |
 | `PATCH`, `DELETE` | `/api/v1/phishing/threats/{threat_id}` | analyst+ — `PATCH` also records the analyst's verdict: `{"verdict": "confirmed"}` alerts on the candidate whatever it scores, `{"verdict": "rejected", "verdict_reason": "..."}` silences the channel (digest included) and **requires** the reason, and `{"verdict": null}` takes the decision back. Every decision is one audit row (`phishing.threat.verdict`) naming the verdict it replaced |
 | `POST` | `/api/v1/phishing/threats/{threat_id}/asset` | analyst+ — take the candidate's own domain under monitoring; answers `already_exists` for a value already in the inventory and writes `phishing.asset.promoted` or `phishing.asset.already_exists` |
+| `GET` | `/api/v1/phishing/threats/{threat_id}/takedown-kit` | viewer+ — registrar & hosting (IP RDAP) abuse contacts, RFC-2142 notice template, direct blocklist report URLs, and observed signals |
+| `GET` | `/api/v1/phishing/threats/{threat_id}/evidence-pack` | viewer+ — downloadable ZIP evidence bundle (`evidence.json`, `abuse_notice.txt`, `report_links.txt`, `README.txt` with SHA-256 hashes) |
 | `POST` | `/api/v1/phishing/threats/cleanup-orphans` | admin |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |

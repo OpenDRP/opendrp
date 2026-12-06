@@ -323,6 +323,11 @@ CREATE TABLE drp_phishing_domains (
     verdict_reason character varying(2000),
     verdict_by uuid,
     verdict_at timestamp with time zone,
+    takedown_requested_at timestamp with time zone,
+    takedown_resolved_at timestamp with time zone,
+    hosting_abuse_email character varying(255),
+    hosting_asn character varying(64),
+    hosting_org character varying(255),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );

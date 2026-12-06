@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, RefreshCw, Copy, Rocket, ExternalLink, Trash2, Eraser, Check, Ban, Undo2, PlusCircle } from "lucide-react";
+import { Search, RefreshCw, Copy, Rocket, ExternalLink, Trash2, Eraser, Check, Ban, Undo2, PlusCircle, ShieldAlert } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
 import { useIsAdmin, useIsAnalystPlus } from "@/store/auth";
@@ -16,7 +16,7 @@ import {
 } from "@/lib/labels";
 import { useModuleJobTypes } from "@/hooks/useModuleJobTypes";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
-import type { AlertBand, PhishingEvidence, PhishingThreat, PhishingVerdict, DetectionSource, ThreatStatus } from "@/types/api";
+import type { AlertBand, PhishingEvidence, PhishingThreat, PhishingThreatStatus, PhishingVerdict, DetectionSource } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -28,11 +28,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PaginatedDataTable, type DataTableColumn } from "@/components/DataTable";
 import { JobsTable } from "@/components/JobsTable";
+import { TakedownKitModal } from "@/components/TakedownKitModal";
 import { toast } from "@/components/ui/use-toast";
 import { summarizeScanJobs, waitForScanJobs } from "@/lib/scanPolling";
 
 const SOURCES: DetectionSource[] = ["dnstwist", "shodan_ssl", "shodan_title", "shodan_favicon", "netlas"];
-const STATUSES: ThreatStatus[] = ["active", "investigating", "resolved"];
+const STATUSES: PhishingThreatStatus[] = ["active", "investigating", "takedown_requested", "taken_down", "resolved"];
 
 /**
  * The orderings the list offers, as the `sort`/`order` pair the API declares.
@@ -57,9 +58,11 @@ function sourceLabel(source: DetectionSource | string): string {
   return detectionSourceLabel(source);
 }
 
-const statusTone: Record<ThreatStatus, string> = {
+const statusTone: Record<PhishingThreatStatus, string> = {
   active: "bg-red-500/15 text-red-500 border-red-500/30",
   investigating: "bg-yellow-500/15 text-yellow-500 border-yellow-500/30",
+  takedown_requested: "bg-orange-500/15 text-orange-500 border-orange-500/30",
+  taken_down: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
   resolved: "bg-green-500/15 text-green-500 border-green-500/30",
 };
 
@@ -210,7 +213,7 @@ export default function PhishingPage() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 400);
   const [sourceFilter, setSourceFilter] = useState<DetectionSource | undefined>();
-  const [statusFilter, setStatusFilter] = useState<ThreatStatus | undefined>();
+  const [statusFilter, setStatusFilter] = useState<PhishingThreatStatus | undefined>();
   // The two scoring filters (WI-11): a minimum score and a signal that has to have
   // fired. Both are sent as the API declares them, and both reset paging — a filter
   // that left the reader on page 4 of a shorter list would look like an empty list.
@@ -226,6 +229,7 @@ export default function PhishingPage() {
   // be recorded, so it is the one that gets a dialog (WI-12).
   const [rejecting, setRejecting] = useState<PhishingThreat | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [takedownThreat, setTakedownThreat] = useState<PhishingThreat | null>(null);
 
   const { data, isLoading, isPlaceholderData, isError, refetch, isFetching } = useQuery({
     queryKey: ["phishing", findingId, page, size, debouncedSearch, sourceFilter, statusFilter, minConfidence, signalFilter, sortValue],
@@ -239,7 +243,7 @@ export default function PhishingPage() {
   });
 
   const updateStatusMut = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: ThreatStatus }) => endpoints.updatePhishingThreat(id, { status }),
+    mutationFn: ({ id, status }: { id: string; status: PhishingThreatStatus }) => endpoints.updatePhishingThreat(id, { status }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["phishing"] }); toast({ title: "Threat updated" }); },
     onError: (e: any) => toast({ variant: "destructive", title: "Update failed", description: describeApiError(e) }),
   });
@@ -524,7 +528,7 @@ export default function PhishingPage() {
       minWidth: 140,
       render: (t) => (
         canWrite ? (
-          <Select value={t.status} onValueChange={(v: string) => updateStatusMut.mutate({ id: t.id, status: v as ThreatStatus })}>
+          <Select value={t.status} onValueChange={(v: string) => updateStatusMut.mutate({ id: t.id, status: v as PhishingThreatStatus })}>
             <SelectTrigger className="!h-7 text-xs w-36">
               <SelectValue />
             </SelectTrigger>
@@ -545,6 +549,15 @@ export default function PhishingPage() {
       align: "right",
       render: (t) => (
         <div className="inline-flex gap-1 justify-end">
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => setTakedownThreat(t)}
+            title="Open Takedown Kit & Evidence Pack"
+            aria-label="Open takedown kit"
+          >
+            <ShieldAlert className="w-4 h-4" />
+          </Button>
           {canWrite && t.verdict !== "confirmed" && (
             <Button
               size="icon"
@@ -655,7 +668,7 @@ export default function PhishingPage() {
                 {SOURCES.map(s => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Select value={statusFilter || "all"} onValueChange={(v: string) => { setStatusFilter(v === "all" ? undefined : (v as ThreatStatus)); setPage(1); }}>
+            <Select value={statusFilter || "all"} onValueChange={(v: string) => { setStatusFilter(v === "all" ? undefined : (v as PhishingThreatStatus)); setPage(1); }}>
               <SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All statuses</SelectItem>
@@ -808,6 +821,13 @@ export default function PhishingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <TakedownKitModal
+        threat={takedownThreat}
+        open={Boolean(takedownThreat)}
+        onOpenChange={(open) => { if (!open) setTakedownThreat(null); }}
+        canWrite={canWrite}
+      />
 
     </div>
   );

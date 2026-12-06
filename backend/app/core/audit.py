@@ -199,6 +199,8 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         # rule cannot be written against without reading the source.
         "phishing.threat.verdict",
         "phishing.threat.delete",
+        "phishing.takedown_kit.viewed",
+        "phishing.evidence_pack.downloaded",
         "phishing.threat.orphans.cleaned",
         # Taking a finding's own value under monitoring (AWI-13/U-1). The
         # already-exists pair is separate because "the inventory already covered
