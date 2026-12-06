@@ -72,7 +72,11 @@ browser extension would be more likely to keep it.
 | `GET` | `/api/v1/phishing/threats/{threat_id}` | viewer+ |
 | `PATCH`, `DELETE` | `/api/v1/phishing/threats/{threat_id}` | analyst+ — `PATCH` also records the analyst's verdict: `{"verdict": "confirmed"}` alerts on the candidate whatever it scores, `{"verdict": "rejected", "verdict_reason": "..."}` silences the channel (digest included) and **requires** the reason, and `{"verdict": null}` takes the decision back. Every decision is one audit row (`phishing.threat.verdict`) naming the verdict it replaced |
 | `POST` | `/api/v1/phishing/threats/{threat_id}/asset` | analyst+ — take the candidate's own domain under monitoring; answers `already_exists` for a value already in the inventory and writes `phishing.asset.promoted` or `phishing.asset.already_exists` |
+| `POST` | `/api/v1/phishing/threats/bulk-verdict` | analyst+ — apply `confirm`, `reject` (reason required), or `allowlist` (`exact_domain` or `domain_suffix`) across up to 100 candidate ids in one transaction and one summary audit row (`phishing.threat.bulk_verdict`) |
 | `POST` | `/api/v1/phishing/threats/cleanup-orphans` | admin |
+| `GET` | `/api/v1/suppressions` | viewer+ — list operator-managed allowlist / suppression rules (`?scope=`, `?match_type=`, `?is_active=`, `?search=`) |
+| `POST` | `/api/v1/suppressions` | analyst+ — create a normalized suppression rule (`exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, `official_app_id`) and optionally apply it retroactively to unreviewed phishing candidates |
+| `PATCH`, `DELETE` | `/api/v1/suppressions/{rule_id}` | analyst+ — toggle `is_active` / update `reason`, or remove a suppression rule |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |
 | `POST` | `/api/v1/dns/scan` | analyst+ — queues online enabled DNS sources; HTTP 409 when none can start |

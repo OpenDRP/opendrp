@@ -361,7 +361,86 @@ export default function PhishingPage() {
     onError: (e: any) => toast({ variant: "destructive", title: "Rescan failed", description: describeApiError(e) }),
   });
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkReason, setBulkReason] = useState("");
+
+  const bulkMut = useMutation({
+    mutationFn: (payload: {
+      ids: string[];
+      action: "confirm" | "reject" | "allowlist";
+      reason?: string | null;
+      allowlist_match_type?: "exact_domain" | "domain_suffix";
+    }) => endpoints.bulkVerdictPhishing(payload),
+    onSuccess: (res, vars) => {
+      qc.invalidateQueries({ queryKey: ["phishing"] });
+      qc.invalidateQueries({ queryKey: ["suppressions"] });
+      setSelectedIds([]);
+      setBulkReason("");
+      toast({
+        title:
+          vars.action === "confirm"
+            ? `Confirmed ${res.updated} candidate(s)`
+            : vars.action === "reject"
+              ? `Rejected ${res.updated} candidate(s)`
+              : `Allowlisted & suppressed ${res.updated} candidate(s)`,
+        description:
+          res.rules_created > 0
+            ? `${res.rules_created} allowlist rule(s) created.`
+            : undefined,
+      });
+    },
+    onError: (e: any) =>
+      toast({
+        variant: "destructive",
+        title: "Bulk triage failed",
+        description: describeApiError(e),
+      }),
+  });
+
+  const visibleIds = (data?.items ?? []).map((item) => item.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !visibleIds.includes(id))
+        : Array.from(new Set([...prev, ...visibleIds]))
+    );
+  };
+
   const columns: DataTableColumn<PhishingThreat>[] = [
+    ...(canWrite
+      ? [
+          {
+            key: "select",
+            title: (
+              <input
+                type="checkbox"
+                aria-label="Select all visible threats"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+              />
+            ),
+            width: 44,
+            minWidth: 44,
+            render: (t: PhishingThreat) => (
+              <input
+                type="checkbox"
+                aria-label={`Select ${t.phishing_domain}`}
+                checked={selectedIds.includes(t.id)}
+                onChange={() => toggleSelectRow(t.id)}
+              />
+            ),
+          } as DataTableColumn<PhishingThreat>,
+        ]
+      : []),
     {
       key: "phishing_domain",
       title: "Domain",
@@ -695,6 +774,91 @@ export default function PhishingPage() {
           </div>
         </CardContent>
       </Card>
+
+      {canWrite && selectedIds.length > 0 && (
+        <Card className="border-primary/40 bg-primary/5">
+          <CardContent className="p-3 flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium mr-2">
+              {selectedIds.length} selected
+            </span>
+            <Input
+              className="h-8 w-56 text-xs"
+              aria-label="Bulk triage reason"
+              placeholder="Reason (required for reject)"
+              value={bulkReason}
+              onChange={(e) => setBulkReason(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="default"
+              disabled={bulkMut.isPending}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "confirm",
+                  reason: bulkReason.trim() || null,
+                })
+              }
+            >
+              Confirm
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkMut.isPending || !bulkReason.trim()}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "reject",
+                  reason: bulkReason.trim(),
+                })
+              }
+            >
+              Reject
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkMut.isPending}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "allowlist",
+                  allowlist_match_type: "exact_domain",
+                  reason: bulkReason.trim() || null,
+                })
+              }
+            >
+              Allowlist (exact)
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkMut.isPending}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "allowlist",
+                  allowlist_match_type: "domain_suffix",
+                  reason: bulkReason.trim() || null,
+                })
+              }
+            >
+              Allowlist (suffix)
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSelectedIds([]);
+                setBulkReason("");
+              }}
+            >
+              Clear
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="p-4">

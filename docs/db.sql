@@ -966,3 +966,27 @@ ALTER TABLE ONLY tls_certificate_sightings
 ALTER TABLE ONLY tls_certificate_sightings
     ADD CONSTRAINT tls_certificate_sightings_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL;
 
+CREATE TABLE suppression_rules (
+    id uuid NOT NULL,
+    scope character varying(32) NOT NULL,
+    match_type character varying(32) NOT NULL,
+    pattern character varying(512) NOT NULL,
+    reason character varying(500),
+    is_active boolean NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY suppression_rules
+    ADD CONSTRAINT suppression_rules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY suppression_rules
+    ADD CONSTRAINT suppression_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE INDEX ix_suppression_rules_scope ON suppression_rules USING btree (scope);
+CREATE INDEX ix_suppression_rules_match_type ON suppression_rules USING btree (match_type);
+CREATE INDEX ix_suppression_rules_is_active ON suppression_rules USING btree (is_active);
+CREATE INDEX ix_suppression_rules_scope_active ON suppression_rules USING btree (scope, is_active);
+CREATE UNIQUE INDEX uq_suppression_rules_scope_type_pattern ON suppression_rules USING btree (scope, match_type, pattern);
+

@@ -39,6 +39,8 @@ from app.schemas.connector import ScanStartResponse
 from app.schemas.phishing import (
     AlertSignalName,
     DetectionSource,
+    PhishingBulkVerdictRequest,
+    PhishingBulkVerdictResponse,
     PhishingListResponse,
     PhishingSortField,
     PhishingThreatResponse,
@@ -328,6 +330,159 @@ async def update_threat(
         t,
         policy=await resolve_alert_policy(db),
         sources=await sources_for_candidate(db, t.id),
+    )
+
+
+@router.post("/threats/bulk-verdict", response_model=PhishingBulkVerdictResponse)
+async def bulk_verdict_threats(
+    request: Request,
+    data: PhishingBulkVerdictRequest,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_analyse),
+):
+    """Apply a confirm, reject, or allowlist decision to a batch of phishing candidates."""
+    from app.models.suppression import SuppressionRule
+    from app.services.ingestion_events import record_event
+    from app.services.suppression_service import (
+        apply_rule_to_existing_phishing,
+        normalize_suppression_pattern,
+    )
+
+    reason = (data.reason or "").strip() or None
+    if data.action == "reject" and not reason:
+        raise BadRequestException(
+            "Rejecting candidates requires a reason explaining the decision"
+        )
+
+    unique_ids = list(dict.fromkeys(data.ids))
+    rows = list(
+        (
+            await db.execute(
+                select(DrpPhishingDomain).where(DrpPhishingDomain.id.in_(unique_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    found_by_id = {r.id: r for r in rows}
+    skipped = len(unique_ids) - len(found_by_id)
+    now = datetime.now(timezone.utc)
+    updated = 0
+    rules_created = 0
+
+    if data.action in {"confirm", "reject"}:
+        verdict = "confirmed" if data.action == "confirm" else "rejected"
+        for threat_id in unique_ids:
+            row = found_by_id.get(threat_id)
+            if row is None:
+                continue
+            previous_verdict = row.verdict
+            row.verdict = verdict
+            row.verdict_reason = reason
+            row.verdict_by = user.id
+            row.verdict_at = now
+            if verdict == "rejected":
+                row.status = "resolved"
+            updated += 1
+            if verdict == "confirmed" and previous_verdict != "confirmed":
+                await record_event(
+                    db,
+                    kind="notification",
+                    module="phishing",
+                    entity_id=row.id,
+                    payload={
+                        "rule": "phishing.verdict.confirmed",
+                        "verdict": "confirmed",
+                        "finding_id": str(row.id),
+                    },
+                    dedup=f"verdict-confirmed-{int(now.timestamp())}",
+                )
+    else:
+        # allowlist: create/reuse SuppressionRule per selected candidate and suppress matching rows
+        seen_patterns: set[tuple[str, str]] = set()
+        for threat_id in unique_ids:
+            row = found_by_id.get(threat_id)
+            if row is None:
+                continue
+            raw_domain = str(row.phishing_domain).strip()
+            match_type = data.allowlist_match_type
+            try:
+                pattern = normalize_suppression_pattern(match_type, raw_domain)
+            except ValueError:
+                # Candidate is an IP address rather than a hostname; store as ip_cidr.
+                match_type = "ip_cidr"
+                try:
+                    pattern = normalize_suppression_pattern(match_type, raw_domain)
+                except ValueError:
+                    skipped += 1
+                    continue
+
+            key = (match_type, pattern)
+            if key not in seen_patterns:
+                seen_patterns.add(key)
+                existing_rule = (
+                    await db.execute(
+                        select(SuppressionRule).where(
+                            SuppressionRule.scope == "phishing",
+                            SuppressionRule.match_type == match_type,
+                            SuppressionRule.pattern == pattern,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing_rule is None:
+                    existing_rule = SuppressionRule(
+                        scope="phishing",
+                        match_type=match_type,
+                        pattern=pattern,
+                        reason=reason or "Added via phishing bulk triage",
+                        is_active=True,
+                        created_by=user.id,
+                    )
+                    db.add(existing_rule)
+                    await db.flush()
+                    rules_created += 1
+                elif not existing_rule.is_active:
+                    existing_rule.is_active = True
+                    await db.flush()
+
+                # Also reject any other unreviewed rows matched by this new/reactivated rule.
+                updated += await apply_rule_to_existing_phishing(
+                    db, existing_rule, actor_id=user.id
+                )
+
+            if row.verdict != "rejected":
+                row.verdict = "rejected"
+                row.verdict_reason = (
+                    reason
+                    or f"Suppressed by allowlist rule ({match_type}: {pattern})"
+                )[:2000]
+                row.verdict_by = user.id
+                row.verdict_at = now
+                row.status = "resolved"
+                updated += 1
+
+    await db.flush()
+    await AuditLogger.emit(
+        db,
+        action="phishing.threat.bulk_verdict",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={
+            "action": data.action,
+            "requested_count": len(unique_ids),
+            "updated": updated,
+            "rules_created": rules_created,
+            "skipped": skipped,
+            "reason": reason,
+        },
+        require_persistence=True,
+        commit=False,
+    )
+    await db.commit()
+    return PhishingBulkVerdictResponse(
+        updated=updated,
+        rules_created=rules_created,
+        skipped=skipped,
     )
 
 

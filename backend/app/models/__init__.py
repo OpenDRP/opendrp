@@ -19,6 +19,7 @@ from app.models.phishing import PhishingCandidateSignal, PhishingDomain
 from app.models.report import Report, ReportArtifactCleanup, ReportAuditOutbox, ReportQueueControl
 from app.models.settings import SystemSettings
 from app.models.source_observation import SourceObservation
+from app.models.suppression import SuppressionRule
 from app.models.token import RefreshTokenFamily
 from app.models.user import User, UserRole
 
@@ -56,6 +57,7 @@ __all__ = [
     "JobStatus",
     "JobType",
     "SystemSettings",
+    "SuppressionRule",
     "AuditLog",
     "AuditChain",
     "AuditArchive",

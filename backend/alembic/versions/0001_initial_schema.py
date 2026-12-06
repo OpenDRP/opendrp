@@ -1187,6 +1187,30 @@ def upgrade() -> None:
     op.execute(
         "ALTER SEQUENCE report_queue_control_id_seq OWNED BY report_queue_control.id"
     )
+    op.create_table(
+        "suppression_rules",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("scope", sa.String(length=32), nullable=False),
+        sa.Column("match_type", sa.String(length=32), nullable=False),
+        sa.Column("pattern", sa.String(length=512), nullable=False),
+        sa.Column("reason", sa.String(length=500), nullable=True),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("created_by", sa.Uuid(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.PrimaryKeyConstraint("id", name="suppression_rules_pkey"),
+        sa.ForeignKeyConstraint(["created_by"], ["users.id"], name="suppression_rules_created_by_fkey", ondelete="SET NULL"),
+    )
+    op.create_index("ix_suppression_rules_scope", "suppression_rules", ["scope"])
+    op.create_index("ix_suppression_rules_match_type", "suppression_rules", ["match_type"])
+    op.create_index("ix_suppression_rules_is_active", "suppression_rules", ["is_active"])
+    op.create_index("ix_suppression_rules_scope_active", "suppression_rules", ["scope", "is_active"])
+    op.create_index(
+        "uq_suppression_rules_scope_type_pattern",
+        "suppression_rules",
+        ["scope", "match_type", "pattern"],
+        unique=True,
+    )
 
     # -----------------------------------------------------------------------
     # Seed: built-in modules
@@ -1317,6 +1341,7 @@ def downgrade() -> None:
     # Reverse creation order: every table is dropped after the tables that
     # reference it. The schema is left empty rather than at some intermediate
     # revision, because this is the only revision there is.
+    op.drop_table("suppression_rules")
     op.drop_table("schedule_occurrences")
     op.drop_table("ingestion_events")
     op.drop_table("alert_deliveries")

@@ -44,6 +44,9 @@ import type {
   MfaSetup,
   MfaStatus,
   Paginated,
+  PhishingBulkAction,
+  PhishingBulkAllowlistType,
+  PhishingBulkVerdictResult,
   PhishingThreat,
   PhishingVerdict,
   Report,
@@ -54,6 +57,10 @@ import type {
   SourceAccountApiKey,
   SourceAccountCreated,
   SourceAccountPolicyUpdated,
+  SuppressionCreateResponse,
+  SuppressionMatchType,
+  SuppressionRule,
+  SuppressionScope,
   SystemSettings,
   TLSCertificate,
   TLSSightingReview,
@@ -542,6 +549,27 @@ export const endpoints = {
     api.get<Paginated<PhishingThreat>>("/phishing/threats", { params }).then((r) => r.data),
   updatePhishingThreat: (id: string, data: { status?: ThreatStatus; verdict?: PhishingVerdict | null; verdict_reason?: string }) =>
     api.patch<PhishingThreat>(`/phishing/threats/${id}`, data).then((r) => r.data),
+  bulkVerdictPhishing: (payload: {
+    ids: string[];
+    action: PhishingBulkAction;
+    reason?: string | null;
+    allowlist_match_type?: PhishingBulkAllowlistType;
+  }) =>
+    api.post<PhishingBulkVerdictResult>("/phishing/threats/bulk-verdict", payload).then((r) => r.data),
+  listSuppressions: (params?: QueryParams) =>
+    api.get<Paginated<SuppressionRule>>("/suppressions", { params }).then((r) => r.data),
+  createSuppression: (payload: {
+    scope?: SuppressionScope;
+    match_type: SuppressionMatchType;
+    pattern: string;
+    reason?: string | null;
+    apply_to_existing?: boolean;
+  }) =>
+    api.post<SuppressionCreateResponse>("/suppressions", payload).then((r) => r.data),
+  updateSuppression: (id: string, payload: { is_active?: boolean; reason?: string | null }) =>
+    api.patch<SuppressionRule>(`/suppressions/${id}`, payload).then((r) => r.data),
+  deleteSuppression: (id: string) =>
+    api.delete<void>(`/suppressions/${id}`).then(() => undefined),
   deletePhishingThreat: (id: string) =>
     api.delete<void>(`/phishing/threats/${id}`).then(() => ({})),
   cleanOrphanPhishing: () =>

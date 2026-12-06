@@ -196,3 +196,22 @@ class PhishingThreatUpdate(BaseModel):
 
 class PhishingListResponse(PaginatedResponse):
     items: list[PhishingThreatResponse]
+
+
+PhishingBulkAction = Literal["confirm", "reject", "allowlist"]
+PhishingBulkAllowlistType = Literal["exact_domain", "domain_suffix"]
+
+
+class PhishingBulkVerdictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[uuid.UUID] = Field(..., min_length=1, max_length=100)
+    action: PhishingBulkAction
+    reason: str | None = Field(default=None, max_length=2000)
+    allowlist_match_type: PhishingBulkAllowlistType = "exact_domain"
+
+
+class PhishingBulkVerdictResponse(BaseModel):
+    updated: int
+    rules_created: int
+    skipped: int

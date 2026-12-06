@@ -238,6 +238,16 @@ async def _phishing(db, connector, finding, job_id, module_spec):
             select(PhishingDomain).where(PhishingDomain.phishing_domain == domain)
         )
     ).scalar_one_or_none()
+    if row is None:
+        from app.services.suppression_service import find_matching_phishing_rule
+
+        matched_rule = await find_matching_phishing_rule(
+            db,
+            domain=domain,
+            ip_address=finding.get("ip_address"),
+        )
+        if matched_rule is not None:
+            return "unchanged"
     created = row is None
     # The fields a revision is reported for are copied out *before* the row is
     # touched: the arrival rule compares what the platform already stored with what

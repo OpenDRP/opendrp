@@ -12,6 +12,7 @@ import type { RegistryModule } from "@/types/api";
 import { TIME_ZONE_HINT, formatDateTimeOrNever } from "@/lib/datetime";
 import { humanizeKey } from "@/lib/labels";
 import { AlertBudgetPanel } from "@/components/AlertBudgetPanel";
+import { SuppressionRulesPanel } from "@/components/SuppressionRulesPanel";
 import type { AlertPolicy, Connector, ConnectorConfigField, RuntimeConfiguration, TelegramChatValidationResponse } from "@/types/api";
 import { ErrorState } from "@/components/ui/error-state";
 import { Button } from "@/components/ui/button";
@@ -535,6 +536,8 @@ export default function SettingsPage() {
       )}
 
       <Card><CardHeader><CardTitle className="text-base">Alert delivery queue</CardTitle></CardHeader><CardContent>{queue.data ? <><p>{Object.entries(queue.data.counts).map(([status, count]) => `${status}: ${count}`).join(" · ") || "No queued deliveries"}</p><p className="text-sm text-muted-foreground">Provider acceptance is not human receipt. Ambiguous deliveries require operator reconciliation and are not replayed automatically.</p><details><summary>Recent delivery diagnostics</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(queue.data.items, null, 2)}</pre></details></> : <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>}</CardContent></Card>
+
+      <SuppressionRulesPanel canEdit={true} />
 
       {isLoading ? (
         <div className="grid gap-4">

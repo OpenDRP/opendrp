@@ -1419,3 +1419,37 @@ export interface DemoStatus {
   enabled: boolean;
   email?: string | null;
 }
+
+export type SuppressionScope = "phishing" | "brand_abuse" | "all";
+export type SuppressionMatchType =
+  | "exact_domain"
+  | "domain_suffix"
+  | "ip_cidr"
+  | "official_handle"
+  | "official_app_id";
+
+export interface SuppressionRule {
+  id: string;
+  scope: SuppressionScope | string;
+  match_type: SuppressionMatchType | string;
+  pattern: string;
+  reason?: string | null;
+  is_active: boolean;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SuppressionCreateResponse {
+  rule: SuppressionRule;
+  suppressed_existing: number;
+}
+
+export type PhishingBulkAction = "confirm" | "reject" | "allowlist";
+export type PhishingBulkAllowlistType = "exact_domain" | "domain_suffix";
+
+export interface PhishingBulkVerdictResult {
+  updated: number;
+  rules_created: number;
+  skipped: number;
+}
