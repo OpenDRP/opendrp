@@ -186,7 +186,8 @@ matching rule the same in ingestion, in asset search and in the SPA's filter?
 **Surface:** `backend/app/services/alert_service.py`,
 `backend/app/services/alert_message.py`, `backend/app/services/alert_policy.py`,
 `backend/app/services/alert_facts.py`, `backend/app/services/alert_content.py`,
-`backend/app/services/alert_routing.py` — 1,901 LOC.
+`backend/app/services/alert_routing.py`,
+`backend/app/services/webhook_formatter.py` — 1,901 LOC.
 **Ask:** can quiet hours or a suppression be bypassed through the digest path? Does
 a notification count the rows it prints and name them correctly? When the finding's
 owner and the asset's owner differ, whose routing wins? Does a missing fact produce

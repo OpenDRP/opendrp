@@ -101,6 +101,8 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "outbound.blocked": "Outbound destination refused",
     "settings.telegram.validate": "Telegram chats validated",
     "settings.telegram.validate_failed": "Telegram chat validation failed",
+    "settings.test_webhook_sent": "Test webhook sent",
+    "settings.test_webhook_failed": "Test webhook failed",
     "connectors.health.view": "Connector health viewed",
     "alerts.health.view": "Alert channels health viewed",
     "connectors.list": "Connectors listed",

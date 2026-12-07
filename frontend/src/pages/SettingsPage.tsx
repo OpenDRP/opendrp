@@ -65,6 +65,10 @@ const settingsSchema = z.object({
     .optional(),
   email_alerts_enabled: z.boolean(),
   telegram_alerts_enabled: z.boolean(),
+  webhook_alerts_enabled: z.boolean(),
+  webhook_url: z.string().optional(),
+  webhook_secret: z.string().optional(),
+  webhook_format: z.enum(["generic_json", "slack", "teams", "discord"]),
   alert_email_user_ids: z.array(z.string()),
   telegram_chat_ids: z.string(), // newline/comma-separated in the UI, parsed server-side
   // The alert budget (WI-13). Bounds mirror the API schema and the environment;
@@ -164,6 +168,10 @@ export default function SettingsPage() {
       alert_recipient_email: "",
       email_alerts_enabled: false,
       telegram_alerts_enabled: false,
+      webhook_alerts_enabled: false,
+      webhook_url: "",
+      webhook_secret: "",
+      webhook_format: "generic_json",
       alert_email_user_ids: [],
       telegram_chat_ids: "",
       alert_confidence_direct: undefined,
@@ -203,6 +211,10 @@ export default function SettingsPage() {
       alert_recipient_email: data.alert_recipient_email || "",
       email_alerts_enabled: !!data.email_alerts_enabled,
       telegram_alerts_enabled: !!data.telegram_alerts_enabled,
+      webhook_alerts_enabled: !!data.webhook_alerts_enabled,
+      webhook_url: data.webhook_url || "",
+      webhook_secret: data.webhook_secret || "",
+      webhook_format: data.webhook_format || "generic_json",
       alert_email_user_ids: data.alert_email_user_ids || [],
       telegram_chat_ids: (data.telegram_chat_ids || []).join("\n"),
       alert_confidence_direct: data.alert_confidence_direct ?? undefined,
@@ -483,6 +495,31 @@ export default function SettingsPage() {
     } catch {
       // The mutation already presents the actionable error through its onError
       // handler. Do not leak a rejected promise from the form submit event.
+    }
+  });
+
+  const testWebhookMut = useMutation({
+    mutationFn: () => endpoints.sendTestWebhook(),
+    onSuccess: (res) => {
+      toast({
+        title: "Test webhook sent",
+        description: `Delivered ${res.format} payload${res.signed ? " (HMAC-SHA256 signed)" : ""}.`,
+      });
+    },
+    onError: (e: unknown) =>
+      toast({
+        variant: "destructive",
+        title: "Test webhook failed",
+        description: describeApiError(e),
+      }),
+  });
+
+  const testWebhookFromForm = form.handleSubmit(async (v) => {
+    try {
+      await saveMut.mutateAsync(settingsPayload(v));
+      await testWebhookMut.mutateAsync();
+    } catch {
+      // Errors surfaced by mutation handlers.
     }
   });
 
@@ -813,6 +850,68 @@ export default function SettingsPage() {
                       <Button type="button" variant="outline" size="sm" disabled={testTgMut.isPending || saveMut.isPending || validateTgMut.isPending} onClick={testTelegramFromForm}>
                         <SendIcon className="w-3.5 h-3.5 mr-2" />
                         {testTgMut.isPending ? "Sending..." : "Send test message"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* --- Webhook / Slack / Teams / Discord alerts --- */}
+                <div className="rounded-lg border p-4 space-y-3">
+                  <FormField control={form.control} name="webhook_alerts_enabled" render={({ field }) => (
+                    <FormItem className="flex flex-row items-center justify-between">
+                      <FormLabel className="!mb-0 font-medium">Webhook / Slack / MS Teams / Discord alerts</FormLabel>
+                      <FormControl>
+                        <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Enable webhook alerts" />
+                      </FormControl>
+                    </FormItem>
+                  )} />
+                  <div className="space-y-3 pt-1">
+                    {!form.watch("webhook_alerts_enabled") && (
+                      <p className="text-xs text-muted-foreground">
+                        Send signed JSON or formatted Slack / MS Teams / Discord cards for new findings and confirmed verdicts.
+                      </p>
+                    )}
+                    <FormField control={form.control} name="webhook_format" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Payload format</FormLabel>
+                        <FormControl>
+                          <select
+                            aria-label="Webhook payload format"
+                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                            value={field.value}
+                            onChange={field.onChange}
+                          >
+                            <option value="generic_json">Generic JSON (HMAC-SHA256)</option>
+                            <option value="slack">Slack (Block Kit)</option>
+                            <option value="teams">Microsoft Teams (Adaptive Card)</option>
+                            <option value="discord">Discord (Embed)</option>
+                          </select>
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="webhook_url" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Webhook URL</FormLabel>
+                        <FormControl>
+                          <Input {...field} type="password" autoComplete="off" placeholder="https://hooks.slack.com/services/..." />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="webhook_secret" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>HMAC signing secret (optional)</FormLabel>
+                        <FormControl>
+                          <Input {...field} type="password" autoComplete="off" placeholder="Signs X-OpenDRP-Signature-256 header" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <div className="flex justify-end">
+                      <Button type="button" variant="outline" size="sm" disabled={testWebhookMut.isPending || saveMut.isPending} onClick={testWebhookFromForm}>
+                        <SendIcon className="w-3.5 h-3.5 mr-2" />
+                        {testWebhookMut.isPending ? "Sending..." : "Send test webhook"}
                       </Button>
                     </div>
                   </div>

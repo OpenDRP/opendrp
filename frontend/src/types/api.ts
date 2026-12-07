@@ -638,6 +638,10 @@ export interface SystemSettings {
   alert_recipient_email?: string;
   email_alerts_enabled?: boolean;
   telegram_alerts_enabled?: boolean;
+  webhook_alerts_enabled?: boolean;
+  webhook_url?: string | null;
+  webhook_secret?: string | null;
+  webhook_format?: WebhookFormat;
   /** A JSON column: absent means "no explicit recipients", and the API serializes that as `null`. */
   alert_email_user_ids?: string[] | null;
   telegram_chat_ids?: string[] | null;
@@ -1493,4 +1497,15 @@ export interface DNSPostureSummary {
 export interface DNSPostureResponse {
   domains: DomainPostureItem[];
   summary: DNSPostureSummary;
+}
+
+export type WebhookFormat = "generic_json" | "slack" | "teams" | "discord";
+
+export interface TestWebhookResult {
+  ok: boolean;
+  status: string;
+  format: string;
+  status_code?: number | null;
+  signed: boolean;
+  error?: string | null;
 }

@@ -18,6 +18,7 @@ import type {
   ScanStartResult,
   TestEmailResult,
   TestTelegramResult,
+  TestWebhookResult,
   UserBrief,
   Job,
   AlertPolicy,
@@ -662,6 +663,8 @@ export const endpoints = {
       .then((r) => r.data),
   sendTestEmail: (to?: string) =>
     api.post<TestEmailResult>("/settings/test-email", { to: to ?? null }).then((r) => r.data),
+  sendTestWebhook: (payload?: { format?: "generic_json" | "slack" | "teams" | "discord" | null }) =>
+    api.post<TestWebhookResult>("/settings/test-webhook", payload ?? {}).then((r) => r.data),
   deleteJob: (id: string) => api.delete<void>(`/jobs/${id}`).then(() => ({})),
   listJobs: (params: QueryParams) =>
     api.get<Paginated<Job>>("/jobs", { params }).then((r) => r.data),
