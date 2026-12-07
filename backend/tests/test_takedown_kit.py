@@ -150,7 +150,9 @@ async def test_get_takedown_kit_enriches_rdap_and_builds_notice(client, db_sessi
     assert kit["hosting_abuse_email"] == "abuse@cloudhost.test"
     assert len(kit["signals"]) == 1
     assert kit["signals"][0]["name"] == "young_domain"
-    assert "acme-secure-login.com" in kit["abuse_notice_subject"]
+    assert kit["abuse_notice_subject"] == (
+        "[Abuse Report] Phishing / Brand Impersonation: acme-secure-login.com targeting acme.com"
+    )
     assert "AS64512" in kit["abuse_notice_body"]
     assert len(kit["report_urls"]) == 5
 

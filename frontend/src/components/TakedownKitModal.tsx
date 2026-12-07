@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, ExternalLink, Mail, RefreshCw, ShieldAlert } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
-import { formatDateTime } from "@/lib/datetime";
+import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
 import { threatStatusLabel } from "@/lib/labels";
 import { copyToClipboard } from "@/lib/utils";
 import type { PhishingThreat, PhishingThreatStatus } from "@/types/api";
@@ -116,7 +116,7 @@ export function TakedownKitModal({
             <span>Takedown Kit — {threat?.phishing_domain}</span>
           </DialogTitle>
           <DialogDescription>
-            Registrar &amp; hosting abuse contacts, RFC-2142 notice template, blocklist report links, and SHA-256 signed evidence bundle.
+            Registrar &amp; hosting abuse contacts, RFC-2142 notice template, blocklist report links, and SHA-256 signed evidence bundle. {TIME_ZONE_HINT}
           </DialogDescription>
         </DialogHeader>
 
