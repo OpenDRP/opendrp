@@ -11,6 +11,25 @@ with it.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- **Allowlist / Suppression Rules & Bulk Phishing Triage** (`Plan 048 / batch-01`):
+  - New `suppression_rules` table and `/api/v1/suppressions` CRUD API supporting `exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, and `official_app_id` scopes with automatic suppression during phishing ingestion and optional retroactive apply.
+  - Bulk phishing triage endpoint `POST /api/v1/phishing/threats/bulk-verdict` (`confirm`, `reject` with required reason, and `allowlist`), plus checkboxes, bulk action bar, and `SuppressionRulesPanel` in Settings.
+- **Email Spoofing Posture, Subdomain Takeover & Phishing MX Signal** (`Plan 048 / batch-02`):
+  - Deterministic `GET /api/v1/dns/posture` evaluator grading SPF (RFC 7208 lookup limits), DMARC, CAA, and dangling CNAME subdomain takeover fingerprints (`A`–`F`), rendered via `DNSPostureCard` on `DNSSecurityPage`.
+  - Phishing `mail_ready` scoring signal (`+10` confidence) for look-alike domains carrying active `MX` records.
+- **Generic HMAC-SHA256 Webhooks + Slack / MS Teams / Discord Alerting** (`Plan 048 / batch-03`):
+  - Encrypted, masked `webhook_url` and `webhook_secret` with `generic_json`, `slack` (Block Kit), `teams` (Adaptive Card), and `discord` (Embed) payload templates routed through `AlertDeliveryService` and SSRF `ensure_allowed` validation.
+  - Admin test endpoint `POST /api/v1/settings/test-webhook` and webhook configuration UI in `SettingsPage`.
+- **Self-Service Takedown Kit, IP RDAP Enrichment & ZIP Evidence Pack** (`Plan 048 / batch-04`):
+  - Extended phishing lifecycle statuses with `takedown_requested` and `taken_down` plus automatic timestamps and best-effort public IP RDAP hosting abuse enrichment.
+  - `GET /api/v1/phishing/threats/{threat_id}/takedown-kit`, downloadable SHA-256 ZIP bundle `GET /api/v1/phishing/threats/{threat_id}/evidence-pack`, and `TakedownKitModal` in `PhishingPage`.
+- **Chromium-Free `urlscan.io` Visual Enrichment** (`Plan 048 / batch-05`):
+  - `POST /api/v1/phishing/threats/{threat_id}/urlscan` searching existing `urlscan.io` scans or submitting unlisted scans when `urlscan_api_key` is configured in Settings, storing validated `https://urlscan.io/...` screenshot/report URLs, redirect chain, page title, and verdict inside `PhishingPage`.
+
 ## [0.2.6] - 2026-12-04
 
 ### Added
