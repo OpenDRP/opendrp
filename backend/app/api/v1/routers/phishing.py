@@ -405,7 +405,7 @@ async def bulk_verdict_threats(
             if row is None:
                 continue
             raw_domain = str(row.phishing_domain).strip()
-            match_type = data.allowlist_match_type
+            match_type: str = data.allowlist_match_type
             try:
                 pattern = normalize_suppression_pattern(match_type, raw_domain)
             except ValueError:
