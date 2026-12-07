@@ -137,6 +137,8 @@ class SystemSettings(Base, UUIDMixin, TimestampMixin):
     @webhook_secret_decrypted.setter  # type: ignore[no-redef]
     def webhook_secret_decrypted(self, value: Optional[str]) -> None:
         self.webhook_secret = encrypt_value(value)
+
+    @hybrid_property
     def urlscan_api_key_decrypted(self) -> Optional[str]:
         return decrypt_value(self.urlscan_api_key)
 
