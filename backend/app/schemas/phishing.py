@@ -90,6 +90,13 @@ class PhishingThreatResponse(PhishingThreatBase):
     hosting_abuse_email: str | None = None
     hosting_asn: str | None = None
     hosting_org: str | None = None
+    urlscan_uuid: str | None = None
+    urlscan_screenshot_url: str | None = None
+    urlscan_result_url: str | None = None
+    urlscan_verdict: str | None = None
+    urlscan_page_title: str | None = None
+    urlscan_final_url: str | None = None
+    urlscan_checked_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -259,3 +266,17 @@ class TakedownKitResponse(BaseModel):
     abuse_notice_body: str
     report_urls: list[TakedownReportUrl] = Field(default_factory=list)
     generated_at: datetime
+class UrlscanEnrichmentRequest(BaseModel):
+    force_submit: bool = False
+
+
+class UrlscanEnrichmentResponse(BaseModel):
+    threat_id: uuid.UUID
+    status: Literal["enriched", "submitted", "not_found"]
+    urlscan_uuid: str | None = None
+    urlscan_screenshot_url: str | None = None
+    urlscan_result_url: str | None = None
+    urlscan_verdict: str | None = None
+    urlscan_page_title: str | None = None
+    urlscan_final_url: str | None = None
+    urlscan_checked_at: datetime | None = None

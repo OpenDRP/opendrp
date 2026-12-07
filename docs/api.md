@@ -75,6 +75,7 @@ browser extension would be more likely to keep it.
 | `POST` | `/api/v1/phishing/threats/bulk-verdict` | analyst+ — apply `confirm`, `reject` (reason required), or `allowlist` (`exact_domain` or `domain_suffix`) across up to 100 candidate ids in one transaction and one summary audit row (`phishing.threat.bulk_verdict`) |
 | `GET` | `/api/v1/phishing/threats/{threat_id}/takedown-kit` | viewer+ — registrar & hosting (IP RDAP) abuse contacts, RFC-2142 notice template, direct blocklist report URLs, and observed signals |
 | `GET` | `/api/v1/phishing/threats/{threat_id}/evidence-pack` | viewer+ — downloadable ZIP evidence bundle (`evidence.json`, `abuse_notice.txt`, `report_links.txt`, `README.txt` with SHA-256 hashes) |
+| `POST` | `/api/v1/phishing/threats/{threat_id}/urlscan` | analyst+ — Chromium-free visual enrichment via urlscan.io (searches existing scans or submits an unlisted scan when `urlscan_api_key` is configured in Settings, storing safe `https://urlscan.io/...` screenshot/report URLs and verdict) |
 | `POST` | `/api/v1/phishing/threats/cleanup-orphans` | admin |
 | `GET` | `/api/v1/suppressions` | viewer+ — list operator-managed allowlist / suppression rules (`?scope=`, `?match_type=`, `?is_active=`, `?search=`) |
 | `POST` | `/api/v1/suppressions` | analyst+ — create a normalized suppression rule (`exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, `official_app_id`) and optionally apply it retroactively to unreviewed phishing candidates |

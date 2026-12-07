@@ -69,6 +69,7 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "suppression.rule.delete": "Suppression rule deleted",
     "phishing.takedown_kit.viewed": "Phishing takedown kit viewed",
     "phishing.evidence_pack.downloaded": "Phishing evidence pack downloaded",
+    "phishing.urlscan.enriched": "Phishing threat enriched via urlscan.io",
     "phishing.scan.scheduled": "Scheduled scan started",
     "breach.list": "Breaches list viewed",
     "breach.view": "Breach viewed",

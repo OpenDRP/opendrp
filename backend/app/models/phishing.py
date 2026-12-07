@@ -94,6 +94,15 @@ class PhishingDomain(Base, UUIDMixin, TimestampMixin):
     hosting_abuse_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     hosting_asn: Mapped[str | None] = mapped_column(String(64), nullable=True)
     hosting_org: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    urlscan_uuid: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    urlscan_screenshot_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_result_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_verdict: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    urlscan_page_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    urlscan_final_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class PhishingCandidateSignal(Base, UUIDMixin):

@@ -31,6 +31,7 @@ _ENCRYPTED_FIELDS = {
     "alert_recipient_email": "alert_recipient_email_decrypted",
     "webhook_url": "webhook_url_decrypted",
     "webhook_secret": "webhook_secret_decrypted",
+    "urlscan_api_key": "urlscan_api_key_decrypted",
 }
 
 

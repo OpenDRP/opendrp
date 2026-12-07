@@ -109,9 +109,33 @@ function signalPoints(entries: [string, number][]): string {
  */
 function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
   const [open, setOpen] = useState(false);
+  const canWrite = useIsAnalystPlus();
+  const qc = useQueryClient();
   // Read for the row that was opened, never for the page: twenty rows would be
   // twenty requests, and most of them are never read.
   const query = useQuery({ queryKey: ["phishing-evidence", threat.id], queryFn: () => endpoints.phishingEvidence(threat.id), enabled: open });
+  const urlscanMut = useMutation({
+    mutationFn: (forceSubmit: boolean) =>
+      endpoints.enrichPhishingUrlscan(threat.id, { force_submit: forceSubmit }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["phishing"] });
+      toast({
+        title:
+          res.status === "enriched"
+            ? "urlscan.io enrichment updated"
+            : res.status === "submitted"
+              ? "Submitted unlisted scan to urlscan.io"
+              : "No existing scan found on urlscan.io",
+      });
+    },
+    onError: (err) => {
+      toast({
+        variant: "destructive",
+        title: "urlscan.io enrichment failed",
+        description: describeApiError(err),
+      });
+    },
+  });
   const unresolved = "Not resolved yet";
   return (
     <div className="text-xs">
@@ -173,6 +197,56 @@ function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
               <p><span className="text-muted-foreground">Registered:</span> {threat.domain_created_at ? formatDateTime(threat.domain_created_at) : unresolved}</p>
               <p><span className="text-muted-foreground">Registrar:</span> {threat.whois_registrar || unresolved}</p>
               <p><span className="text-muted-foreground">Abuse contact:</span> {threat.whois_abuse_email || unresolved}</p>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium text-foreground">Visual enrichment (urlscan.io)</p>
+                {canWrite && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs"
+                    disabled={urlscanMut.isPending}
+                    onClick={() => urlscanMut.mutate(false)}
+                  >
+                    {urlscanMut.isPending ? "Checking…" : "Enrich via urlscan.io"}
+                  </Button>
+                )}
+              </div>
+              {threat.urlscan_verdict || threat.urlscan_screenshot_url ? (
+                <div className="space-y-1.5 rounded-md border p-2.5 bg-muted/30">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">Verdict: {threat.urlscan_verdict || "unknown"}</Badge>
+                    {threat.urlscan_result_url && (
+                      <a
+                        href={threat.urlscan_result_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-primary hover:underline"
+                      >
+                        View urlscan report <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                  {threat.urlscan_page_title && (
+                    <p><span className="text-muted-foreground">Title:</span> {threat.urlscan_page_title}</p>
+                  )}
+                  {threat.urlscan_final_url && (
+                    <p className="font-mono break-all"><span className="text-muted-foreground font-sans">Final URL:</span> {threat.urlscan_final_url}</p>
+                  )}
+                  {threat.urlscan_screenshot_url && (
+                    <img
+                      src={threat.urlscan_screenshot_url}
+                      alt={`urlscan.io screenshot for ${threat.phishing_domain}`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="rounded border max-h-56 w-full object-contain bg-background"
+                    />
+                  )}
+                </div>
+              ) : (
+                <p className="text-muted-foreground">No urlscan.io visual snapshot recorded yet.</p>
+              )}
             </div>
             <div className="space-y-0.5">
               <p className="font-medium text-foreground">Source evidence</p>

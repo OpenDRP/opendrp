@@ -48,12 +48,15 @@ from app.schemas.phishing import (
     SortDirection,
     TakedownKitResponse,
     ThreatStatus,
+    UrlscanEnrichmentRequest,
+    UrlscanEnrichmentResponse,
 )
 from app.services.takedown_service import (
     build_evidence_zip,
     build_takedown_kit,
     safe_evidence_filename,
 )
+from app.services.urlscan_service import enrich_threat_with_urlscan
 
 router = APIRouter(prefix="/phishing", tags=["Phishing"])
 
@@ -827,3 +830,35 @@ async def download_threat_evidence_pack(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.post("/threats/{threat_id}/urlscan", response_model=UrlscanEnrichmentResponse)
+async def enrich_threat_urlscan(
+    request: Request,
+    threat_id: uuid.UUID,
+    req: UrlscanEnrichmentRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_analyse),
+):
+    D = DrpPhishingDomain
+    t = (await db.execute(select(D).where(D.id == threat_id))).scalar_one_or_none()
+    if not t:
+        raise NotFoundException("Phishing threat not found")
+    force_submit = bool(req.force_submit) if req else False
+    result = await enrich_threat_with_urlscan(db, t, force_submit=force_submit)
+    await AuditLogger.emit(
+        db,
+        action="phishing.urlscan.enriched",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={
+            "threat_id": str(threat_id),
+            "phishing_domain": str(t.phishing_domain),
+            "status": result["status"],
+            "verdict": result.get("urlscan_verdict"),
+            "force_submit": force_submit,
+        },
+        commit=False,
+    )
+    await db.commit()
+    return result

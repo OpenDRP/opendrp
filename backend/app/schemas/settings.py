@@ -45,6 +45,7 @@ class SystemSettingsBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     telegram_bot_token: str | None = Field(None, max_length=512)
+    urlscan_api_key: str | None = Field(None, max_length=512)
     smtp_host: str | None = Field(None, max_length=255)
     smtp_port: int | None = Field(None, ge=1, le=65535)
     smtp_security_mode: str = "starttls"
@@ -314,6 +315,7 @@ class SystemSettingsResponse(SystemSettingsBase):
             "created_at",
             "updated_at",
             "telegram_bot_token",
+            "urlscan_api_key",
             "smtp_host",
             "smtp_port",
             "smtp_security_mode",
@@ -346,6 +348,7 @@ class SystemSettingsResponse(SystemSettingsBase):
         result = {field: getattr(value, field, None) for field in fields}
         for field in (
             "telegram_bot_token",
+            "urlscan_api_key",
             "smtp_password",
             "smtp_from_email",
             "alert_recipient_email",
@@ -357,6 +360,7 @@ class SystemSettingsResponse(SystemSettingsBase):
 
     @field_serializer(
         "telegram_bot_token",
+        "urlscan_api_key",
         "smtp_password",
         "smtp_from_email",
         "alert_recipient_email",
