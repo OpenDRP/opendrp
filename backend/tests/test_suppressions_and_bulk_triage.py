@@ -306,3 +306,78 @@ async def test_phishing_bulk_verdict_confirm_reject_and_allowlist(
     assert len(rules) == 1
     assert rules[0].pattern == "cdn-noise.cloudfront.net"
     assert rules[0].match_type == "domain_suffix"
+
+
+@pytest.mark.asyncio
+async def test_phishing_bulk_verdict_edge_cases(
+    client, db_session, auth_headers_analyst
+) -> None:
+    import uuid
+
+    missing_id = str(uuid.uuid4())
+    ip_row = PhishingDomain(
+        phishing_domain="198.51.100.77",
+        matched_asset="example.com",
+        ip_address="198.51.100.77",
+        detection_source="shodan",
+        status="active",
+    )
+    bad_row = PhishingDomain(
+        phishing_domain="not a valid domain or ip !!!",
+        matched_asset="example.com",
+        ip_address=None,
+        detection_source="shodan",
+        status="active",
+    )
+    confirmed_row = PhishingDomain(
+        phishing_domain="reactivate-me.example.org",
+        matched_asset="example.com",
+        ip_address="203.0.113.99",
+        detection_source="shodan",
+        status="active",
+        verdict="confirmed",
+    )
+    inactive_rule = SuppressionRule(
+        scope="phishing",
+        match_type="exact_domain",
+        pattern="reactivate-me.example.org",
+        reason="Previously disabled",
+        is_active=False,
+    )
+    db_session.add_all([ip_row, bad_row, confirmed_row, inactive_rule])
+    await db_session.commit()
+
+    # Confirm with a missing ID exercises the row-is-None skip branch
+    resp_confirm = await client.post(
+        "/api/v1/phishing/threats/bulk-verdict",
+        headers=auth_headers_analyst,
+        json={"ids": [missing_id, str(ip_row.id)], "action": "confirm"},
+    )
+    assert resp_confirm.status_code == 200
+    assert resp_confirm.json()["skipped"] == 1
+    assert resp_confirm.json()["updated"] == 1
+
+    # Allowlist with missing ID, IP literal (ip_cidr fallback), unparseable value,
+    # and a confirmed row whose existing rule is inactive
+    resp_allow = await client.post(
+        "/api/v1/phishing/threats/bulk-verdict",
+        headers=auth_headers_analyst,
+        json={
+            "ids": [missing_id, str(ip_row.id), str(bad_row.id), str(confirmed_row.id)],
+            "action": "allowlist",
+            "allowlist_match_type": "exact_domain",
+            "reason": "Bulk edge case test",
+        },
+    )
+    assert resp_allow.status_code == 200, resp_allow.text
+    body = resp_allow.json()
+    assert body["rules_created"] == 1  # ip_cidr rule created; inactive rule reactivated
+    assert body["skipped"] == 2  # missing_id + bad_row
+    assert body["updated"] >= 2
+
+    await db_session.refresh(inactive_rule)
+    await db_session.refresh(confirmed_row)
+    await db_session.refresh(ip_row)
+    assert inactive_rule.is_active is True
+    assert confirmed_row.verdict == "rejected"
+    assert ip_row.verdict == "rejected"
