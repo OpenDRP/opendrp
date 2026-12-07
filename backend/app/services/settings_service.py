@@ -29,6 +29,9 @@ _ENCRYPTED_FIELDS = {
     "telegram_bot_token": "telegram_bot_token_decrypted",
     "smtp_from_email": "smtp_from_email_decrypted",
     "alert_recipient_email": "alert_recipient_email_decrypted",
+    "webhook_url": "webhook_url_decrypted",
+    "webhook_secret": "webhook_secret_decrypted",
+    "urlscan_api_key": "urlscan_api_key_decrypted",
 }
 
 

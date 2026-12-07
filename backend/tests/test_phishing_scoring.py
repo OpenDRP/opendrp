@@ -59,6 +59,7 @@ async def evidence(db, row) -> list[PhishingCandidateSignal]:
 FIRING_SIGNALS = (
     ("young_domain", 12, 25),
     ("mx_without_spf", True, 15),
+    ("mail_ready", True, 10),
     ("title_match", True, 20),
     ("favicon_perceptual_match", True, 20),
     ("html_similarity", 0.93, 25),
@@ -76,6 +77,7 @@ BELOW_THRESHOLD = (
     ("html_similarity", 0.5),
     ("source_corroboration", 1),
     ("mx_without_spf", False),
+    ("mail_ready", False),
     ("title_match", False),
     ("favicon_perceptual_match", False),
     ("brand_in_body", False),
@@ -114,6 +116,7 @@ MEASURED_SIGNALS = (
 #: Every rule that fires on a fact being present.
 PRESENCE_SIGNALS = (
     "mx_without_spf",
+    "mail_ready",
     "title_match",
     "favicon_perceptual_match",
     "brand_in_body",

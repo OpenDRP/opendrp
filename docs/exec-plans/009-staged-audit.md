@@ -186,7 +186,8 @@ matching rule the same in ingestion, in asset search and in the SPA's filter?
 **Surface:** `backend/app/services/alert_service.py`,
 `backend/app/services/alert_message.py`, `backend/app/services/alert_policy.py`,
 `backend/app/services/alert_facts.py`, `backend/app/services/alert_content.py`,
-`backend/app/services/alert_routing.py` — 1,901 LOC.
+`backend/app/services/alert_routing.py`,
+`backend/app/services/webhook_formatter.py` — 1,901 LOC.
 **Ask:** can quiet hours or a suppression be bypassed through the digest path? Does
 a notification count the rows it prints and name them correctly? When the finding's
 owner and the asset's owner differ, whose routing wins? Does a missing fact produce
@@ -301,7 +302,12 @@ Are large listings paginated in SQL or sliced in Python?
 #### S16 — Phishing
 **Surface:** `backend/app/api/v1/routers/phishing.py`,
 `backend/app/services/phishing_score_service.py`, `backend/app/services/phishing/`,
-`backend/app/schemas/phishing.py`, `backend/app/models/phishing.py`, and
+`backend/app/services/takedown_service.py`,
+`backend/app/services/urlscan_service.py`,
+`backend/app/schemas/phishing.py`, `backend/app/models/phishing.py`,
+`backend/app/models/suppression.py`, `backend/app/schemas/suppression.py`,
+`backend/app/services/suppression_service.py`, `backend/app/api/v1/routers/suppressions.py`,
+`backend/app/schemas/dns_posture.py`, `backend/app/services/domain_posture_service.py`, and
 `backend/app/tasks/phishing_tasks.py` (the maintenance pass AUD-033 in plan 011 added
 to give the rescore function a caller; it owns the score this step reads) — 1,998 LOC.
 **Ask:** is the score stable and explainable, and is the threshold the one the digest

@@ -154,6 +154,8 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "settings.test_email_failed",
         "settings.test_telegram_sent",
         "settings.test_telegram_failed",
+        "settings.test_webhook_sent",
+        "settings.test_webhook_failed",
         "settings.telegram.validate",
         "settings.telegram.validate_failed",
         "alert.test_sent",
@@ -198,7 +200,14 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         # ("who dismissed this, and why?"), and an undeclared action is one a SIEM
         # rule cannot be written against without reading the source.
         "phishing.threat.verdict",
+        "phishing.threat.bulk_verdict",
         "phishing.threat.delete",
+        "suppression.rule.create",
+        "suppression.rule.update",
+        "suppression.rule.delete",
+        "phishing.takedown_kit.viewed",
+        "phishing.evidence_pack.downloaded",
+        "phishing.urlscan.enriched",
         "phishing.threat.orphans.cleaned",
         # Taking a finding's own value under monitoring (AWI-13/U-1). The
         # already-exists pair is separate because "the inventory already covered

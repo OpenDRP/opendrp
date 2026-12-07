@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, RefreshCw, Copy, Rocket, ExternalLink, Trash2, Eraser, Check, Ban, Undo2, PlusCircle } from "lucide-react";
+import { Search, RefreshCw, Copy, Rocket, ExternalLink, Trash2, Eraser, Check, Ban, Undo2, PlusCircle, ShieldAlert } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
 import { useIsAdmin, useIsAnalystPlus } from "@/store/auth";
@@ -16,7 +16,7 @@ import {
 } from "@/lib/labels";
 import { useModuleJobTypes } from "@/hooks/useModuleJobTypes";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
-import type { AlertBand, PhishingEvidence, PhishingThreat, PhishingVerdict, DetectionSource, ThreatStatus } from "@/types/api";
+import type { AlertBand, PhishingEvidence, PhishingThreat, PhishingThreatStatus, PhishingVerdict, DetectionSource } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -28,11 +28,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PaginatedDataTable, type DataTableColumn } from "@/components/DataTable";
 import { JobsTable } from "@/components/JobsTable";
+import { TakedownKitModal } from "@/components/TakedownKitModal";
 import { toast } from "@/components/ui/use-toast";
 import { summarizeScanJobs, waitForScanJobs } from "@/lib/scanPolling";
 
 const SOURCES: DetectionSource[] = ["dnstwist", "shodan_ssl", "shodan_title", "shodan_favicon", "netlas"];
-const STATUSES: ThreatStatus[] = ["active", "investigating", "resolved"];
+const STATUSES: PhishingThreatStatus[] = ["active", "investigating", "takedown_requested", "taken_down", "resolved"];
 
 /**
  * The orderings the list offers, as the `sort`/`order` pair the API declares.
@@ -57,9 +58,11 @@ function sourceLabel(source: DetectionSource | string): string {
   return detectionSourceLabel(source);
 }
 
-const statusTone: Record<ThreatStatus, string> = {
+const statusTone: Record<PhishingThreatStatus, string> = {
   active: "bg-red-500/15 text-red-500 border-red-500/30",
   investigating: "bg-yellow-500/15 text-yellow-500 border-yellow-500/30",
+  takedown_requested: "bg-orange-500/15 text-orange-500 border-orange-500/30",
+  taken_down: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
   resolved: "bg-green-500/15 text-green-500 border-green-500/30",
 };
 
@@ -106,9 +109,33 @@ function signalPoints(entries: [string, number][]): string {
  */
 function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
   const [open, setOpen] = useState(false);
+  const canWrite = useIsAnalystPlus();
+  const qc = useQueryClient();
   // Read for the row that was opened, never for the page: twenty rows would be
   // twenty requests, and most of them are never read.
   const query = useQuery({ queryKey: ["phishing-evidence", threat.id], queryFn: () => endpoints.phishingEvidence(threat.id), enabled: open });
+  const urlscanMut = useMutation({
+    mutationFn: (forceSubmit: boolean) =>
+      endpoints.enrichPhishingUrlscan(threat.id, { force_submit: forceSubmit }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["phishing"] });
+      toast({
+        title:
+          res.status === "enriched"
+            ? "urlscan.io enrichment updated"
+            : res.status === "submitted"
+              ? "Submitted unlisted scan to urlscan.io"
+              : "No existing scan found on urlscan.io",
+      });
+    },
+    onError: (err) => {
+      toast({
+        variant: "destructive",
+        title: "urlscan.io enrichment failed",
+        description: describeApiError(err),
+      });
+    },
+  });
   const unresolved = "Not resolved yet";
   return (
     <div className="text-xs">
@@ -171,6 +198,56 @@ function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
               <p><span className="text-muted-foreground">Registrar:</span> {threat.whois_registrar || unresolved}</p>
               <p><span className="text-muted-foreground">Abuse contact:</span> {threat.whois_abuse_email || unresolved}</p>
             </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium text-foreground">Visual enrichment (urlscan.io)</p>
+                {canWrite && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs"
+                    disabled={urlscanMut.isPending}
+                    onClick={() => urlscanMut.mutate(false)}
+                  >
+                    {urlscanMut.isPending ? "Checking…" : "Enrich via urlscan.io"}
+                  </Button>
+                )}
+              </div>
+              {threat.urlscan_verdict || threat.urlscan_screenshot_url ? (
+                <div className="space-y-1.5 rounded-md border p-2.5 bg-muted/30">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">Verdict: {threat.urlscan_verdict || "unknown"}</Badge>
+                    {threat.urlscan_result_url && (
+                      <a
+                        href={threat.urlscan_result_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-primary hover:underline"
+                      >
+                        View urlscan report <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                  {threat.urlscan_page_title && (
+                    <p><span className="text-muted-foreground">Title:</span> {threat.urlscan_page_title}</p>
+                  )}
+                  {threat.urlscan_final_url && (
+                    <p className="font-mono break-all"><span className="text-muted-foreground font-sans">Final URL:</span> {threat.urlscan_final_url}</p>
+                  )}
+                  {threat.urlscan_screenshot_url && (
+                    <img
+                      src={threat.urlscan_screenshot_url}
+                      alt={`urlscan.io screenshot for ${threat.phishing_domain}`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="rounded border max-h-56 w-full object-contain bg-background"
+                    />
+                  )}
+                </div>
+              ) : (
+                <p className="text-muted-foreground">No urlscan.io visual snapshot recorded yet.</p>
+              )}
+            </div>
             <div className="space-y-0.5">
               <p className="font-medium text-foreground">Source evidence</p>
               {query.isLoading ? <p>Loading evidence…</p> : query.isError ? <p>Evidence could not be loaded.</p> : query.data?.items.length ? query.data.items.map((e: PhishingEvidence, i: number) => (
@@ -210,7 +287,7 @@ export default function PhishingPage() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 400);
   const [sourceFilter, setSourceFilter] = useState<DetectionSource | undefined>();
-  const [statusFilter, setStatusFilter] = useState<ThreatStatus | undefined>();
+  const [statusFilter, setStatusFilter] = useState<PhishingThreatStatus | undefined>();
   // The two scoring filters (WI-11): a minimum score and a signal that has to have
   // fired. Both are sent as the API declares them, and both reset paging — a filter
   // that left the reader on page 4 of a shorter list would look like an empty list.
@@ -226,6 +303,7 @@ export default function PhishingPage() {
   // be recorded, so it is the one that gets a dialog (WI-12).
   const [rejecting, setRejecting] = useState<PhishingThreat | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [takedownThreat, setTakedownThreat] = useState<PhishingThreat | null>(null);
 
   const { data, isLoading, isPlaceholderData, isError, refetch, isFetching } = useQuery({
     queryKey: ["phishing", findingId, page, size, debouncedSearch, sourceFilter, statusFilter, minConfidence, signalFilter, sortValue],
@@ -239,7 +317,7 @@ export default function PhishingPage() {
   });
 
   const updateStatusMut = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: ThreatStatus }) => endpoints.updatePhishingThreat(id, { status }),
+    mutationFn: ({ id, status }: { id: string; status: PhishingThreatStatus }) => endpoints.updatePhishingThreat(id, { status }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["phishing"] }); toast({ title: "Threat updated" }); },
     onError: (e: any) => toast({ variant: "destructive", title: "Update failed", description: describeApiError(e) }),
   });
@@ -361,7 +439,86 @@ export default function PhishingPage() {
     onError: (e: any) => toast({ variant: "destructive", title: "Rescan failed", description: describeApiError(e) }),
   });
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkReason, setBulkReason] = useState("");
+
+  const bulkMut = useMutation({
+    mutationFn: (payload: {
+      ids: string[];
+      action: "confirm" | "reject" | "allowlist";
+      reason?: string | null;
+      allowlist_match_type?: "exact_domain" | "domain_suffix";
+    }) => endpoints.bulkVerdictPhishing(payload),
+    onSuccess: (res, vars) => {
+      qc.invalidateQueries({ queryKey: ["phishing"] });
+      qc.invalidateQueries({ queryKey: ["suppressions"] });
+      setSelectedIds([]);
+      setBulkReason("");
+      toast({
+        title:
+          vars.action === "confirm"
+            ? `Confirmed ${res.updated} candidate(s)`
+            : vars.action === "reject"
+              ? `Rejected ${res.updated} candidate(s)`
+              : `Allowlisted & suppressed ${res.updated} candidate(s)`,
+        description:
+          res.rules_created > 0
+            ? `${res.rules_created} allowlist rule(s) created.`
+            : undefined,
+      });
+    },
+    onError: (e: any) =>
+      toast({
+        variant: "destructive",
+        title: "Bulk triage failed",
+        description: describeApiError(e),
+      }),
+  });
+
+  const visibleIds = (data?.items ?? []).map((item) => item.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !visibleIds.includes(id))
+        : Array.from(new Set([...prev, ...visibleIds]))
+    );
+  };
+
   const columns: DataTableColumn<PhishingThreat>[] = [
+    ...(canWrite
+      ? [
+          {
+            key: "select",
+            title: (
+              <input
+                type="checkbox"
+                aria-label="Select all visible threats"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+              />
+            ),
+            width: 44,
+            minWidth: 44,
+            render: (t: PhishingThreat) => (
+              <input
+                type="checkbox"
+                aria-label={`Select ${t.phishing_domain}`}
+                checked={selectedIds.includes(t.id)}
+                onChange={() => toggleSelectRow(t.id)}
+              />
+            ),
+          } as DataTableColumn<PhishingThreat>,
+        ]
+      : []),
     {
       key: "phishing_domain",
       title: "Domain",
@@ -370,6 +527,15 @@ export default function PhishingPage() {
       render: (t) => (
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono text-sm truncate">{t.phishing_domain}</span>
+          {(t.signals?.mail_ready || t.signals?.mx_without_spf) && (
+            <Badge
+              variant="outline"
+              className="shrink-0 bg-orange-500/15 text-orange-500 border-orange-500/30 text-[10px]"
+              title="Look-alike domain publishes active MX records (BEC / email spoofing risk)"
+            >
+              Mail-ready
+            </Badge>
+          )}
           <Button size="icon" variant="ghost" className="!h-6 !w-6 shrink-0" onClick={() => { copyToClipboard(`http://${t.phishing_domain}`); toast({ title: "URL copied" }); }} aria-label="Copy phishing URL" title="Copy URL">
             <Copy className="w-3 h-3" />
           </Button>
@@ -524,7 +690,7 @@ export default function PhishingPage() {
       minWidth: 140,
       render: (t) => (
         canWrite ? (
-          <Select value={t.status} onValueChange={(v: string) => updateStatusMut.mutate({ id: t.id, status: v as ThreatStatus })}>
+          <Select value={t.status} onValueChange={(v: string) => updateStatusMut.mutate({ id: t.id, status: v as PhishingThreatStatus })}>
             <SelectTrigger className="!h-7 text-xs w-36">
               <SelectValue />
             </SelectTrigger>
@@ -545,6 +711,15 @@ export default function PhishingPage() {
       align: "right",
       render: (t) => (
         <div className="inline-flex gap-1 justify-end">
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => setTakedownThreat(t)}
+            title="Open Takedown Kit & Evidence Pack"
+            aria-label="Open takedown kit"
+          >
+            <ShieldAlert className="w-4 h-4" />
+          </Button>
           {canWrite && t.verdict !== "confirmed" && (
             <Button
               size="icon"
@@ -655,7 +830,7 @@ export default function PhishingPage() {
                 {SOURCES.map(s => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Select value={statusFilter || "all"} onValueChange={(v: string) => { setStatusFilter(v === "all" ? undefined : (v as ThreatStatus)); setPage(1); }}>
+            <Select value={statusFilter || "all"} onValueChange={(v: string) => { setStatusFilter(v === "all" ? undefined : (v as PhishingThreatStatus)); setPage(1); }}>
               <SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All statuses</SelectItem>
@@ -695,6 +870,91 @@ export default function PhishingPage() {
           </div>
         </CardContent>
       </Card>
+
+      {canWrite && selectedIds.length > 0 && (
+        <Card className="border-primary/40 bg-primary/5">
+          <CardContent className="p-3 flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium mr-2">
+              {selectedIds.length} selected
+            </span>
+            <Input
+              className="h-8 w-56 text-xs"
+              aria-label="Bulk triage reason"
+              placeholder="Reason (required for reject)"
+              value={bulkReason}
+              onChange={(e) => setBulkReason(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="default"
+              disabled={bulkMut.isPending}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "confirm",
+                  reason: bulkReason.trim() || null,
+                })
+              }
+            >
+              Confirm
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkMut.isPending || !bulkReason.trim()}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "reject",
+                  reason: bulkReason.trim(),
+                })
+              }
+            >
+              Reject
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkMut.isPending}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "allowlist",
+                  allowlist_match_type: "exact_domain",
+                  reason: bulkReason.trim() || null,
+                })
+              }
+            >
+              Allowlist (exact)
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkMut.isPending}
+              onClick={() =>
+                bulkMut.mutate({
+                  ids: selectedIds,
+                  action: "allowlist",
+                  allowlist_match_type: "domain_suffix",
+                  reason: bulkReason.trim() || null,
+                })
+              }
+            >
+              Allowlist (suffix)
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSelectedIds([]);
+                setBulkReason("");
+              }}
+            >
+              Clear
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="p-4">
@@ -808,6 +1068,13 @@ export default function PhishingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <TakedownKitModal
+        threat={takedownThreat}
+        open={Boolean(takedownThreat)}
+        onOpenChange={(open) => { if (!open) setTakedownThreat(null); }}
+        canWrite={canWrite}
+      />
 
     </div>
   );

@@ -339,6 +339,12 @@ export interface AssetFindingsResponse {
 
 export type DetectionSource = string;
 export type ThreatStatus = "active" | "investigating" | "resolved";
+export type PhishingThreatStatus =
+  | "active"
+  | "investigating"
+  | "takedown_requested"
+  | "taken_down"
+  | "resolved";
 
 /** How the alert budget reports a candidate (WI-07/WI-08). */
 export type AlertBand = "direct" | "digest" | "list";
@@ -411,9 +417,71 @@ export interface PhishingThreat {
   sources?: string[];
   /** How many of them, so the column does not have to count strings. */
   source_count?: number;
-  status: ThreatStatus;
+  status: PhishingThreatStatus;
+  takedown_requested_at?: string | null;
+  takedown_resolved_at?: string | null;
+  hosting_abuse_email?: string | null;
+  hosting_asn?: string | null;
+  hosting_org?: string | null;
+  urlscan_uuid?: string | null;
+  urlscan_screenshot_url?: string | null;
+  urlscan_result_url?: string | null;
+  urlscan_verdict?: string | null;
+  urlscan_page_title?: string | null;
+  urlscan_final_url?: string | null;
+  urlscan_checked_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface TakedownSignalItem {
+  name: string;
+  confidence: number;
+  value: unknown;
+  source?: string | null;
+  observed_at?: string | null;
+}
+
+export interface TakedownReportUrl {
+  provider: string;
+  label: string;
+  url: string;
+}
+
+export interface TakedownKitResponse {
+  threat_id: string;
+  phishing_domain: string;
+  matched_asset: string;
+  status: PhishingThreatStatus;
+  confidence: number;
+  verdict?: PhishingVerdict | null;
+  ip_address?: string | null;
+  web_ports?: string | null;
+  domain_created_at?: string | null;
+  takedown_requested_at?: string | null;
+  takedown_resolved_at?: string | null;
+  registrar_name?: string | null;
+  registrar_abuse_email?: string | null;
+  hosting_org?: string | null;
+  hosting_asn?: string | null;
+  hosting_abuse_email?: string | null;
+  signals: TakedownSignalItem[];
+  abuse_notice_subject: string;
+  abuse_notice_body: string;
+  report_urls: TakedownReportUrl[];
+  generated_at: string;
+}
+
+export interface UrlscanEnrichmentResponse {
+  threat_id: string;
+  status: "enriched" | "submitted" | "not_found";
+  urlscan_uuid?: string | null;
+  urlscan_screenshot_url?: string | null;
+  urlscan_result_url?: string | null;
+  urlscan_verdict?: string | null;
+  urlscan_page_title?: string | null;
+  urlscan_final_url?: string | null;
+  urlscan_checked_at?: string | null;
 }
 
 /**
@@ -629,6 +697,7 @@ export interface SystemSettings {
   id: string;
   version: number;
   telegram_bot_token?: string;
+  urlscan_api_key?: string;
   smtp_host?: string;
   smtp_port?: number;
   smtp_security_mode?: "starttls" | "ssl" | "plain";
@@ -638,6 +707,10 @@ export interface SystemSettings {
   alert_recipient_email?: string;
   email_alerts_enabled?: boolean;
   telegram_alerts_enabled?: boolean;
+  webhook_alerts_enabled?: boolean;
+  webhook_url?: string | null;
+  webhook_secret?: string | null;
+  webhook_format?: WebhookFormat;
   /** A JSON column: absent means "no explicit recipients", and the API serializes that as `null`. */
   alert_email_user_ids?: string[] | null;
   telegram_chat_ids?: string[] | null;
@@ -1418,4 +1491,90 @@ export interface TLSSightingReview {
 export interface DemoStatus {
   enabled: boolean;
   email?: string | null;
+}
+
+export type SuppressionScope = "phishing" | "brand_abuse" | "all";
+export type SuppressionMatchType =
+  | "exact_domain"
+  | "domain_suffix"
+  | "ip_cidr"
+  | "official_handle"
+  | "official_app_id";
+
+export interface SuppressionRule {
+  id: string;
+  scope: SuppressionScope | string;
+  match_type: SuppressionMatchType | string;
+  pattern: string;
+  reason?: string | null;
+  is_active: boolean;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SuppressionCreateResponse {
+  rule: SuppressionRule;
+  suppressed_existing: number;
+}
+
+export type PhishingBulkAction = "confirm" | "reject" | "allowlist";
+export type PhishingBulkAllowlistType = "exact_domain" | "domain_suffix";
+
+export interface PhishingBulkVerdictResult {
+  updated: number;
+  rules_created: number;
+  skipped: number;
+}
+
+export type PostureGrade = "A" | "B" | "C" | "D" | "F" | "unknown";
+export type PostureSeverity = "critical" | "high" | "medium" | "low";
+
+export interface DomainPostureFinding {
+  code: string;
+  severity: PostureSeverity;
+  title: string;
+  detail: string;
+  remediation: string;
+  subject?: string | null;
+  target?: string | null;
+  provider?: string | null;
+}
+
+export interface DomainPostureItem {
+  domain: string;
+  grade: PostureGrade;
+  score?: number | null;
+  has_dns_data: boolean;
+  spf_record?: string | null;
+  dmarc_record?: string | null;
+  dmarc_policy?: string | null;
+  caa_present: boolean;
+  mx_count: number;
+  takeover_candidates: number;
+  findings: DomainPostureFinding[];
+}
+
+export interface DNSPostureSummary {
+  total_domains: number;
+  evaluated_domains: number;
+  grade_counts: Record<string, number>;
+  high_or_critical_findings: number;
+  takeover_risks: number;
+}
+
+export interface DNSPostureResponse {
+  domains: DomainPostureItem[];
+  summary: DNSPostureSummary;
+}
+
+export type WebhookFormat = "generic_json" | "slack" | "teams" | "discord";
+
+export interface TestWebhookResult {
+  ok: boolean;
+  status: string;
+  format: string;
+  status_code?: number | null;
+  signed: boolean;
+  error?: string | null;
 }

@@ -84,9 +84,12 @@ def test_the_capability_is_the_fact_and_nothing_else_is_read():
     # mail pair is answered by the connector itself: servers plus a policy question.
     assert observation_signals(
         {"metadata": {"capability": "mx", "mx_hosts": ["mx1.example"], "mx_without_spf": True}}
-    ) == {"mx_without_spf": "mx_without_spf"}
+    ) == {"mx_without_spf": "mx_without_spf", "mail_ready": "mx_hosts"}
     assert observation_signals(
         {"metadata": {"capability": "mx", "mx_hosts": ["mx1.example"], "mx_spy": True}}
+    ) == {"mail_ready": "mx_hosts"}
+    assert observation_signals(
+        {"metadata": {"capability": "mx", "mx_hosts": [], "mx_spy": False}}
     ) == {}
     # A question this platform does not score contributes nothing rather than
     # something: a certificate claiming the brand is evidence, not a §4.4 weight.
@@ -186,7 +189,8 @@ async def test_mail_facts_from_a_second_source_score_the_same_rule(db_session):
     # The value is the evidence, not a bare boolean: the list explains the score with
     # the fact that produced it, exactly as a capability-mapped signal does.
     assert row.signals.get("mx_without_spf") == "mx_without_spf"
-    assert row.confidence == 15
+    assert row.signals.get("mail_ready") == "mx_hosts"
+    assert row.confidence == 25
 
 
 @pytest.mark.asyncio

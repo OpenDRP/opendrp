@@ -18,6 +18,7 @@ import type {
   ScanStartResult,
   TestEmailResult,
   TestTelegramResult,
+  TestWebhookResult,
   UserBrief,
   Job,
   AlertPolicy,
@@ -37,6 +38,7 @@ import type {
   Connector,
   ConnectorHealthResponse,
   DNSObservation,
+  DNSPostureResponse,
   DashboardOverview,
   DemoStatus,
   InvitationAccepted,
@@ -44,8 +46,14 @@ import type {
   MfaSetup,
   MfaStatus,
   Paginated,
+  PhishingBulkAction,
+  PhishingBulkAllowlistType,
+  PhishingBulkVerdictResult,
   PhishingThreat,
+  PhishingThreatStatus,
   PhishingVerdict,
+  TakedownKitResponse,
+  UrlscanEnrichmentResponse,
   Report,
   ReportQueued,
   RuntimeConfiguration,
@@ -54,6 +62,10 @@ import type {
   SourceAccountApiKey,
   SourceAccountCreated,
   SourceAccountPolicyUpdated,
+  SuppressionCreateResponse,
+  SuppressionMatchType,
+  SuppressionRule,
+  SuppressionScope,
   SystemSettings,
   TLSCertificate,
   TLSSightingReview,
@@ -478,6 +490,12 @@ export const endpoints = {
     api.get<DashboardOverview>("/dashboard/overview").then((r) => r.data),
   listDNSObservations: (params: QueryParams) =>
     api.get<Paginated<DNSObservation>>("/dns/observations", { params }).then((r) => r.data),
+  dnsPosture: (domain?: string) =>
+    api
+      .get<DNSPostureResponse>("/dns/posture", {
+        params: domain ? { domain } : undefined,
+      })
+      .then((r) => r.data),
   scanDNSSecurity: () => api.post<ScanStartResult>("/dns/scan").then((r) => r.data),
   cleanOrphanDNSObservations: () => api.post<CleanupResult>("/dns/observations/cleanup-orphans").then((r) => r.data),
   promoteDNSObservation: (id: string, target?: string) =>
@@ -540,10 +558,46 @@ export const endpoints = {
     api.post<AssetBulkResult>("/assets/bulk", payload).then((r) => r.data),
   listPhishing: (params: QueryParams) =>
     api.get<Paginated<PhishingThreat>>("/phishing/threats", { params }).then((r) => r.data),
-  updatePhishingThreat: (id: string, data: { status?: ThreatStatus; verdict?: PhishingVerdict | null; verdict_reason?: string }) =>
+  updatePhishingThreat: (
+    id: string,
+    data: { status?: PhishingThreatStatus; verdict?: PhishingVerdict | null; verdict_reason?: string },
+  ) =>
     api.patch<PhishingThreat>(`/phishing/threats/${id}`, data).then((r) => r.data),
+  bulkVerdictPhishing: (payload: {
+    ids: string[];
+    action: PhishingBulkAction;
+    reason?: string | null;
+    allowlist_match_type?: PhishingBulkAllowlistType;
+  }) =>
+    api.post<PhishingBulkVerdictResult>("/phishing/threats/bulk-verdict", payload).then((r) => r.data),
+  listSuppressions: (params?: QueryParams) =>
+    api.get<Paginated<SuppressionRule>>("/suppressions", { params }).then((r) => r.data),
+  createSuppression: (payload: {
+    scope?: SuppressionScope;
+    match_type: SuppressionMatchType;
+    pattern: string;
+    reason?: string | null;
+    apply_to_existing?: boolean;
+  }) =>
+    api.post<SuppressionCreateResponse>("/suppressions", payload).then((r) => r.data),
+  updateSuppression: (id: string, payload: { is_active?: boolean; reason?: string | null }) =>
+    api.patch<SuppressionRule>(`/suppressions/${id}`, payload).then((r) => r.data),
+  deleteSuppression: (id: string) =>
+    api.delete<void>(`/suppressions/${id}`).then(() => undefined),
+  getPhishingTakedownKit: (id: string, params?: { refresh_rdap?: boolean }) =>
+    api
+      .get<TakedownKitResponse>(`/phishing/threats/${id}/takedown-kit`, { params })
+      .then((r) => r.data),
+  downloadPhishingEvidencePack: (id: string) =>
+    api
+      .get<Blob>(`/phishing/threats/${id}/evidence-pack`, { responseType: "blob" })
+      .then((r) => r.data),
   deletePhishingThreat: (id: string) =>
     api.delete<void>(`/phishing/threats/${id}`).then(() => ({})),
+  enrichPhishingUrlscan: (id: string, payload?: { force_submit?: boolean }) =>
+    api
+      .post<UrlscanEnrichmentResponse>(`/phishing/threats/${id}/urlscan`, payload ?? {})
+      .then((r) => r.data),
   cleanOrphanPhishing: () =>
     api.post<CleanupResult>("/phishing/threats/cleanup-orphans").then((r) => r.data),
   scanDnstwist: () => api.post<ScanStartResult>("/phishing/scan/dnstwist").then((r) => r.data),
@@ -627,6 +681,8 @@ export const endpoints = {
       .then((r) => r.data),
   sendTestEmail: (to?: string) =>
     api.post<TestEmailResult>("/settings/test-email", { to: to ?? null }).then((r) => r.data),
+  sendTestWebhook: (payload?: { format?: "generic_json" | "slack" | "teams" | "discord" | null }) =>
+    api.post<TestWebhookResult>("/settings/test-webhook", payload ?? {}).then((r) => r.data),
   deleteJob: (id: string) => api.delete<void>(`/jobs/${id}`).then(() => ({})),
   listJobs: (params: QueryParams) =>
     api.get<Paginated<Job>>("/jobs", { params }).then((r) => r.data),

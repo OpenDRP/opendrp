@@ -14,6 +14,7 @@ from app.api.v1.routers.modules import router as modules_router
 from app.api.v1.routers.phishing import router as phishing_router
 from app.api.v1.routers.reports import router as reports_router
 from app.api.v1.routers.settings import router as settings_router
+from app.api.v1.routers.suppressions import router as suppressions_router
 from app.api.v1.routers.users import router as users_router
 from app.api.v1.routers.source_inventory import router as source_inventory_router
 
@@ -23,6 +24,7 @@ api_router.include_router(auth_router)
 api_router.include_router(alerts_router)
 api_router.include_router(assets_router)
 api_router.include_router(settings_router)
+api_router.include_router(suppressions_router)
 api_router.include_router(breaches_router)
 api_router.include_router(reports_router)
 api_router.include_router(phishing_router)

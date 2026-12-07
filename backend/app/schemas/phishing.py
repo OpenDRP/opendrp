@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field, field_validator
 
@@ -9,7 +9,7 @@ from app.services.alert_policy import AlertPolicy
 from app.services.phishing.age import domain_age_days
 from app.services.phishing_score_service import alert_band, fired_signals
 
-ThreatStatus = Literal["active", "investigating", "resolved"]
+ThreatStatus = Literal["active", "investigating", "takedown_requested", "taken_down", "resolved"]
 DetectionSource = str
 
 #: The signals the alert budget knows, as ``?signal=`` accepts them (WI-11, W1.5).
@@ -20,6 +20,7 @@ DetectionSource = str
 AlertSignalName = Literal[
     "young_domain",
     "mx_without_spf",
+    "mail_ready",
     "title_match",
     "favicon_perceptual_match",
     "html_similarity",
@@ -84,6 +85,18 @@ class PhishingThreatResponse(PhishingThreatBase):
     verdict_reason: str | None = Field(default=None, max_length=2000)
     verdict_by: uuid.UUID | None = None
     verdict_at: datetime | None = None
+    takedown_requested_at: datetime | None = None
+    takedown_resolved_at: datetime | None = None
+    hosting_abuse_email: str | None = None
+    hosting_asn: str | None = None
+    hosting_org: str | None = None
+    urlscan_uuid: str | None = None
+    urlscan_screenshot_url: str | None = None
+    urlscan_result_url: str | None = None
+    urlscan_verdict: str | None = None
+    urlscan_page_title: str | None = None
+    urlscan_final_url: str | None = None
+    urlscan_checked_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -196,3 +209,74 @@ class PhishingThreatUpdate(BaseModel):
 
 class PhishingListResponse(PaginatedResponse):
     items: list[PhishingThreatResponse]
+
+
+PhishingBulkAction = Literal["confirm", "reject", "allowlist"]
+PhishingBulkAllowlistType = Literal["exact_domain", "domain_suffix"]
+
+
+class PhishingBulkVerdictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[uuid.UUID] = Field(..., min_length=1, max_length=100)
+    action: PhishingBulkAction
+    reason: str | None = Field(default=None, max_length=2000)
+    allowlist_match_type: PhishingBulkAllowlistType = "exact_domain"
+
+
+class PhishingBulkVerdictResponse(BaseModel):
+    updated: int
+    rules_created: int
+    skipped: int
+
+
+class TakedownSignalItem(BaseModel):
+    name: str
+    confidence: int
+    value: Any
+    source: str | None = None
+    observed_at: str | None = None
+
+
+class TakedownReportUrl(BaseModel):
+    provider: str
+    label: str
+    url: str
+
+
+class TakedownKitResponse(BaseModel):
+    threat_id: uuid.UUID
+    phishing_domain: str
+    matched_asset: str
+    status: ThreatStatus
+    confidence: int
+    verdict: PhishingVerdict | None = None
+    ip_address: str | None = None
+    web_ports: str | None = None
+    domain_created_at: datetime | None = None
+    takedown_requested_at: datetime | None = None
+    takedown_resolved_at: datetime | None = None
+    registrar_name: str | None = None
+    registrar_abuse_email: str | None = None
+    hosting_org: str | None = None
+    hosting_asn: str | None = None
+    hosting_abuse_email: str | None = None
+    signals: list[TakedownSignalItem] = Field(default_factory=list)
+    abuse_notice_subject: str
+    abuse_notice_body: str
+    report_urls: list[TakedownReportUrl] = Field(default_factory=list)
+    generated_at: datetime
+class UrlscanEnrichmentRequest(BaseModel):
+    force_submit: bool = False
+
+
+class UrlscanEnrichmentResponse(BaseModel):
+    threat_id: uuid.UUID
+    status: Literal["enriched", "submitted", "not_found"]
+    urlscan_uuid: str | None = None
+    urlscan_screenshot_url: str | None = None
+    urlscan_result_url: str | None = None
+    urlscan_verdict: str | None = None
+    urlscan_page_title: str | None = None
+    urlscan_final_url: str | None = None
+    urlscan_checked_at: datetime | None = None
