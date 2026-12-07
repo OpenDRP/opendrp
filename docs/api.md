@@ -79,6 +79,7 @@ browser extension would be more likely to keep it.
 | `PATCH`, `DELETE` | `/api/v1/suppressions/{rule_id}` | analyst+ — toggle `is_active` / update `reason`, or remove a suppression rule |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |
+| `GET` | `/api/v1/dns/posture` | viewer+ — deterministic Email Spoofing Posture (SPF/DMARC/CAA grade A–F) and dangling-CNAME subdomain takeover evaluation over stored DNS observations (`?domain=`) |
 | `POST` | `/api/v1/dns/scan` | analyst+ — queues online enabled DNS sources; HTTP 409 when none can start |
 | `DELETE` | `/api/v1/dns/observations/{observation_id}` | analyst+ — remove an observation (resolver RRsets accept `?value=` to remove one member) |
 | `POST` | `/api/v1/dns/observations/{observation_id}/asset` | analyst+ — promote a concrete observed hostname/IP |
@@ -124,9 +125,10 @@ The DNS Security routes moved to `/api/v1/dns` when the module was renamed from
 `dns_security`. The previous prefix still answers — a connector or script written
 against it keeps working — but it is kept out of the OpenAPI document, so only the
 `dns` spelling is advertised and there is one route to maintain. The deprecated
-spelling requires exactly what its `/api/v1/dns` counterpart does, for all nine
-paths (ten operations): `GET /api/v1/dns-security/observations`,
+spelling requires exactly what its `/api/v1/dns` counterpart does, for all ten
+paths (eleven operations): `GET /api/v1/dns-security/observations`,
 `POST /api/v1/dns-security/scan`,
+`GET /api/v1/dns-security/posture`,
 `DELETE /api/v1/dns-security/observations/{observation_id}`,
 `POST /api/v1/dns-security/observations/{observation_id}/asset`,
 `POST /api/v1/dns-security/observations/cleanup-orphans`,

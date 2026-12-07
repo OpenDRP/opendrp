@@ -449,6 +449,15 @@ export default function PhishingPage() {
       render: (t) => (
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono text-sm truncate">{t.phishing_domain}</span>
+          {(t.signals?.mail_ready || t.signals?.mx_without_spf) && (
+            <Badge
+              variant="outline"
+              className="shrink-0 bg-orange-500/15 text-orange-500 border-orange-500/30 text-[10px]"
+              title="Look-alike domain publishes active MX records (BEC / email spoofing risk)"
+            >
+              Mail-ready
+            </Badge>
+          )}
           <Button size="icon" variant="ghost" className="!h-6 !w-6 shrink-0" onClick={() => { copyToClipboard(`http://${t.phishing_domain}`); toast({ title: "URL copied" }); }} aria-label="Copy phishing URL" title="Copy URL">
             <Copy className="w-3 h-3" />
           </Button>

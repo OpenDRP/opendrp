@@ -303,7 +303,8 @@ Are large listings paginated in SQL or sliced in Python?
 `backend/app/services/phishing_score_service.py`, `backend/app/services/phishing/`,
 `backend/app/schemas/phishing.py`, `backend/app/models/phishing.py`,
 `backend/app/models/suppression.py`, `backend/app/schemas/suppression.py`,
-`backend/app/services/suppression_service.py`, `backend/app/api/v1/routers/suppressions.py`, and
+`backend/app/services/suppression_service.py`, `backend/app/api/v1/routers/suppressions.py`,
+`backend/app/schemas/dns_posture.py`, `backend/app/services/domain_posture_service.py`, and
 `backend/app/tasks/phishing_tasks.py` (the maintenance pass AUD-033 in plan 011 added
 to give the rescore function a caller; it owns the score this step reads) — 1,998 LOC.
 **Ask:** is the score stable and explainable, and is the threshold the one the digest

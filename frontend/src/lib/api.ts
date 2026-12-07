@@ -37,6 +37,7 @@ import type {
   Connector,
   ConnectorHealthResponse,
   DNSObservation,
+  DNSPostureResponse,
   DashboardOverview,
   DemoStatus,
   InvitationAccepted,
@@ -485,6 +486,12 @@ export const endpoints = {
     api.get<DashboardOverview>("/dashboard/overview").then((r) => r.data),
   listDNSObservations: (params: QueryParams) =>
     api.get<Paginated<DNSObservation>>("/dns/observations", { params }).then((r) => r.data),
+  dnsPosture: (domain?: string) =>
+    api
+      .get<DNSPostureResponse>("/dns/posture", {
+        params: domain ? { domain } : undefined,
+      })
+      .then((r) => r.data),
   scanDNSSecurity: () => api.post<ScanStartResult>("/dns/scan").then((r) => r.data),
   cleanOrphanDNSObservations: () => api.post<CleanupResult>("/dns/observations/cleanup-orphans").then((r) => r.data),
   promoteDNSObservation: (id: string, target?: string) =>

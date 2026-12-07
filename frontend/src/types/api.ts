@@ -1453,3 +1453,44 @@ export interface PhishingBulkVerdictResult {
   rules_created: number;
   skipped: number;
 }
+
+export type PostureGrade = "A" | "B" | "C" | "D" | "F" | "unknown";
+export type PostureSeverity = "critical" | "high" | "medium" | "low";
+
+export interface DomainPostureFinding {
+  code: string;
+  severity: PostureSeverity;
+  title: string;
+  detail: string;
+  remediation: string;
+  subject?: string | null;
+  target?: string | null;
+  provider?: string | null;
+}
+
+export interface DomainPostureItem {
+  domain: string;
+  grade: PostureGrade;
+  score?: number | null;
+  has_dns_data: boolean;
+  spf_record?: string | null;
+  dmarc_record?: string | null;
+  dmarc_policy?: string | null;
+  caa_present: boolean;
+  mx_count: number;
+  takeover_candidates: number;
+  findings: DomainPostureFinding[];
+}
+
+export interface DNSPostureSummary {
+  total_domains: number;
+  evaluated_domains: number;
+  grade_counts: Record<string, number>;
+  high_or_critical_findings: number;
+  takeover_risks: number;
+}
+
+export interface DNSPostureResponse {
+  domains: DomainPostureItem[];
+  summary: DNSPostureSummary;
+}
