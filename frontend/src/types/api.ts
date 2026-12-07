@@ -339,6 +339,12 @@ export interface AssetFindingsResponse {
 
 export type DetectionSource = string;
 export type ThreatStatus = "active" | "investigating" | "resolved";
+export type PhishingThreatStatus =
+  | "active"
+  | "investigating"
+  | "takedown_requested"
+  | "taken_down"
+  | "resolved";
 
 /** How the alert budget reports a candidate (WI-07/WI-08). */
 export type AlertBand = "direct" | "digest" | "list";
@@ -411,9 +417,52 @@ export interface PhishingThreat {
   sources?: string[];
   /** How many of them, so the column does not have to count strings. */
   source_count?: number;
-  status: ThreatStatus;
+  status: PhishingThreatStatus;
+  takedown_requested_at?: string | null;
+  takedown_resolved_at?: string | null;
+  hosting_abuse_email?: string | null;
+  hosting_asn?: string | null;
+  hosting_org?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface TakedownSignalItem {
+  name: string;
+  confidence: number;
+  value: unknown;
+  source?: string | null;
+  observed_at?: string | null;
+}
+
+export interface TakedownReportUrl {
+  provider: string;
+  label: string;
+  url: string;
+}
+
+export interface TakedownKitResponse {
+  threat_id: string;
+  phishing_domain: string;
+  matched_asset: string;
+  status: PhishingThreatStatus;
+  confidence: number;
+  verdict?: PhishingVerdict | null;
+  ip_address?: string | null;
+  web_ports?: string | null;
+  domain_created_at?: string | null;
+  takedown_requested_at?: string | null;
+  takedown_resolved_at?: string | null;
+  registrar_name?: string | null;
+  registrar_abuse_email?: string | null;
+  hosting_org?: string | null;
+  hosting_asn?: string | null;
+  hosting_abuse_email?: string | null;
+  signals: TakedownSignalItem[];
+  abuse_notice_subject: string;
+  abuse_notice_body: string;
+  report_urls: TakedownReportUrl[];
+  generated_at: string;
 }
 
 /**

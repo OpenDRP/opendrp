@@ -211,6 +211,8 @@ export function detectionSourceLabel(source: DetectionSource | string): string {
 const THREAT_STATUS_LABELS: Record<ThreatStatus | string, string> = {
   active: "Active",
   investigating: "Investigating",
+  takedown_requested: "Takedown requested",
+  taken_down: "Taken down",
   resolved: "Resolved",
 };
 

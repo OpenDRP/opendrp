@@ -50,7 +50,9 @@ import type {
   PhishingBulkAllowlistType,
   PhishingBulkVerdictResult,
   PhishingThreat,
+  PhishingThreatStatus,
   PhishingVerdict,
+  TakedownKitResponse,
   Report,
   ReportQueued,
   RuntimeConfiguration,
@@ -555,7 +557,10 @@ export const endpoints = {
     api.post<AssetBulkResult>("/assets/bulk", payload).then((r) => r.data),
   listPhishing: (params: QueryParams) =>
     api.get<Paginated<PhishingThreat>>("/phishing/threats", { params }).then((r) => r.data),
-  updatePhishingThreat: (id: string, data: { status?: ThreatStatus; verdict?: PhishingVerdict | null; verdict_reason?: string }) =>
+  updatePhishingThreat: (
+    id: string,
+    data: { status?: PhishingThreatStatus; verdict?: PhishingVerdict | null; verdict_reason?: string },
+  ) =>
     api.patch<PhishingThreat>(`/phishing/threats/${id}`, data).then((r) => r.data),
   bulkVerdictPhishing: (payload: {
     ids: string[];
@@ -578,6 +583,14 @@ export const endpoints = {
     api.patch<SuppressionRule>(`/suppressions/${id}`, payload).then((r) => r.data),
   deleteSuppression: (id: string) =>
     api.delete<void>(`/suppressions/${id}`).then(() => undefined),
+  getPhishingTakedownKit: (id: string, params?: { refresh_rdap?: boolean }) =>
+    api
+      .get<TakedownKitResponse>(`/phishing/threats/${id}/takedown-kit`, { params })
+      .then((r) => r.data),
+  downloadPhishingEvidencePack: (id: string) =>
+    api
+      .get<Blob>(`/phishing/threats/${id}/evidence-pack`, { responseType: "blob" })
+      .then((r) => r.data),
   deletePhishingThreat: (id: string) =>
     api.delete<void>(`/phishing/threats/${id}`).then(() => ({})),
   cleanOrphanPhishing: () =>

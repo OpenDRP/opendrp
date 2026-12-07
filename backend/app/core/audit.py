@@ -205,6 +205,8 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "suppression.rule.create",
         "suppression.rule.update",
         "suppression.rule.delete",
+        "phishing.takedown_kit.viewed",
+        "phishing.evidence_pack.downloaded",
         "phishing.threat.orphans.cleaned",
         # Taking a finding's own value under monitoring (AWI-13/U-1). The
         # already-exists pair is separate because "the inventory already covered

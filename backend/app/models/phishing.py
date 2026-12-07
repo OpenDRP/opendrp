@@ -37,8 +37,8 @@ class PhishingDomain(Base, UUIDMixin, TimestampMixin):
     domain_created_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    #: Investigation state of the finding: ``active``, ``investigating`` or
-    #: ``resolved``. The platform has no takedown workflow.
+    #: Investigation and takedown lifecycle state of the finding: ``active``,
+    #: ``investigating``, ``takedown_requested``, ``taken_down`` or ``resolved``.
     status: Mapped[str] = mapped_column(
         String(50), default="active", nullable=False, index=True
     )
@@ -85,6 +85,15 @@ class PhishingDomain(Base, UUIDMixin, TimestampMixin):
     verdict_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    takedown_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    takedown_resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    hosting_abuse_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hosting_asn: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hosting_org: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class PhishingCandidateSignal(Base, UUIDMixin):

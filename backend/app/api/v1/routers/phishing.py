@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -46,7 +46,13 @@ from app.schemas.phishing import (
     PhishingThreatResponse,
     PhishingThreatUpdate,
     SortDirection,
+    TakedownKitResponse,
     ThreatStatus,
+)
+from app.services.takedown_service import (
+    build_evidence_zip,
+    build_takedown_kit,
+    safe_evidence_filename,
 )
 
 router = APIRouter(prefix="/phishing", tags=["Phishing"])
@@ -239,6 +245,12 @@ async def update_threat(
     changes = [name for name in payload if name not in {"verdict", "verdict_reason"}]
     for name in changes:
         setattr(t, name, payload[name])
+    if "status" in payload:
+        now_utc = datetime.now(timezone.utc)
+        if t.status == "takedown_requested" and t.takedown_requested_at is None:
+            t.takedown_requested_at = now_utc
+        elif t.status in ("taken_down", "resolved") and t.takedown_resolved_at is None:
+            t.takedown_resolved_at = now_utc
     if deciding:
         reason = (payload.get("verdict_reason") or "").strip() or None
         verdict = payload["verdict"]
@@ -749,3 +761,69 @@ async def delete_threat(
     )
     await db.commit()
     return None
+
+
+@router.get("/threats/{threat_id}/takedown-kit", response_model=TakedownKitResponse)
+async def get_threat_takedown_kit(
+    request: Request,
+    threat_id: uuid.UUID,
+    refresh_rdap: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_active_account),
+):
+    D = DrpPhishingDomain
+    t = (await db.execute(select(D).where(D.id == threat_id))).scalar_one_or_none()
+    if not t:
+        raise NotFoundException("Phishing threat not found")
+    kit = await build_takedown_kit(db, t, refresh_rdap=refresh_rdap)
+    await AuditLogger.emit(
+        db,
+        action="phishing.takedown_kit.viewed",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={
+            "threat_id": str(threat_id),
+            "phishing_domain": str(t.phishing_domain),
+            "refresh_rdap": refresh_rdap,
+        },
+        commit=False,
+    )
+    await db.commit()
+    return kit
+
+
+@router.get("/threats/{threat_id}/evidence-pack")
+async def download_threat_evidence_pack(
+    request: Request,
+    threat_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_active_account),
+):
+    D = DrpPhishingDomain
+    t = (await db.execute(select(D).where(D.id == threat_id))).scalar_one_or_none()
+    if not t:
+        raise NotFoundException("Phishing threat not found")
+    kit = await build_takedown_kit(db, t, refresh_rdap=False)
+    zip_bytes = build_evidence_zip(kit)
+    filename = safe_evidence_filename(t.phishing_domain)
+    await AuditLogger.emit(
+        db,
+        action="phishing.evidence_pack.downloaded",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={
+            "threat_id": str(threat_id),
+            "phishing_domain": str(t.phishing_domain),
+            "size_bytes": len(zip_bytes),
+        },
+        commit=False,
+    )
+    await db.commit()
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
