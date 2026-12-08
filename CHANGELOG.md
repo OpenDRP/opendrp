@@ -11,6 +11,23 @@ with it.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- **`brand_name` Asset Type & Zero-Key Open Threat Feeds** (`Plan 048 / batch-06`):
+  - Added `AssetType.brand_name` across backend models, schemas, asset matching, and frontend SPA forms/labels/validation.
+  - Added built-in `threat_feeds` generic module (`finding_kind="threat_feed_match"`) and always-on zero-key `connectors/open_feeds/` ingesting URLhaus, OpenPhish, and ransomware.live leak-site matches.
+- **OpenCTI Hybrid GraphQL Connector** (`Plan 048 / batch-07`):
+  - Added opt-in `connectors/opencti/` (`profiles: ["opencti"]`) with a lightweight `httpx` GraphQL client supporting Threat Intel Pull, Enrichment, and optional Outbound Push.
+- **Brand CT-Logs Combosquatting** (`Plan 048 / batch-08`):
+  - Added always-on zero-key `connectors/ctlogs/` (`phishing-ctlogs`) monitoring `crt.sh` Certificate Transparency logs for brand/domain combosquatting, filtered through `suppression_rules`.
+- **GitHub Code & Secret Leaks Connector** (`Plan 048 / batch-09`):
+  - Added built-in `leaks` generic module (`finding_kind="secret_leak"`) and opt-in `connectors/github_leaks/` (`profiles: ["github-leaks"]`, `GITHUB_LEAKS_TOKEN`) with client-side secret redaction before submission.
+- **Telegram Read-Only Channel Reader & Hudson Rock Infostealer Companion** (`Plan 048 / batch-10`):
+  - Added opt-in `connectors/telegram_intel/` (`profiles: ["telegram-intel"]`) using a BYO-Session Telethon read-only channel reader with hard DM block, zero attachment downloads, per-channel checkpointing, and `auth.py` session helper.
+  - Added opt-in `connectors/hudsonrock/` (`profiles: ["hudsonrock"]`) zero-key Cavalier infostealer companion connector.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
