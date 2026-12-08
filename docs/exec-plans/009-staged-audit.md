@@ -260,7 +260,7 @@ instead of burning quota? Is a probe failure distinguished from "no certificate"
 
 #### S12 — Intelligence worker
 **Surface:** `connectors/intelligence/main.py`, `connectors/intelligence/providers.py`,
-`connectors/intelligence/live_check.py` — 2,136 LOC.
+`connectors/intelligence/live_check.py`, `connectors/opencti/main.py` — 2,136 LOC.
 **Ask:** does every provider answer go through the shared bounded reader? Are titles
 and body text truncated before storage, and can binary content reach the database?
 Does a provider error map to the documented code rather than a generic failure? Is a
