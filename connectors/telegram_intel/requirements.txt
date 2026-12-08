@@ -1,3 +1,22 @@
+# ==============================================================================
+# GENERATED FILE - do not edit by hand.
+#
+# Regenerate after changing a dependency or its pin:
+#
+#     python scripts/lock_requirements.py connectors/telegram_intel/requirements.txt
+#     python scripts/lock_requirements.py --check connectors/telegram_intel/requirements.txt
+#
+# Every direct and transitive dependency is pinned with `==` and carries the
+# `--hash=sha256:` digests of every artifact the index publishes for that version,
+# so the image is built with `pip install --require-hashes` and a substituted
+# package fails the build instead of being installed quietly. The comments below
+# each pin are the reason it is pinned; keep them when you regenerate.
+#
+# The connector SDK is deliberately absent: it is installed from the build
+# context with its own `pip install /opt/sdk` line, because hash-checking mode
+# cannot hash a directory.
+# ==============================================================================
+
 pyaes==1.6.1 \
     --hash=sha256:02c1b1405c38d3c370b085fb952dd8bea3fadcee6411ad99f312cc129c536d8f
 

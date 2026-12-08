@@ -22,6 +22,7 @@ import asyncio
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,10 @@ from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 log = structlog.get_logger()
 
 _CHECKPOINT_FILE = Path(
-    os.environ.get("TELEGRAM_INTEL_CHECKPOINT_FILE", "/tmp/telegram_intel_checkpoints.json")
+    os.environ.get(
+        "TELEGRAM_INTEL_CHECKPOINT_FILE",
+        str(Path(tempfile.gettempdir()) / "telegram_intel_checkpoints.json"),
+    )
 )
 _MAX_MESSAGES_PER_CHANNEL = int(os.environ.get("TELEGRAM_INTEL_MAX_MESSAGES", "200"))
 _MAX_EXCERPT_LEN = 500
