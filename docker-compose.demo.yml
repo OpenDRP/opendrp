@@ -124,6 +124,11 @@ services:
     cpus: "0.25"
     logging: *demo-logging
 
+  connector-brand-appstore:
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
   connector-phishing-shodan:
     profiles: !reset []
     mem_limit: 128m

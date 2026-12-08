@@ -180,6 +180,10 @@ sum, not a promise about what the stack will use.
 | `connector-github-leaks` | `256m` | `0.5` | `128` |
 | `connector-telegram-intel` | `256m` | `0.5` | `128` |
 | `connector-breaches-hudsonrock` | `256m` | `0.5` | `128` |
+| `connector-brand-appstore` | `256m` | `0.5` | `128` |
+| `connector-brand-youtube` | `256m` | `0.5` | `128` |
+| `connector-brand-search` | `256m` | `0.5` | `128` |
+| `connector-brand-apify` | `256m` | `0.5` | `128` |
 | `connector-phishing-shodan` | `512m` | `0.75` | `128` |
 | `connector-breaches-hibp` | `512m` | `0.75` | `128` |
 | `connector-dns-rdap` | `512m` | `0.75` | `128` |
@@ -222,11 +226,11 @@ profile. Each further line adds the set it names.
 
 | Set | `mem_limit` sum | `cpus` sum |
 |---|---:|---:|
-| Base (always on) | 8.0 GiB | 9.25 |
-| + `netlas` profile (3 workers) | 9.5 GiB | 11.5 |
-| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 10.5 GiB | 13.0 |
-| + `shodan` (2 workers), `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock` profiles (1 worker each otherwise) | 14.0 GiB | 18.75 |
-| + `backup` profile | 14.5 GiB | 19.25 |
+| Base (always on) | 8.25 GiB | 9.75 |
+| + `netlas` profile (3 workers) | 9.75 GiB | 12.0 |
+| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 10.75 GiB | 13.5 |
+| + `shodan` (2 workers), `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify` profiles (1 worker each otherwise) | 15.0 GiB | 20.75 |
+| + `backup` profile | 15.5 GiB | 21.25 |
 
 Every number above is checked against `docker-compose.yml` by
 `scripts/check_compose_healthchecks.py`, together with the host requirements in

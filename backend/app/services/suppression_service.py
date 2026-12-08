@@ -133,6 +133,84 @@ async def find_matching_phishing_rule(
     return None
 
 
+def rule_matches_brand_abuse(
+    rule: SuppressionRule,
+    *,
+    handle_or_app_id: str | None = None,
+    external_id: str | None = None,
+    publisher_or_owner: str | None = None,
+    url: str | None = None,
+) -> bool:
+    """Return True when an active suppression rule covers this brand_abuse candidate."""
+    if not rule.is_active or rule.scope not in {"brand_abuse", "all"}:
+        return False
+    pattern = (rule.pattern or "").strip().lower()
+    if not pattern:
+        return False
+
+    if rule.match_type in {"official_handle", "official_app_id"}:
+        target_pat = pattern.lstrip("@")
+        for candidate in (handle_or_app_id, external_id, publisher_or_owner):
+            if not candidate:
+                continue
+            norm = str(candidate).strip().lower().lstrip("@")
+            if norm and norm == target_pat:
+                return True
+        return False
+
+    if rule.match_type in {"exact_domain", "domain_suffix"} and url:
+        from urllib.parse import urlsplit
+
+        try:
+            host = (urlsplit(str(url).strip()).hostname or "").strip().rstrip(".").lower()
+        except ValueError:
+            host = ""
+        if not host:
+            return False
+        if rule.match_type == "exact_domain":
+            return host == pattern
+        return host == pattern or host.endswith(f".{pattern}")
+
+    return False
+
+
+async def list_active_brand_abuse_rules(db: AsyncSession) -> list[SuppressionRule]:
+    rows = (
+        await db.execute(
+            select(SuppressionRule).where(
+                SuppressionRule.is_active.is_(True),
+                SuppressionRule.scope.in_(("brand_abuse", "all")),
+            )
+        )
+    ).scalars().all()
+    return list(rows)
+
+
+async def find_matching_brand_abuse_rule(
+    db: AsyncSession,
+    *,
+    handle_or_app_id: str | None = None,
+    external_id: str | None = None,
+    publisher_or_owner: str | None = None,
+    url: str | None = None,
+    rules: Iterable[SuppressionRule] | None = None,
+) -> SuppressionRule | None:
+    """Return the first active rule matching this brand_abuse candidate, if any."""
+    candidates = (
+        list(rules) if rules is not None else await list_active_brand_abuse_rules(db)
+    )
+    for rule in candidates:
+        if rule_matches_brand_abuse(
+            rule,
+            handle_or_app_id=handle_or_app_id,
+            external_id=external_id,
+            publisher_or_owner=publisher_or_owner,
+            url=url,
+        ):
+            return rule
+    return None
+
+
 async def apply_rule_to_existing_phishing(
     db: AsyncSession,
     rule: SuppressionRule,

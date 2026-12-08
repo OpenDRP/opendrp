@@ -48,6 +48,10 @@ def _compose_config() -> dict[str, object]:
         "connector-github-leaks": (".", "./connectors/github_leaks/Dockerfile"),
         "connector-telegram-intel": (".", "./connectors/telegram_intel/Dockerfile"),
         "connector-hudsonrock": (".", "./connectors/hudsonrock/Dockerfile"),
+        "connector-brand-appstore": (".", "./connectors/brand_appstore/Dockerfile"),
+        "connector-brand-youtube": (".", "./connectors/brand_youtube/Dockerfile"),
+        "connector-brand-search": (".", "./connectors/brand_search/Dockerfile"),
+        "connector-brand-apify": (".", "./connectors/brand_apify/Dockerfile"),
         "connector-dns-security": (".", "./connectors/dns_security/Dockerfile"),
         "connector-intelligence": (".", "connectors/intelligence/Dockerfile"),
         # Both endpoint workers (`connector-exposure-netlas-endpoints` and

@@ -938,6 +938,153 @@ services:
     networks:
       - opendrp-connectors
 
+  connector-brand-appstore:
+    build:
+      context: .
+      dockerfile: ./connectors/brand_appstore/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-appstore:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-brand-appstore
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: brand-appstore
+      CONNECTOR_TYPE: brand_abuse
+      CONNECTOR_JOB_TYPE: brand_abuse.appstore
+      CONNECTOR_FINDING_KIND: brand_abuse
+      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_APPSTORE:-}
+      BRAND_APPSTORE_OFFICIAL_BUNDLES: ${BRAND_APPSTORE_OFFICIAL_BUNDLES:-}
+      BRAND_APPSTORE_OFFICIAL_SELLERS: ${BRAND_APPSTORE_OFFICIAL_SELLERS:-}
+      BRAND_APPSTORE_COUNTRY: ${BRAND_APPSTORE_COUNTRY:-us}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
+  connector-brand-youtube:
+    profiles: ["brand-youtube"]
+    build:
+      context: .
+      dockerfile: ./connectors/brand_youtube/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-youtube:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-brand-youtube
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: brand-youtube
+      CONNECTOR_TYPE: brand_abuse
+      CONNECTOR_JOB_TYPE: brand_abuse.youtube
+      CONNECTOR_FINDING_KIND: brand_abuse
+      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_YOUTUBE:-}
+      BRAND_YOUTUBE_API_KEY: ${BRAND_YOUTUBE_API_KEY:-}
+      BRAND_YOUTUBE_OFFICIAL_CHANNELS: ${BRAND_YOUTUBE_OFFICIAL_CHANNELS:-}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
+  connector-brand-search:
+    profiles: ["brand-search"]
+    build:
+      context: .
+      dockerfile: ./connectors/brand_search/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-search:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-brand-search
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: brand-search
+      CONNECTOR_TYPE: brand_abuse
+      CONNECTOR_JOB_TYPE: brand_abuse.search
+      CONNECTOR_FINDING_KIND: brand_abuse
+      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_SEARCH:-}
+      BRAND_SEARCH_PROVIDER: ${BRAND_SEARCH_PROVIDER:-brave}
+      BRAND_SEARCH_API_KEY: ${BRAND_SEARCH_API_KEY:-}
+      BRAND_SEARCH_CSE_ID: ${BRAND_SEARCH_CSE_ID:-}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
+  connector-brand-apify:
+    profiles: ["apify"]
+    build:
+      context: .
+      dockerfile: ./connectors/brand_apify/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-apify:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-brand-apify
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: brand-apify
+      CONNECTOR_TYPE: brand_abuse
+      CONNECTOR_JOB_TYPE: brand_abuse.apify
+      CONNECTOR_FINDING_KIND: brand_abuse
+      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_APIFY:-}
+      BRAND_APIFY_API_TOKEN: ${BRAND_APIFY_API_TOKEN:-}
+      BRAND_APIFY_ACTORS: ${BRAND_APIFY_ACTORS:-}
+      BRAND_APIFY_MAX_ITEMS: ${BRAND_APIFY_MAX_ITEMS:-20}
+      BRAND_APIFY_MAX_RUNS: ${BRAND_APIFY_MAX_RUNS:-5}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
   connector-phishing-dnstwist:
     build:
       context: .

@@ -104,9 +104,9 @@ equal to it.
 
 | Service set | Memory (sum of caps) | CPU (sum of caps) | Recommended host |
 |---|---:|---:|---|
-| Installation, no profiles (`docker-compose.yml`) | 8.0 GiB | 9.25 | at least 10 GiB RAM, 10 CPU cores |
-| + `backup` profile | 8.5 GiB | 9.75 | as above; the backup service is short-lived |
-| + every keyed/opt-in profile (`netlas`, `shodan`, `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`) | 13.0 GiB | 17.25 | at least 16 GiB RAM, 18 CPU cores |
+| Installation, no profiles (`docker-compose.yml`) | 8.25 GiB | 9.75 | at least 10 GiB RAM, 10 CPU cores |
+| + `backup` profile | 8.75 GiB | 10.25 | as above; the backup service is short-lived |
+| + every keyed/opt-in profile (`netlas`, `shodan`, `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify`) | 14.0 GiB | 19.25 | at least 16 GiB RAM, 20 CPU cores |
 
 The rows are checked against `docker-compose.yml` by
 `scripts/check_compose_healthchecks.py`, which also checks the sentence below:

@@ -437,6 +437,10 @@ Non-production API documentation is available at `/api/docs`, `/api/redoc`, and 
 | `connector-github-leaks` | `github-leaks` | Opt-in GitHub Code & Secret Leak search connector with client-side redaction. |
 | `connector-telegram-intel` | `telegram-intel` | Opt-in read-only BYO-Session Telegram channel leak monitor (hard DM block). |
 | `connector-breaches-hudsonrock` | `hudsonrock` | Opt-in zero-key Hudson Rock Cavalier infostealer exposure companion. |
+| `connector-brand-appstore` | always on | Zero-key Apple App Store brand impersonation monitor (iTunes Search API). |
+| `connector-brand-youtube` | `brand-youtube` | Opt-in YouTube Data API v3 brand impersonation monitor. |
+| `connector-brand-search` | `brand-search` | Opt-in Search API (`Brave`/`Serper`/`Google CSE`) monitor for Google Play, Samsung Store, Instagram, Facebook, and TikTok. |
+| `connector-brand-apify` | `apify` | Opt-in stateless Apify Actor adapter for Instagram, Facebook, TikTok, Google Play, and Meta Ad Library. |
 | `connector-phishing-shodan` | `shodan` | Phishing connector for Shodan. |
 | `connector-breaches-hibp` | `hibp` | Breaches connector for HIBP. |
 | `connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs`, `connector-dns-tlsprobe` | — | Keyless DNS Security workers, one per source, sharing one image. |

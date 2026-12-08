@@ -51,6 +51,12 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
         service="connector-phishing-ctlogs",
     ),
     ConnectorSpec(
+        name="brand-appstore",
+        connector_type="brand_abuse",
+        env_var="CONNECTOR_TOKEN_BRAND_APPSTORE",
+        service="connector-brand-appstore",
+    ),
+    ConnectorSpec(
         name="dns-rdap",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RDAP",
@@ -107,6 +113,24 @@ OPTIONAL_CONNECTORS: tuple[ConnectorSpec, ...] = (
         connector_type="exposure",
         env_var="CONNECTOR_TOKEN_EXPOSURE_ENDPOINTS",
         service="connector-exposure-endpoints",
+    ),
+    ConnectorSpec(
+        name="brand-youtube",
+        connector_type="brand_abuse",
+        env_var="CONNECTOR_TOKEN_BRAND_YOUTUBE",
+        service="connector-brand-youtube",
+    ),
+    ConnectorSpec(
+        name="brand-search",
+        connector_type="brand_abuse",
+        env_var="CONNECTOR_TOKEN_BRAND_SEARCH",
+        service="connector-brand-search",
+    ),
+    ConnectorSpec(
+        name="brand-apify",
+        connector_type="brand_abuse",
+        env_var="CONNECTOR_TOKEN_BRAND_APIFY",
+        service="connector-brand-apify",
     ),
 )
 
