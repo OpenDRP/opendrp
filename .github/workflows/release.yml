@@ -164,6 +164,9 @@ jobs:
           - image: connector-opencti
             context: .
             dockerfile: ./connectors/opencti/Dockerfile
+          - image: connector-ctlogs
+            context: .
+            dockerfile: ./connectors/ctlogs/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -292,6 +295,7 @@ jobs:
         backend frontend connector-dnstwist connector-shodan connector-hibp
         connector-open-feeds
         connector-opencti
+        connector-ctlogs
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read

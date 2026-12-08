@@ -199,6 +199,7 @@ export function humanizeSummary(summary: unknown): string {
 
 const DETECTION_SOURCE_LABELS: Record<string, string> = {
   dnstwist: "Domain look-alike",
+  ctlogs: "Certificate Transparency (crt.sh)",
   shodan_ssl: "Certificate text",
   shodan_title: "Page title",
   shodan_favicon: "Favicon hash",
