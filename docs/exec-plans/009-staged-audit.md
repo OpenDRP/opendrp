@@ -278,7 +278,9 @@ redirect the worker to an internal address?
 **Exit:** the credit arithmetic stated as numbers; the redirect path answered.
 
 #### S14 — HIBP and exposure workers
-**Surface:** `connectors/hibp/main.py`, `connectors/exposure_endpoints/main.py`,
+**Surface:** `connectors/hibp/main.py`, `connectors/hudsonrock/main.py`,
+`connectors/telegram_intel/main.py`, `connectors/telegram_intel/auth.py`,
+`connectors/exposure_endpoints/main.py`,
 `connectors/exposure_endpoints/endpoint_providers.py`,
 `connectors/exposure_endpoints/live_check.py` — 2,871 LOC.
 **Ask:** does the breach lookup batch without exceeding the documented request

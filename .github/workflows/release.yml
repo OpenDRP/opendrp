@@ -170,6 +170,12 @@ jobs:
           - image: connector-github-leaks
             context: .
             dockerfile: ./connectors/github_leaks/Dockerfile
+          - image: connector-telegram-intel
+            context: .
+            dockerfile: ./connectors/telegram_intel/Dockerfile
+          - image: connector-hudsonrock
+            context: .
+            dockerfile: ./connectors/hudsonrock/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -300,6 +306,7 @@ jobs:
         connector-opencti
         connector-ctlogs
         connector-github-leaks
+        connector-telegram-intel connector-hudsonrock
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read
