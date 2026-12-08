@@ -158,6 +158,12 @@ jobs:
           - image: connector-hibp
             context: .
             dockerfile: ./connectors/hibp/Dockerfile
+          - image: connector-telegram-intel
+            context: .
+            dockerfile: ./connectors/telegram_intel/Dockerfile
+          - image: connector-hudsonrock
+            context: .
+            dockerfile: ./connectors/hudsonrock/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -284,6 +290,7 @@ jobs:
       # the matrix that is authoritative; this is the copy the job can iterate.
       RELEASE_IMAGES: >-
         backend frontend connector-dnstwist connector-shodan connector-hibp
+        connector-telegram-intel connector-hudsonrock
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read

@@ -1021,6 +1021,80 @@ services:
     networks:
       - opendrp-connectors
 
+  connector-telegram-intel:
+    # Opt-in Telegram Read-Only Channel Reader (COMPOSE_PROFILES=telegram-intel).
+    profiles: ["telegram-intel"]
+    build:
+      context: .
+      dockerfile: ./connectors/telegram_intel/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-telegram-intel:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-telegram-intel
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: leaks-telegram
+      CONNECTOR_TYPE: leaks
+      CONNECTOR_JOB_TYPE: leaks.telegram
+      CONNECTOR_FINDING_KIND: secret_leak
+      CONNECTOR_ASSET_TYPES: domain,email_account,keyword_domain,brand_name
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_TELEGRAM_INTEL:-}
+      TELEGRAM_INTEL_API_ID: ${TELEGRAM_INTEL_API_ID:-}
+      TELEGRAM_INTEL_API_HASH: ${TELEGRAM_INTEL_API_HASH:-}
+      TELEGRAM_INTEL_SESSION_STRING: ${TELEGRAM_INTEL_SESSION_STRING:-}
+      TELEGRAM_INTEL_CHANNELS: ${TELEGRAM_INTEL_CHANNELS:-}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
+  connector-breaches-hudsonrock:
+    # Opt-in zero-key Hudson Rock infostealer companion (COMPOSE_PROFILES=hudsonrock).
+    profiles: ["hudsonrock"]
+    build:
+      context: .
+      dockerfile: ./connectors/hudsonrock/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-hudsonrock:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-breaches-hudsonrock
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: breaches-hudsonrock
+      CONNECTOR_TYPE: breaches
+      CONNECTOR_JOB_TYPE: breaches.hudsonrock
+      CONNECTOR_FINDING_KIND: breach
+      CONNECTOR_ASSET_TYPES: domain
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_HUDSONROCK:-}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
   connector-breaches-hibp:
     # Keyed: enable with COMPOSE_PROFILES=hibp once HIBP_API_KEY is set.
     profiles: ["hibp"]
