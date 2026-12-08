@@ -11,6 +11,20 @@ with it.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- **Brand Protection Module & Official-Account Suppression** (`Plan 048 / batch-11`):
+  - Added built-in `brand_abuse` generic module (`finding_kind="brand_abuse"`, deduplicated on `(platform, external_id)`) with automatic suppression against active `SuppressionRule`s (`official_app_id`, `official_handle`, `exact_domain`, `domain_suffix`) and platform-specific abuse report links (Apple, Google Play, Samsung, YouTube, Instagram, Facebook, Meta Ads, TikTok).
+  - Enhanced `ModulePage` for `brand_abuse` with platform filter chips, safe clickable `url` / `Report abuse` links, and one-click Analyst+ `Allowlist` button.
+- **Native Apple App Store & YouTube Brand Protection Connectors** (`Plan 048 / batch-11`):
+  - Added always-on zero-key `connectors/brand_appstore/` (`brand-appstore`) querying Apple iTunes Search API with official bundle/seller filtering.
+  - Added opt-in `connectors/brand_youtube/` (`profiles: ["brand-youtube"]`, `BRAND_YOUTUBE_API_KEY`) querying YouTube Data API v3 (`search.list`) with official channel filtering and query budget caps.
+- **Closed Social & App Stores Connectors** (`Plan 048 / batch-12`):
+  - Added opt-in `connectors/brand_search/` (`profiles: ["brand-search"]`) using official Search APIs (`Brave`, `Serper.dev`, or `Google CSE`) for targeted `site:` queries across Google Play, Samsung Galaxy Store, Instagram, Facebook, and TikTok.
+  - Added opt-in `connectors/brand_apify/` (`profiles: ["apify"]`) stateless Apify REST adapter for Instagram, Facebook, TikTok, Google Play, and Meta Ad Library with strict `BRAND_APIFY_MAX_ITEMS` and `BRAND_APIFY_MAX_RUNS` budget bounds.
+
 ## [0.4.1] - 2026-12-08
 
 ### Fixed
