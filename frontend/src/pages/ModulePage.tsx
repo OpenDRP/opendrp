@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, RefreshCw } from "lucide-react";
+import { Boxes, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
 
 import { PaginatedDataTable, type DataTableColumn } from "@/components/DataTable";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +11,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
 import { useModules } from "@/hooks/useModules";
-import { describeApiError } from "@/lib/api";
+import { api, describeApiError } from "@/lib/api";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
 import { updateFindingStatus } from "@/lib/findings";
 import { fetchModuleFindings } from "@/lib/modules";
@@ -32,6 +32,24 @@ const STATUS_VARIANTS: Record<FindingStatus, "default" | "secondary" | "outline"
   investigating: "secondary",
   resolved: "outline",
 };
+
+const BRAND_PLATFORMS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "all", label: "All platforms" },
+  { id: "apple_appstore", label: "Apple App Store" },
+  { id: "google_play", label: "Google Play" },
+  { id: "samsung_store", label: "Samsung Store" },
+  { id: "youtube", label: "YouTube" },
+  { id: "instagram", label: "Instagram" },
+  { id: "facebook", label: "Facebook" },
+  { id: "meta_ads", label: "Meta Ads" },
+  { id: "tiktok", label: "TikTok" },
+];
+
+const APP_STORE_PLATFORMS = new Set(["apple_appstore", "google_play", "samsung_store"]);
+
+function isSafeHttpUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https?:\/\//i.test(value.trim());
+}
 
 /** How a declared field's value is shown in the table. */
 function renderValue(value: unknown): string {
@@ -56,7 +74,8 @@ function fieldLabel(module: RegistryModule, name: string): string {
 function columnsFor(
   module: RegistryModule,
   rows: ModuleFinding[],
-  onStatusChange?: (row: ModuleFinding, status: FindingStatus) => void
+  onStatusChange?: (row: ModuleFinding, status: FindingStatus) => void,
+  onAllowlistBrand?: (row: ModuleFinding) => void
 ): DataTableColumn<ModuleFinding>[] {
   const declared = Object.keys(module.fields);
   const titleField = module.title_field || module.dedup_fields[0] || "";
@@ -80,7 +99,23 @@ function columnsFor(
       key: name,
       title: fieldLabel(module, name),
       minWidth: 140,
-      render: (row) => <span className="break-all">{renderValue(row.payload[name])}</span>,
+      render: (row) => {
+        const val = row.payload[name];
+        if ((name === "url" || name === "report_url" || name === "html_url" || name === "reference_url") && isSafeHttpUrl(val)) {
+          return (
+            <a
+              href={val.trim()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary underline break-all"
+            >
+              {name === "report_url" ? "Report abuse" : val.trim()}
+              <ExternalLink className="w-3 h-3 shrink-0" />
+            </a>
+          );
+        }
+        return <span className="break-all">{renderValue(val)}</span>;
+      },
     })),
   ];
   if (rows.some((row) => row.payload.attributes && Object.keys(row.payload.attributes).length)) {
@@ -148,6 +183,24 @@ function columnsFor(
       render: (row) => <span className="text-xs">{formatDateTime(row.created_at)}</span>,
     },
   );
+  if (module.id === "brand_abuse" && onAllowlistBrand) {
+    columns.push({
+      key: "brand_actions",
+      title: "Allowlist",
+      width: 130,
+      render: (row) => (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onAllowlistBrand(row)}
+          title="Add this official app ID or handle to brand_abuse suppression rules"
+        >
+          <ShieldCheck className="w-3.5 h-3.5 mr-1" />
+          Allowlist
+        </Button>
+      ),
+    });
+  }
   return columns;
 }
 
@@ -155,6 +208,7 @@ export default function ModulePage() {
   const { moduleId = "" } = useParams();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [platformFilter, setPlatformFilter] = useState<string>("all");
 
   const {
     data: registry,
@@ -196,7 +250,44 @@ export default function ModulePage() {
       }),
   });
 
-  const rows = findings?.items || [];
+  const allowlistBrandMut = useMutation({
+    mutationFn: async (row: ModuleFinding) => {
+      const platform = String(row.payload.platform || "").toLowerCase();
+      const pattern = String(row.payload.handle_or_app_id || row.payload.external_id || "").trim();
+      const matchType = APP_STORE_PLATFORMS.has(platform) ? "official_app_id" : "official_handle";
+      await api.post("/suppressions", {
+        scope: "brand_abuse",
+        match_type: matchType,
+        pattern,
+        reason: `Official ${platform || "brand"} asset allowlisted from Brand Protection`,
+        is_active: true,
+        apply_retroactive: false,
+      });
+      await updateFindingStatus(row.id, "resolved");
+    },
+    onSuccess: () => {
+      toast({
+        title: "Added to Brand Protection allowlist",
+        description: "Future scans will suppress this official app or account.",
+      });
+      qc.invalidateQueries({ queryKey: ["module-findings", moduleId] });
+    },
+    onError: (e: any) =>
+      toast({
+        variant: "destructive",
+        title: "Could not add allowlist rule",
+        description: describeApiError(e),
+      }),
+  });
+
+  const allRows = findings?.items || [];
+  const rows = useMemo(() => {
+    if (module?.id !== "brand_abuse" || platformFilter === "all") return allRows;
+    return allRows.filter(
+      (row) => String(row.payload.platform || "").toLowerCase() === platformFilter
+    );
+  }, [allRows, module?.id, platformFilter]);
+
   const columns = useMemo(
     () =>
       module
@@ -206,12 +297,15 @@ export default function ModulePage() {
             // Triage is a write an analyst owns; a viewer sees the state as a badge.
             canTriage
               ? (row, status) => triageMut.mutate({ id: row.id, status })
+              : undefined,
+            canTriage && module.id === "brand_abuse"
+              ? (row) => allowlistBrandMut.mutate(row)
               : undefined
           )
         : [],
     // Recomputing when the page changes keeps the conditional "source
     // attributes" column in step with the rows actually on screen.
-    [module, rows, canTriage, triageMut],
+    [module, rows, canTriage, triageMut, allowlistBrandMut],
   );
 
   if (registryLoading) {
@@ -293,6 +387,22 @@ export default function ModulePage() {
           Refresh
         </Button>
       </div>
+
+      {module.id === "brand_abuse" && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by platform">
+          {BRAND_PLATFORMS.map((plat) => (
+            <Button
+              key={plat.id}
+              type="button"
+              size="sm"
+              variant={platformFilter === plat.id ? "default" : "outline"}
+              onClick={() => setPlatformFilter(plat.id)}
+            >
+              {plat.label}
+            </Button>
+          ))}
+        </div>
+      )}
 
       <PaginatedDataTable<ModuleFinding>
         ariaLabel={`${module.label} findings`}

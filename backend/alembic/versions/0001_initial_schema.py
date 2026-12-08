@@ -170,6 +170,26 @@ _MODULE_SEED = (
         "title_field": "repo_full_name",
         "storage": {"kind": "generic", "adapter": "generic"},
     },
+    {
+        "id": "brand_abuse",
+        "label": "Brand Protection",
+        "description": "Impersonating mobile apps, social accounts, channels, and ads targeting your brand across app stores and social platforms.",
+        "finding_kind": "brand_abuse",
+        "asset_types": ["brand_name", "keyword_title", "domain"],
+        "fields": {
+            "platform": {"type": "str", "required": True, "label": "Platform"},
+            "external_id": {"type": "str", "required": True, "label": "External ID"},
+            "handle_or_app_id": {"type": "str", "required": True, "label": "Handle / App ID"},
+            "display_name": {"type": "str", "required": True, "label": "Display Name"},
+            "publisher_or_owner": {"type": "str", "required": False, "label": "Publisher / Owner"},
+            "url": {"type": "str", "required": True, "label": "URL"},
+            "report_url": {"type": "str", "required": False, "label": "Abuse Report URL"},
+            "summary": {"type": "text", "required": False, "label": "Summary"},
+        },
+        "dedup_fields": ["platform", "external_id"],
+        "title_field": "display_name",
+        "storage": {"kind": "generic", "adapter": "generic"},
+    },
 )
 
 #: The connectors this release ships, one row per job type. ``source`` names the

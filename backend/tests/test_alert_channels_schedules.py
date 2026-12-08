@@ -334,6 +334,7 @@ class TestSettingsRoundTrip:
             "exposure",
             "threat_feeds",
             "leaks",
+            "brand_abuse",
         }
 
     def test_chat_ids_accept_blob_string(self):

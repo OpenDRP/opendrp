@@ -343,6 +343,7 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
                 .all()
             )
             assert [(row["id"], row["finding_kind"]) for row in modules] == [
+                ("brand_abuse", "brand_abuse"),
                 ("breaches", "breach"),
                 ("dns", "dns_observation"),
                 ("exposure", "exposure"),
@@ -870,6 +871,6 @@ async def test_a_database_whose_recorded_revision_vanished_is_adopted(monkeypatc
                 await connection.execute(
                     text("SELECT count(*) FROM drp_modules WHERE builtin IS TRUE")
                 )
-            ).scalar_one() == 6
+            ).scalar_one() == 7
     finally:
         await engine.dispose()

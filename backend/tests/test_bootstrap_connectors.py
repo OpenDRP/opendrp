@@ -30,7 +30,7 @@ upsert_env_values = _MOD.upsert_env_values
 def test_select_connectors_defaults_to_keyless_four_and_rejects_unknown() -> None:
     defaults = select_connectors(None)
     assert [spec.name for spec in defaults] == [spec.name for spec in DEFAULT_CONNECTORS]
-    assert len(defaults) == 6
+    assert len(defaults) == 7
 
     subset = select_connectors(["phishing-dnstwist,breaches-hibp", "phishing-dnstwist"])
     assert [spec.name for spec in subset] == ["phishing-dnstwist", "breaches-hibp"]

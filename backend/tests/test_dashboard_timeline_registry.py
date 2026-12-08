@@ -34,7 +34,7 @@ from app.services.dashboard_timeline import (
 from app.services.module_registry import load_modules
 
 
-async def _declare_generic_module(db, module_id: str = "brand_abuse", label: str = "Brand abuse"):
+async def _declare_generic_module(db, module_id: str = "custom_brand_watch", label: str = "Brand abuse"):
     db.add(
         Module(
             id=module_id,

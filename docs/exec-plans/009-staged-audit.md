@@ -279,6 +279,8 @@ redirect the worker to an internal address?
 
 #### S14 — HIBP and exposure workers
 **Surface:** `connectors/hibp/main.py`, `connectors/hudsonrock/main.py`,
+`connectors/brand_appstore/main.py`, `connectors/brand_youtube/main.py`,
+`connectors/brand_search/main.py`, `connectors/brand_apify/main.py`,
 `connectors/telegram_intel/main.py`, `connectors/telegram_intel/auth.py`,
 `connectors/exposure_endpoints/main.py`,
 `connectors/exposure_endpoints/endpoint_providers.py`,

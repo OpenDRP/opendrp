@@ -184,6 +184,9 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
                     "github-leaks",
                     "telegram-intel",
                     "hudsonrock",
+                    "brand-youtube",
+                    "brand-search",
+                    "apify",
                 }
             ),
             frozenset(
@@ -199,6 +202,9 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
                     "github-leaks",
                     "telegram-intel",
                     "hudsonrock",
+                    "brand-youtube",
+                    "brand-search",
+                    "apify",
                     "backup",
                 }
             ),
@@ -220,6 +226,9 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
                     "github-leaks",
                     "telegram-intel",
                     "hudsonrock",
+                    "brand-youtube",
+                    "brand-search",
+                    "apify",
                 }
             ),
         ),
