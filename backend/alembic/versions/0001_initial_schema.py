@@ -136,6 +136,23 @@ _MODULE_SEED = (
             "adapter": "dns_observation",
         },
     },
+    {
+        "id": "leaks",
+        "label": "Code & Secret Leaks",
+        "description": "Public repository, gist, and channel leak matches mentioning monitored assets alongside secret or config patterns.",
+        "finding_kind": "secret_leak",
+        "asset_types": ["domain", "keyword_domain"],
+        "fields": {
+            "repo_full_name": {"type": "str", "required": True, "label": "Source / Repository"},
+            "file_path": {"type": "str", "required": True, "label": "Path / Channel"},
+            "html_url": {"type": "str", "required": True, "label": "Source URL"},
+            "secret_pattern": {"type": "str", "required": True, "label": "Matched Pattern"},
+            "snippet_redacted": {"type": "text", "required": False, "label": "Redacted Snippet"},
+        },
+        "dedup_fields": ["repo_full_name", "file_path"],
+        "title_field": "repo_full_name",
+        "storage": {"kind": "generic", "adapter": "generic"},
+    },
 )
 
 #: The connectors this release ships, one row per job type. ``source`` names the

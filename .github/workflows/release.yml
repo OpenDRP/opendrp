@@ -158,6 +158,9 @@ jobs:
           - image: connector-hibp
             context: .
             dockerfile: ./connectors/hibp/Dockerfile
+          - image: connector-github-leaks
+            context: .
+            dockerfile: ./connectors/github_leaks/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -284,6 +287,7 @@ jobs:
       # the matrix that is authoritative; this is the copy the job can iterate.
       RELEASE_IMAGES: >-
         backend frontend connector-dnstwist connector-shodan connector-hibp
+        connector-github-leaks
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read
