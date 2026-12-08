@@ -1,5 +1,5 @@
 export type UserRole = "admin" | "analyst" | "viewer";
-export type AssetType = "domain" | "ip_address" | "email_account" | "keyword_domain" | "keyword_title";
+export type AssetType = "domain" | "ip_address" | "email_account" | "keyword_domain" | "keyword_title" | "brand_name";
 export type AssetCriticality = "low" | "medium" | "high" | "critical";
 export type DNSObservationSource = "rdap" | "resolver" | "ctlogs" | "virustotal" | "netlas" | "tlsprobe" | "shodan";
 

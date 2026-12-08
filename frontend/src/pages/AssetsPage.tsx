@@ -33,7 +33,7 @@ import {
 } from "@/components/DataTable";
 import { toast } from "@/components/ui/use-toast";
 
-const ASSET_TYPES: AssetType[] = ["domain", "ip_address", "email_account", "keyword_domain", "keyword_title"];
+const ASSET_TYPES: AssetType[] = ["domain", "ip_address", "email_account", "keyword_domain", "keyword_title", "brand_name"];
 const CRITICALITIES: AssetCriticality[] = ["low", "medium", "high", "critical"];
 
 //: The fields `GET /assets` orders by (AST-48). This list mirrors the server's

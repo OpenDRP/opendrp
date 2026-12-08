@@ -136,6 +136,23 @@ _MODULE_SEED = (
             "adapter": "dns_observation",
         },
     },
+    {
+        "id": "threat_feeds",
+        "label": "Threat Feeds",
+        "description": "Zero-key community threat intelligence and ransomware leak-site matches against monitored assets.",
+        "finding_kind": "threat_feed_match",
+        "asset_types": ["domain", "ip_address", "brand_name", "keyword_domain"],
+        "fields": {
+            "feed": {"type": "str", "required": True, "label": "Feed"},
+            "indicator": {"type": "str", "required": True, "label": "Indicator"},
+            "category": {"type": "str", "required": True, "label": "Category"},
+            "reference_url": {"type": "str", "required": False, "label": "Reference URL"},
+            "summary": {"type": "text", "required": False, "label": "Summary"},
+        },
+        "dedup_fields": ["feed", "indicator"],
+        "title_field": "indicator",
+        "storage": {"kind": "generic", "adapter": "generic"},
+    },
 )
 
 #: The connectors this release ships, one row per job type. ``source`` names the
@@ -384,7 +401,8 @@ def upgrade() -> None:
                 'ip_address',
                 'email_account',
                 'keyword_domain',
-                'keyword_title'
+                'keyword_title',
+                'brand_name'
             );
         EXCEPTION
             WHEN duplicate_object THEN null;
@@ -397,6 +415,7 @@ def upgrade() -> None:
         "email_account",
         "keyword_domain",
         "keyword_title",
+        "brand_name",
         name="asset_type",
         create_type=False,
     )
@@ -1405,6 +1424,7 @@ def downgrade() -> None:
         "email_account",
         "keyword_domain",
         "keyword_title",
+        "brand_name",
         name="asset_type",
     )
     asset_type.drop(op.get_bind(), checkfirst=True)

@@ -326,6 +326,7 @@ const ASSET_TYPE_LABELS: Record<AssetType | string, string> = {
   email_account: "Email account",
   keyword_domain: "Keyword (domain)",
   keyword_title: "Keyword (page title)",
+  brand_name: "Brand name",
 };
 
 export function assetTypeLabel(assetType: string): string {

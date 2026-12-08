@@ -119,7 +119,7 @@ class TestBuiltinModules:
             # Every built-in module writes into its own table through its own
             # adapter; the module identifier is not a table name.
             storage = seeded[module_id]["storage"]
-            assert storage["kind"] == "table"
+            assert storage["kind"] in ("table", "generic")
             assert storage["adapter"] == row["storage"]["adapter"]
         # Named for what it stores, not for the first source that filled it.
         assert seeded["breaches"]["storage"]["table"] == "drp_breaches"
