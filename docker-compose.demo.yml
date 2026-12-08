@@ -114,6 +114,16 @@ services:
     cpus: "0.25"
     logging: *demo-logging
 
+  connector-open-feeds:
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
+  connector-phishing-ctlogs:
+    mem_limit: 128m
+    cpus: "0.25"
+    logging: *demo-logging
+
   connector-phishing-shodan:
     profiles: !reset []
     mem_limit: 128m
