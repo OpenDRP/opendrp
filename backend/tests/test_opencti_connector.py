@@ -8,7 +8,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -184,9 +184,9 @@ async def test_opencti_connector_execute_job_pull_enrich_and_push(monkeypatch):
                 )
 
     with patch.object(mod.httpx, "AsyncClient", FakeAsyncClient):
-        result = await connector.execute_job(
+        findings, result = await connector.run_scan(
             {
-                "id": "job-1",
+                "job_id": "job-1",
                 "assets": {
                     "domains": ["acme.com"],
                     "brand_names": ["Acme"],
@@ -200,8 +200,8 @@ async def test_opencti_connector_execute_job_pull_enrich_and_push(monkeypatch):
     assert result["candidates_checked"] == 1
     assert result["findings_submitted"] == 3
     assert result["pushed"] == 1
-    flat = [item for batch in submitted_batches for item in batch]
-    assert any(item["category"] == "opencti_phishing_enrichment" for item in flat)
+    assert len(findings) == 3
+    assert any(item["category"] == "opencti_phishing_enrichment" for item in findings)
 
 
 @pytest.mark.asyncio
@@ -211,8 +211,10 @@ async def test_opencti_connector_handles_missing_config_and_unreachable(monkeypa
     monkeypatch.delenv("OPENCTI_TOKEN", raising=False)
 
     connector = object.__new__(mod.OpenCTIConnector)
-    connector.submit_findings = AsyncMock()  # type: ignore[method-assign]
-    skipped = await connector.execute_job({"id": "job-2", "assets": {"domains": ["acme.com"]}})
+    skipped_findings, skipped = await connector.run_scan(
+        {"job_id": "job-2", "assets": {"domains": ["acme.com"]}}
+    )
+    assert skipped_findings == []
     assert skipped["status"] == "skipped"
     assert skipped["findings_submitted"] == 0
 
@@ -235,6 +237,9 @@ async def test_opencti_connector_handles_missing_config_and_unreachable(monkeypa
             yield  # pragma: no cover
 
     with patch.object(mod.httpx, "AsyncClient", FailingClient):
-        res = await connector.execute_job({"id": "job-3", "assets": {"domains": ["acme.com"]}})
+        res_findings, res = await connector.run_scan(
+            {"job_id": "job-3", "assets": {"domains": ["acme.com"]}}
+        )
+    assert res_findings == []
     assert res["status"] == "success"
     assert res["findings_submitted"] == 0

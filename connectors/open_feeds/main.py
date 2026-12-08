@@ -17,7 +17,6 @@ byte bound so memory stays predictable even on a 1 GB VPS.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -28,7 +27,6 @@ import httpx
 import structlog
 
 from opendrp_connector import ConnectorBase
-from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 from opendrp_connector.provider import read_head
 
 log = structlog.get_logger()
@@ -259,9 +257,8 @@ class OpenFeedsConnector(ConnectorBase):
     finding_kind = "threat_feed_match"
     asset_types = ["domain", "ip_address", "brand_name", "keyword_domain"]
 
-    async def execute_job(self, job: dict) -> dict:
-        job_id = str(job["id"])
-        assets = job.get("assets") or {}
+    async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
+        assets = work.get("assets") or {}
         domains: list[str] = list(assets.get("domains") or [])
         ips: list[str] = list(assets.get("ips") or [])
         brand_names: list[str] = list(assets.get("brand_names") or [])
@@ -272,7 +269,7 @@ class OpenFeedsConnector(ConnectorBase):
         ]
 
         if not (domains or ips or brand_names or keywords):
-            return {"status": "success", "findings_submitted": 0, "feeds_checked": 0}
+            return [], {"status": "success", "findings_submitted": 0, "feeds_checked": 0}
 
         all_findings: list[dict[str, Any]] = []
         feeds_checked = 0
@@ -324,22 +321,15 @@ class OpenFeedsConnector(ConnectorBase):
                             )
                         )
 
-        submitted = 0
-        for idx in range(0, len(all_findings), DEFAULT_SUBMIT_BATCH):
-            batch = all_findings[idx : idx + DEFAULT_SUBMIT_BATCH]
-            await self.submit_findings(job_id, batch)
-            submitted += len(batch)
-
-        return {
+        return all_findings, {
             "status": "success",
             "feeds_checked": feeds_checked,
-            "findings_submitted": submitted,
+            "findings_submitted": len(all_findings),
         }
 
 
 def main() -> None:
-    connector = OpenFeedsConnector()
-    asyncio.run(connector.run_forever())
+    OpenFeedsConnector().main()
 
 
 if __name__ == "__main__":

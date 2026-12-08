@@ -25,7 +25,6 @@ import httpx
 import structlog
 
 from opendrp_connector import ConnectorBase
-from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 from opendrp_connector.provider import read_head
 
 log = structlog.get_logger()
@@ -130,9 +129,8 @@ class CTLogsPhishingConnector(ConnectorBase):
     finding_kind = "phishing"
     asset_types = ["domain", "keyword_domain"]
 
-    async def execute_job(self, job: dict) -> dict:
-        job_id = str(job["id"])
-        assets = job.get("assets") or {}
+    async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
+        assets = work.get("assets") or {}
         owned_domains = {
             str(d).strip().lower().rstrip(".")
             for d in (assets.get("exclude") or [])
@@ -156,7 +154,7 @@ class CTLogsPhishingConnector(ConnectorBase):
                 keywords.append(val)
 
         if not keywords:
-            return {
+            return [], {
                 "status": "success",
                 "keywords_queried": 0,
                 "findings_submitted": 0,
@@ -185,22 +183,15 @@ class CTLogsPhishingConnector(ConnectorBase):
                         seen_domains.add(dom)
                         all_findings.append(finding)
 
-        submitted = 0
-        for idx in range(0, len(all_findings), DEFAULT_SUBMIT_BATCH):
-            batch = all_findings[idx : idx + DEFAULT_SUBMIT_BATCH]
-            await self.submit_findings(job_id, batch)
-            submitted += len(batch)
-
-        return {
+        return all_findings, {
             "status": "success",
             "keywords_queried": len(keywords),
-            "findings_submitted": submitted,
+            "findings_submitted": len(all_findings),
         }
 
 
 def main() -> None:
-    connector = CTLogsPhishingConnector()
-    asyncio.run(connector.run_forever())
+    CTLogsPhishingConnector().main()
 
 
 if __name__ == "__main__":

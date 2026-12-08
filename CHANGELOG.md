@@ -11,6 +11,16 @@ with it.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-08
+
+### Fixed
+
+- **Wave 2 Connectors `ConnectorBase.run_scan` Contract**:
+  - Updated all 6 Wave 2 connectors (`ctlogs`, `open_feeds`, `opencti`, `github_leaks`, `telegram_intel`, `hudsonrock`) to implement `async def run_scan(self, work) -> tuple[list[dict], dict]` and start via `Connector().main()`, fixing the `NotImplementedError` raised by `ConnectorBase._execute_job` when dispatching live jobs.
+  - Added contract gate `backend/tests/test_connector_run_scan_contract.py` verifying every `ConnectorBase` subclass under `connectors/*/main.py` implements `run_scan`.
+- **Demo Deployment & Connector Bootstrap**:
+  - Added `threat-feeds-open` and `phishing-ctlogs` to `.github/workflows/deploy-demo.yml` and `docker-compose.demo.yml`, and made `scripts/bootstrap_connectors.py --rotate` automatically fall back to `issue` for newly added connectors not yet registered in the database.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added
