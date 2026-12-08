@@ -269,7 +269,7 @@ candidate's evidence stored with provenance and a timestamp?
 
 #### S13 — Shodan and dnstwist workers
 **Surface:** `connectors/shodan/main.py`, `connectors/shodan/live_check.py`,
-`connectors/dnstwist/main.py` — 2,453 LOC.
+`connectors/dnstwist/main.py`, `connectors/ctlogs/main.py` — 2,453 LOC.
 **Ask:** does the favicon fetch stay on the shared bounded reader (the documented
 exception)? Are credits counted per page, and does a retry re-bill? Is the dnstwist
 dataset pinned, and is it fetched at build time rather than per scan? Can a target

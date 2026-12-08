@@ -872,6 +872,39 @@ services:
   # Comment a block out to disconnect that source; the core will simply stop
   # receiving its findings. Toggle a running connector from Settings → Connectors.
   # ---------------------------------------------------------------------------
+  connector-phishing-ctlogs:
+    build:
+      context: .
+      dockerfile: ./connectors/ctlogs/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-ctlogs:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-phishing-ctlogs
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    restart: on-failure:10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      CORE_URL: http://backend:8000
+      CONNECTOR_NAME: phishing-ctlogs
+      CONNECTOR_TYPE: phishing
+      CONNECTOR_JOB_TYPE: phishing.ctlogs
+      CONNECTOR_FINDING_KIND: phishing
+      CONNECTOR_ASSET_TYPES: domain,keyword_domain
+      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_PHISHING_CTLOGS:-}
+      POLL_INTERVAL_SEC: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - opendrp-connectors
+
   connector-phishing-dnstwist:
     build:
       context: .
