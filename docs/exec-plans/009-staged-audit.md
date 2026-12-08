@@ -260,7 +260,8 @@ instead of burning quota? Is a probe failure distinguished from "no certificate"
 
 #### S12 — Intelligence worker
 **Surface:** `connectors/intelligence/main.py`, `connectors/intelligence/providers.py`,
-`connectors/intelligence/live_check.py` — 2,136 LOC.
+`connectors/intelligence/live_check.py`, `connectors/open_feeds/main.py`,
+`connectors/opencti/main.py`, `connectors/github_leaks/main.py` — 2,136 LOC.
 **Ask:** does every provider answer go through the shared bounded reader? Are titles
 and body text truncated before storage, and can binary content reach the database?
 Does a provider error map to the documented code rather than a generic failure? Is a
@@ -269,7 +270,7 @@ candidate's evidence stored with provenance and a timestamp?
 
 #### S13 — Shodan and dnstwist workers
 **Surface:** `connectors/shodan/main.py`, `connectors/shodan/live_check.py`,
-`connectors/dnstwist/main.py` — 2,453 LOC.
+`connectors/dnstwist/main.py`, `connectors/ctlogs/main.py` — 2,453 LOC.
 **Ask:** does the favicon fetch stay on the shared bounded reader (the documented
 exception)? Are credits counted per page, and does a retry re-bill? Is the dnstwist
 dataset pinned, and is it fetched at build time rather than per scan? Can a target
@@ -277,7 +278,9 @@ redirect the worker to an internal address?
 **Exit:** the credit arithmetic stated as numbers; the redirect path answered.
 
 #### S14 — HIBP and exposure workers
-**Surface:** `connectors/hibp/main.py`, `connectors/exposure_endpoints/main.py`,
+**Surface:** `connectors/hibp/main.py`, `connectors/hudsonrock/main.py`,
+`connectors/telegram_intel/main.py`, `connectors/telegram_intel/auth.py`,
+`connectors/exposure_endpoints/main.py`,
 `connectors/exposure_endpoints/endpoint_providers.py`,
 `connectors/exposure_endpoints/live_check.py` — 2,871 LOC.
 **Ask:** does the breach lookup batch without exceeding the documented request

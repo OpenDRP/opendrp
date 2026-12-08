@@ -51,7 +51,8 @@ CREATE TYPE asset_type AS ENUM (
     'ip_address',
     'email_account',
     'keyword_domain',
-    'keyword_title'
+    'keyword_title',
+    'brand_name'
 );
 
 CREATE TYPE user_role AS ENUM (

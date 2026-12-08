@@ -327,7 +327,14 @@ class TestSettingsRoundTrip:
         settings = await SettingsService(db_session).get_singleton()
         with pytest.raises(BadRequestException):
             await SettingsService(db_session).update_settings(settings, SystemSettingsUpdate(schedules={"unknown_module": {"days": [1], "hour": 5, "minute": 0}}))
-        assert set((await db_session.execute(select(Module.id))).scalars().all()) == {"phishing", "breaches", "dns", "exposure"}
+        assert set((await db_session.execute(select(Module.id))).scalars().all()) == {
+            "phishing",
+            "breaches",
+            "dns",
+            "exposure",
+            "threat_feeds",
+            "leaks",
+        }
 
     def test_chat_ids_accept_blob_string(self):
         from app.schemas.settings import SystemSettingsUpdate

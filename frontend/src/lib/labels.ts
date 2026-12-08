@@ -199,6 +199,7 @@ export function humanizeSummary(summary: unknown): string {
 
 const DETECTION_SOURCE_LABELS: Record<string, string> = {
   dnstwist: "Domain look-alike",
+  ctlogs: "Certificate Transparency (crt.sh)",
   shodan_ssl: "Certificate text",
   shodan_title: "Page title",
   shodan_favicon: "Favicon hash",
@@ -326,6 +327,7 @@ const ASSET_TYPE_LABELS: Record<AssetType | string, string> = {
   email_account: "Email account",
   keyword_domain: "Keyword (domain)",
   keyword_title: "Keyword (page title)",
+  brand_name: "Brand name",
 };
 
 export function assetTypeLabel(assetType: string): string {

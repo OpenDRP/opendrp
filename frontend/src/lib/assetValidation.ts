@@ -81,7 +81,7 @@ export function validateAssetValue(assetType: string, value: string): string | n
     if (!raw) return "Invalid email format";
     return EMAIL_RE.test(raw) ? null : "Invalid email format";
   }
-  if (assetType === "keyword_domain" || assetType === "keyword_title") {
+  if (assetType === "keyword_domain" || assetType === "keyword_title" || assetType === "brand_name") {
     if (!raw) return "Keyword cannot be empty";
     if (raw.length > KEYWORD_MAX_LENGTH) {
       return `A keyword must be at most ${KEYWORD_MAX_LENGTH} characters`;

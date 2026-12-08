@@ -431,6 +431,12 @@ Non-production API documentation is available at `/api/docs`, `/api/redoc`, and 
 | `celery-worker-alerts` | — | The durable alert-delivery queue and the daily expiry check, one delivery group at a time, with a 45-second stop grace so a send in flight finishes. |
 | `celery-beat` | — | One-minute scheduler for database-configured scan schedules; it enqueues the 15-second delivery drain and the daily expiry check into the `alerts` queue. |
 | `connector-phishing-dnstwist` | — | Phishing connector for DNSTwist. |
+| `connector-open-feeds` | — | Zero-key community threat feeds connector (URLhaus, OpenPhish, ransomware.live). |
+| `connector-phishing-ctlogs` | — | Zero-key Certificate Transparency (crt.sh) combosquatting connector. |
+| `connector-opencti` | `opencti` | Opt-in OpenCTI hybrid GraphQL connector (pull, enrichment, optional confirmed push). |
+| `connector-github-leaks` | `github-leaks` | Opt-in GitHub Code & Secret Leak search connector with client-side redaction. |
+| `connector-telegram-intel` | `telegram-intel` | Opt-in read-only BYO-Session Telegram channel leak monitor (hard DM block). |
+| `connector-breaches-hudsonrock` | `hudsonrock` | Opt-in zero-key Hudson Rock Cavalier infostealer exposure companion. |
 | `connector-phishing-shodan` | `shodan` | Phishing connector for Shodan. |
 | `connector-breaches-hibp` | `hibp` | Breaches connector for HIBP. |
 | `connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs`, `connector-dns-tlsprobe` | — | Keyless DNS Security workers, one per source, sharing one image. |

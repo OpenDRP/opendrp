@@ -39,6 +39,18 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
         service="connector-phishing-dnstwist",
     ),
     ConnectorSpec(
+        name="threat-feeds-open",
+        connector_type="threat_feeds",
+        env_var="CONNECTOR_TOKEN_OPEN_FEEDS",
+        service="connector-open-feeds",
+    ),
+    ConnectorSpec(
+        name="phishing-ctlogs",
+        connector_type="phishing",
+        env_var="CONNECTOR_TOKEN_PHISHING_CTLOGS",
+        service="connector-phishing-ctlogs",
+    ),
+    ConnectorSpec(
         name="dns-rdap",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RDAP",
