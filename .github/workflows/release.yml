@@ -167,6 +167,9 @@ jobs:
           - image: connector-ctlogs
             context: .
             dockerfile: ./connectors/ctlogs/Dockerfile
+          - image: connector-github-leaks
+            context: .
+            dockerfile: ./connectors/github_leaks/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -296,6 +299,7 @@ jobs:
         connector-open-feeds
         connector-opencti
         connector-ctlogs
+        connector-github-leaks
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read
