@@ -161,6 +161,9 @@ jobs:
           - image: connector-open-feeds
             context: .
             dockerfile: ./connectors/open_feeds/Dockerfile
+          - image: connector-opencti
+            context: .
+            dockerfile: ./connectors/opencti/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -288,6 +291,7 @@ jobs:
       RELEASE_IMAGES: >-
         backend frontend connector-dnstwist connector-shodan connector-hibp
         connector-open-feeds
+        connector-opencti
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read
