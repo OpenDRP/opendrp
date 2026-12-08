@@ -233,7 +233,30 @@ def bootstrap_connectors(
             services_to_recreate.append(spec.service)
             continue
 
-        proc = runner(cmd)
+        try:
+            proc = runner(cmd)
+        except subprocess.CalledProcessError as exc:
+            err_text = f"{exc.stdout or ''}\n{exc.stderr or ''}"
+            if action == "rotate" and "is not registered" in err_text:
+                issue_cmd = [
+                    "docker",
+                    "compose",
+                    "exec",
+                    "-T",
+                    "backend",
+                    "python",
+                    "-m",
+                    "scripts.manage_connector_tokens",
+                    "issue",
+                    spec.name,
+                    "--type",
+                    spec.connector_type,
+                    "--env",
+                    spec.env_var,
+                ]
+                proc = runner(issue_cmd)
+            else:
+                raise
         combined = f"{proc.stdout or ''}\n{proc.stderr or ''}"
         updates[spec.env_var] = extract_token_from_output(combined, spec.env_var)
         issued.append(spec.name)
