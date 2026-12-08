@@ -114,9 +114,9 @@ async def test_ctlogs_connector_skips_short_keywords_and_submits_findings(monkey
             )
 
     with patch.object(mod.httpx, "AsyncClient", FakeClient):
-        result = await connector.execute_job(
+        findings, result = await connector.run_scan(
             {
-                "id": "job-ct-1",
+                "job_id": "job-ct-1",
                 "assets": {
                     "domains": ["acme.com"],
                     "exclude": ["acme.com"],
@@ -132,7 +132,7 @@ async def test_ctlogs_connector_skips_short_keywords_and_submits_findings(monkey
     assert result["keywords_queried"] == 1
     assert result["findings_submitted"] == 1
     assert len(queried_urls) == 1
-    assert submitted[0]["phishing_domain"] == "acme-billing.net"
+    assert findings[0]["phishing_domain"] == "acme-billing.net"
 
 
 @pytest.mark.asyncio

@@ -18,7 +18,6 @@ Hard safety invariants:
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -29,7 +28,6 @@ from typing import Any
 import structlog
 
 from opendrp_connector import ConnectorBase
-from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 
 log = structlog.get_logger()
 
@@ -200,22 +198,21 @@ class TelegramIntelConnector(ConnectorBase):
     finding_kind = "secret_leak"
     asset_types = ["domain", "email_account", "keyword_domain", "brand_name"]
 
-    async def execute_job(self, job: dict) -> dict:
-        job_id = str(job["id"])
+    async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
         api_id_raw = (os.environ.get("TELEGRAM_INTEL_API_ID") or "").strip()
         api_hash = (os.environ.get("TELEGRAM_INTEL_API_HASH") or "").strip()
         session_str = (os.environ.get("TELEGRAM_INTEL_SESSION_STRING") or "").strip()
         channels = parse_channel_allowlist(os.environ.get("TELEGRAM_INTEL_CHANNELS"))
 
         if not (api_id_raw.isdigit() and api_hash and session_str and channels):
-            return {
+            return [], {
                 "status": "skipped",
                 "reason": "TELEGRAM_INTEL_API_ID, API_HASH, SESSION_STRING, and CHANNELS must be configured",
                 "channels_polled": 0,
                 "findings_submitted": 0,
             }
 
-        assets = job.get("assets") or {}
+        assets = work.get("assets") or {}
         domains = list(assets.get("domains") or [])
         emails = list(assets.get("emails") or [])
         brand_names = list(assets.get("brand_names") or [])
@@ -225,7 +222,7 @@ class TelegramIntelConnector(ConnectorBase):
             if isinstance(item, dict) and item.get("type") == "keyword_domain"
         ]
         if not (domains or emails or brand_names or keywords):
-            return {"status": "success", "channels_polled": 0, "findings_submitted": 0}
+            return [], {"status": "success", "channels_polled": 0, "findings_submitted": 0}
 
         from telethon import TelegramClient
         from telethon.errors import FloodWaitError
@@ -293,23 +290,16 @@ class TelegramIntelConnector(ConnectorBase):
 
         save_checkpoints(checkpoints)
 
-        submitted = 0
-        for idx in range(0, len(all_findings), DEFAULT_SUBMIT_BATCH):
-            batch = all_findings[idx : idx + DEFAULT_SUBMIT_BATCH]
-            await self.submit_findings(job_id, batch)
-            submitted += len(batch)
-
-        return {
+        return all_findings, {
             "status": "partial" if flood_wait_seconds is not None else "success",
             "channels_polled": channels_polled,
-            "findings_submitted": submitted,
+            "findings_submitted": len(all_findings),
             "flood_wait_seconds": flood_wait_seconds,
         }
 
 
 def main() -> None:
-    connector = TelegramIntelConnector()
-    asyncio.run(connector.run_forever())
+    TelegramIntelConnector().main()
 
 
 if __name__ == "__main__":

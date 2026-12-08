@@ -19,7 +19,6 @@ import httpx
 import structlog
 
 from opendrp_connector import ConnectorBase
-from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 from opendrp_connector.provider import read_bounded
 
 log = structlog.get_logger()
@@ -167,18 +166,17 @@ class GitHubLeaksConnector(ConnectorBase):
     finding_kind = "secret_leak"
     asset_types = ["domain", "keyword_domain"]
 
-    async def execute_job(self, job: dict) -> dict:
-        job_id = str(job["id"])
+    async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
         token = (os.environ.get("GITHUB_LEAKS_TOKEN") or "").strip()
         if not token:
-            return {
+            return [], {
                 "status": "skipped",
                 "reason": "GITHUB_LEAKS_TOKEN is not configured",
                 "queries_run": 0,
                 "findings_submitted": 0,
             }
 
-        assets = job.get("assets") or {}
+        assets = work.get("assets") or {}
         terms: list[str] = []
         for dom in assets.get("domains") or []:
             cleaned = str(dom).strip().lower()
@@ -195,7 +193,7 @@ class GitHubLeaksConnector(ConnectorBase):
                 terms.append(cleaned)
 
         if not terms:
-            return {"status": "success", "queries_run": 0, "findings_submitted": 0}
+            return [], {"status": "success", "queries_run": 0, "findings_submitted": 0}
 
         plan: list[tuple[str, str, str]] = []
         for term in terms:
@@ -231,23 +229,16 @@ class GitHubLeaksConnector(ConnectorBase):
                     )
                 )
 
-        submitted = 0
-        for idx in range(0, len(all_findings), DEFAULT_SUBMIT_BATCH):
-            batch = all_findings[idx : idx + DEFAULT_SUBMIT_BATCH]
-            await self.submit_findings(job_id, batch)
-            submitted += len(batch)
-
-        return {
+        return all_findings, {
             "status": "partial" if rate_limited else "success",
             "queries_run": queries_run,
             "rate_limited": rate_limited,
-            "findings_submitted": submitted,
+            "findings_submitted": len(all_findings),
         }
 
 
 def main() -> None:
-    connector = GitHubLeaksConnector()
-    asyncio.run(connector.run_forever())
+    GitHubLeaksConnector().main()
 
 
 if __name__ == "__main__":

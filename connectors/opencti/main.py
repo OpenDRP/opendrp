@@ -19,7 +19,6 @@ bound so memory stays bounded.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from typing import Any
@@ -29,7 +28,6 @@ import httpx
 import structlog
 
 from opendrp_connector import ConnectorBase
-from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 from opendrp_connector.provider import read_bounded
 
 log = structlog.get_logger()
@@ -259,12 +257,11 @@ class OpenCTIConnector(ConnectorBase):
     finding_kind = "threat_feed_match"
     asset_types = ["domain", "ip_address", "email_account", "brand_name"]
 
-    async def execute_job(self, job: dict) -> dict:
-        job_id = str(job["id"])
+    async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
         opencti_url = normalize_opencti_base_url(os.environ.get("OPENCTI_URL"))
         opencti_token = (os.environ.get("OPENCTI_TOKEN") or "").strip()
         if not opencti_url or not opencti_token:
-            return {
+            return [], {
                 "status": "skipped",
                 "reason": "OPENCTI_URL and OPENCTI_TOKEN must be configured",
                 "findings_submitted": 0,
@@ -275,7 +272,7 @@ class OpenCTIConnector(ConnectorBase):
             (os.environ.get("OPENCTI_PUSH_CONFIRMED") or "false").strip().lower()
             in ("1", "true", "yes")
         )
-        assets = job.get("assets") or {}
+        assets = work.get("assets") or {}
         search_terms: list[str] = []
         for key in ("domains", "ips", "emails", "brand_names"):
             for val in assets.get(key) or []:
@@ -320,24 +317,17 @@ class OpenCTIConnector(ConnectorBase):
                     if created_id:
                         pushed += 1
 
-        submitted = 0
-        for idx in range(0, len(all_findings), DEFAULT_SUBMIT_BATCH):
-            batch = all_findings[idx : idx + DEFAULT_SUBMIT_BATCH]
-            await self.submit_findings(job_id, batch)
-            submitted += len(batch)
-
-        return {
+        return all_findings, {
             "status": "success",
             "terms_queried": len(search_terms),
             "candidates_checked": len(candidates),
-            "findings_submitted": submitted,
+            "findings_submitted": len(all_findings),
             "pushed": pushed,
         }
 
 
 def main() -> None:
-    connector = OpenCTIConnector()
-    asyncio.run(connector.run_forever())
+    OpenCTIConnector().main()
 
 
 if __name__ == "__main__":

@@ -18,7 +18,6 @@ import httpx
 import structlog
 
 from opendrp_connector import ConnectorBase
-from opendrp_connector.base import DEFAULT_SUBMIT_BATCH
 from opendrp_connector.provider import read_bounded
 
 log = structlog.get_logger()
@@ -89,15 +88,14 @@ class HudsonRockConnector(ConnectorBase):
     finding_kind = "breach"
     asset_types = ["domain"]
 
-    async def execute_job(self, job: dict) -> dict:
-        job_id = str(job["id"])
+    async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
         domains = [
             str(d).strip().lower().rstrip(".")
-            for d in ((job.get("assets") or {}).get("domains") or [])
+            for d in ((work.get("assets") or {}).get("domains") or [])
             if str(d).strip()
         ]
         if not domains:
-            return {"status": "success", "domains_checked": 0, "findings_submitted": 0}
+            return [], {"status": "success", "domains_checked": 0, "findings_submitted": 0}
 
         findings: list[dict[str, Any]] = []
         async with httpx.AsyncClient(
@@ -114,22 +112,15 @@ class HudsonRockConnector(ConnectorBase):
                     if finding is not None:
                         findings.append(finding)
 
-        submitted = 0
-        for idx in range(0, len(findings), DEFAULT_SUBMIT_BATCH):
-            batch = findings[idx : idx + DEFAULT_SUBMIT_BATCH]
-            await self.submit_findings(job_id, batch)
-            submitted += len(batch)
-
-        return {
+        return findings, {
             "status": "success",
             "domains_checked": len(domains),
-            "findings_submitted": submitted,
+            "findings_submitted": len(findings),
         }
 
 
 def main() -> None:
-    connector = HudsonRockConnector()
-    asyncio.run(connector.run_forever())
+    HudsonRockConnector().main()
 
 
 if __name__ == "__main__":

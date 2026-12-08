@@ -98,14 +98,11 @@ async def test_github_leaks_connector_handles_missing_token_and_rate_limit(monke
     monkeypatch.delenv("GITHUB_LEAKS_TOKEN", raising=False)
 
     connector = object.__new__(mod.GitHubLeaksConnector)
-    submitted: list[dict] = []
 
-    async def fake_submit(job_id: str, batch: list[dict]):
-        submitted.extend(batch)
-
-    connector.submit_findings = fake_submit  # type: ignore[method-assign]
-
-    skipped = await connector.execute_job({"id": "job-gh-1", "assets": {"domains": ["acme.com"]}})
+    skipped_findings, skipped = await connector.run_scan(
+        {"job_id": "job-gh-1", "assets": {"domains": ["acme.com"]}}
+    )
+    assert skipped_findings == []
     assert skipped["status"] == "skipped"
     assert skipped["findings_submitted"] == 0
 
@@ -144,13 +141,15 @@ async def test_github_leaks_connector_handles_missing_token_and_rate_limit(monke
                 yield _FakeStreamResponse(429, {"message": "rate limit"}, headers={"Retry-After": "60"})
 
     with patch.object(mod.httpx, "AsyncClient", RateLimitedClient):
-        res = await connector.execute_job({"id": "job-gh-2", "assets": {"domains": ["acme.com"]}})
+        findings, res = await connector.run_scan(
+            {"job_id": "job-gh-2", "assets": {"domains": ["acme.com"]}}
+        )
 
     assert res["status"] == "partial"
     assert res["rate_limited"] is True
     assert res["findings_submitted"] == 1
-    assert len(submitted) == 1
-    assert "topsecret999" not in submitted[0]["snippet_redacted"]
+    assert len(findings) == 1
+    assert "topsecret999" not in findings[0]["snippet_redacted"]
 
 
 @pytest.mark.asyncio

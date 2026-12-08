@@ -114,7 +114,10 @@ async def test_telegram_intel_skips_when_unconfigured(monkeypatch):
         monkeypatch.delenv(var, raising=False)
 
     connector = object.__new__(mod.TelegramIntelConnector)
-    res = await connector.execute_job({"id": "job-tg-1", "assets": {"domains": ["acme.com"]}})
+    tg_findings, res = await connector.run_scan(
+        {"job_id": "job-tg-1", "assets": {"domains": ["acme.com"]}}
+    )
+    assert tg_findings == []
     assert res["status"] == "skipped"
     assert res["findings_submitted"] == 0
 
@@ -136,12 +139,6 @@ async def test_hudsonrock_connector_parses_and_submits_stealer_log(monkeypatch):
     assert mod.parse_hudsonrock_domain_response("clean.example", {"employees": 0, "users": 0}) is None
 
     connector = object.__new__(mod.HudsonRockConnector)
-    submitted: list[dict] = []
-
-    async def fake_submit(job_id: str, batch: list[dict]):
-        submitted.extend(batch)
-
-    connector.submit_findings = fake_submit  # type: ignore[method-assign]
 
     class FakeClient:
         def __init__(self, *args, **kwargs):
@@ -161,14 +158,14 @@ async def test_hudsonrock_connector_parses_and_submits_stealer_log(monkeypatch):
             )
 
     with patch.object(mod.httpx, "AsyncClient", FakeClient):
-        res = await connector.execute_job(
-            {"id": "job-hr-1", "assets": {"domains": ["acme.com"]}}
+        findings, res = await connector.run_scan(
+            {"job_id": "job-hr-1", "assets": {"domains": ["acme.com"]}}
         )
 
     assert res["status"] == "success"
     assert res["domains_checked"] == 1
     assert res["findings_submitted"] == 1
-    assert len(submitted) == 1
-    assert submitted[0]["exposure_kind"] == "stealer_log"
-    assert submitted[0]["pwn_count"] == 16
-    assert submitted[0]["breach_name"] == "hudsonrock-infostealer-acme.com"
+    assert len(findings) == 1
+    assert findings[0]["exposure_kind"] == "stealer_log"
+    assert findings[0]["pwn_count"] == 16
+    assert findings[0]["breach_name"] == "hudsonrock-infostealer-acme.com"
