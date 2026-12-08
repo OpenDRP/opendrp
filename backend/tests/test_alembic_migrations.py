@@ -346,7 +346,9 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
                 ("breaches", "breach"),
                 ("dns", "dns_observation"),
                 ("exposure", "exposure"),
+                ("leaks", "secret_leak"),
                 ("phishing", "phishing"),
+                ("threat_feeds", "threat_feed_match"),
             ]
             # Every seeded value, not just the ids: a module row is data the core
             # dispatches on (``storage.adapter`` selects the write path, and
@@ -868,6 +870,6 @@ async def test_a_database_whose_recorded_revision_vanished_is_adopted(monkeypatc
                 await connection.execute(
                     text("SELECT count(*) FROM drp_modules WHERE builtin IS TRUE")
                 )
-            ).scalar_one() == 4
+            ).scalar_one() == 6
     finally:
         await engine.dispose()

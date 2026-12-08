@@ -95,6 +95,9 @@ BUILTIN_MODULE_DEFINITIONS: tuple[dict, ...] = (
         },
         "dedup_fields": ["feed", "indicator"],
         "title_field": "indicator",
+        "storage": {"kind": "generic", "adapter": "generic"},
+    },
+    {
         "id": "leaks",
         "label": "Code & Secret Leaks",
         "description": "Public repository, gist, and channel leak matches mentioning monitored assets alongside secret or config patterns.",

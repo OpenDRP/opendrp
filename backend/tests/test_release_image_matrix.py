@@ -42,6 +42,12 @@ def _compose_config() -> dict[str, object]:
         "connector-dnstwist": (".", "./connectors/dnstwist/Dockerfile"),
         "connector-shodan": (".", "./connectors/shodan/Dockerfile"),
         "connector-hibp": (".", "./connectors/hibp/Dockerfile"),
+        "connector-open-feeds": (".", "./connectors/open_feeds/Dockerfile"),
+        "connector-opencti": (".", "./connectors/opencti/Dockerfile"),
+        "connector-ctlogs": (".", "./connectors/ctlogs/Dockerfile"),
+        "connector-github-leaks": (".", "./connectors/github_leaks/Dockerfile"),
+        "connector-telegram-intel": (".", "./connectors/telegram_intel/Dockerfile"),
+        "connector-hudsonrock": (".", "./connectors/hudsonrock/Dockerfile"),
         "connector-dns-security": (".", "./connectors/dns_security/Dockerfile"),
         "connector-intelligence": (".", "connectors/intelligence/Dockerfile"),
         # Both endpoint workers (`connector-exposure-netlas-endpoints` and
