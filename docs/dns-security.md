@@ -413,35 +413,6 @@ R1 its confidence bonus: the address was named by an index that also stated the
 certificate it serves. Reporting an address without that statement does not earn it, so
 confidence still counts *confirmations* rather than sources.
 
-### Verdicts and scope exceptions
-
-The review workflow is what keeps this usable in an estate with CDNs and partner
-appliances. Only sightings a rule left as `candidate` are queued for, so any judgement
-survives every later sweep:
-
-* `GET /api/v1/dns/certificates` lists certificates with their sightings
-  (`foreign_only`, `verdict`, `page`, `size`).
-* `PATCH /api/v1/dns/certificates/sightings/{sighting_id}` records a verdict — `candidate`,
-  `expected`, `shared_infrastructure`, `confirmed_foreign` or `rejected` — and is
-  written to the audit trail as `tls.sighting.<verdict>`.
-* `GET|POST /api/v1/dns/certificate-exceptions` and
-  `DELETE /api/v1/dns/certificate-exceptions/{exception_id}` manage the identities a rule must
-  not alert on, matched by `fingerprint`, `spki`, `ip`, `asn` or `issuer`, with a reason
-  and an optional end date. An expired exception stops applying on its own rather than
-  needing somebody to remember it. Adding and removing one is administrator-only and
-  recorded as `tls.exception.added` / `tls.exception.removed`.
-
-The DNS Security page shows the certificate list above the job table, with the address,
-the organisation and the signals behind the score on the row, and names what a verdict
-means before it is recorded. The unverified case is shown as it is: a certificate
-someone else indexed is evidence that the certificate exists, not that it is deployed.
-
-Retention is `TLS_CERTIFICATE_RETENTION_DAYS` (default 365). An identity outlives the
-sightings that reference it only while one of them remains, and a sighting row
-cascades with its identity; the raw provider evidence in
-`dns_security_observations` is governed by the DNS retention window instead, so
-triaging a certificate never depends on keeping the observations that produced it.
-
 ## Inventory display and deletion
 
 The observations API expands each resolver RRset into one row per record value
