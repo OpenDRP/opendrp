@@ -695,7 +695,7 @@ inventory below lists:
 | **No `git` binary** | 3 | 0 | the three scratch-repository tests in `tests/test_tracked_sources_gate.py` | Any host with `git` on `PATH`, which is every CI runner |
 | **No POSIX shell** | 1 | 0 | `tests/test_backup_scripts.py`, which runs `scripts/backup.sh` and `scripts/verify_restore.sh` under `sh` | Any Linux host or CI runner, and Windows with Git for Windows on `PATH`; the backup paths themselves are exercised in the `production-integration` job, which runs the scripts in `postgres:17-alpine` |
 | **The checkout root is the filesystem root** | 1 | 0 | `tests/test_release_image_matrix.py::test_matrix_paths_cannot_escape_the_repository`, which needs a checkout root that has a parent | A checkout below `/`: CI clones into a workspace directory, and only a mount whose root is `/` removes the parent |
-| **Total** | 57 | 16 | every site the suite can turn into a skip | — |
+| **Total** | 56 | 14 | every site the suite can turn into a skip | — |
 
 Those counts describe one host on one date, not the tree: a broker and PostgreSQL
 turn twelve of the sixteen into ordinary passes, and only the symlink group is
