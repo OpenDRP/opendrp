@@ -8,11 +8,6 @@ from app.models.audit import AuditArchive, AuditChain, AuditLog
 from app.models.finding import Finding
 from app.models.dns_observation import DNSObservation
 from app.models.dns_expiry_monitor import DNSExpiryMonitor
-from app.models.tls_certificate import (
-    CertificateScopeException,
-    TLSCertificateIdentity,
-    TLSCertificateSighting,
-)
 from app.models.job import Job, JobStatus, JobType, ScheduleOccurrence
 from app.models.module import Module
 from app.models.phishing import PhishingCandidateSignal, PhishingDomain
@@ -37,9 +32,6 @@ __all__ = [
     "Finding",
     "DNSObservation",
     "DNSExpiryMonitor",
-    "TLSCertificateIdentity",
-    "TLSCertificateSighting",
-    "CertificateScopeException",
     "SourceObservation",
     "User",
     "UserRole",

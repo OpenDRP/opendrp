@@ -32,9 +32,6 @@ import type {
   BreachDomainVerificationStarted,
   BreachList,
   BreachProviderReadiness,
-  CertificateExceptionKind,
-  CertificateScopeException,
-  CertificateScopeExceptionCreated,
   Connector,
   ConnectorHealthResponse,
   DNSObservation,
@@ -67,9 +64,6 @@ import type {
   SuppressionRule,
   SuppressionScope,
   SystemSettings,
-  TLSCertificate,
-  TLSSightingReview,
-  TLSSightingVerdict,
   TelegramChatValidationResponse,
   ThreatStatus,
   TokenResponse,
@@ -506,30 +500,6 @@ export const endpoints = {
     api.post<PromotedAsset>(`/dns/observations/${id}/asset`, { target }).then((r) => r.data),
   deleteDNSObservation: (id: string, value?: string | null) =>
     api.delete<void>(`/dns/observations/${id}`, { params: { value } }).then(() => undefined),
-  listTLSCertificates: (params: { verdict?: TLSSightingVerdict; foreign_only?: boolean; page?: number; size?: number }) =>
-    api
-      .get<Paginated<TLSCertificate>>("/dns/certificates", { params })
-      .then((r) => r.data),
-  reviewTLSSighting: (sightingId: string, payload: { verdict: TLSSightingVerdict; note?: string | null }) =>
-    api
-      .patch<TLSSightingReview>(
-        `/dns/certificates/sightings/${sightingId}`,
-        payload,
-      )
-      .then((r) => r.data),
-  listCertificateExceptions: () =>
-    api.get<CertificateScopeException[]>("/dns/certificate-exceptions").then((r) => r.data),
-  createCertificateException: (payload: {
-    match_kind: CertificateExceptionKind;
-    match_value: string;
-    reason?: string | null;
-    expires_at?: string | null;
-  }) =>
-    api
-      .post<CertificateScopeExceptionCreated>("/dns/certificate-exceptions", payload)
-      .then((r) => r.data),
-  deleteCertificateException: (id: string) =>
-    api.delete<void>(`/dns/certificate-exceptions/${id}`).then(() => undefined),
   connectorsHealth: () => api.get<ConnectorHealthResponse>("/connectors/health").then((r) => r.data),
   listAssets: (params: QueryParams) =>
     api.get<Paginated<Asset>>("/assets", { params }).then((r) => r.data),

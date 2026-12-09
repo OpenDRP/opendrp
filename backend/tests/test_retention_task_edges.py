@@ -24,7 +24,6 @@ from app.core.audit import AuditLog
 from app.core.config import settings
 from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
 from app.models.report import Report, ReportArtifactCleanup
-from app.models.tls_certificate import TLSCertificateIdentity
 from app.tasks import retention_tasks as rt
 
 
@@ -253,28 +252,6 @@ async def test_a_chain_backlog_deeper_than_the_cap_is_reported_truncated(db_sess
 
 
 @pytest.mark.asyncio
-async def test_an_identity_backlog_deeper_than_the_cap_is_reported_truncated(db_session, monkeypatch, narrow_run):
-    monkeypatch.setattr(settings, "TLS_CERTIFICATE_RETENTION_DAYS", 365)
-    for fingerprint in ("a" * 64, "b" * 64):
-        db_session.add(
-            TLSCertificateIdentity(
-                fingerprint_sha256=fingerprint,
-                origin="ct",
-                first_seen_at=_old(400),
-                last_seen_at=_old(400),
-                san_dns=[],
-            )
-        )
-    await db_session.commit()
-
-    results = await rt.purge_expired_certificate_evidence(db_session, now=now())
-
-    assert results["tls_certificate_identities"].deleted_rows == 1
-    assert results["tls_certificate_identities"].truncated is True
-    assert len(list((await db_session.execute(select(TLSCertificateIdentity))).scalars())) == 1
-
-
-@pytest.mark.asyncio
 async def test_alert_history_can_be_switched_off_and_reports_its_own_truncation(db_session, monkeypatch, narrow_run):
     """A deployment that keeps alert history for its own reasons must not lose it."""
     monkeypatch.setattr(settings, "ALERT_HISTORY_RETENTION_DAYS", 0)
@@ -312,15 +289,17 @@ async def test_a_truncated_run_says_so_on_its_audit_row(db_session, monkeypatch,
     """The row is read by whoever asks "is retention keeping up", so it must carry it."""
     monkeypatch.setattr(settings, "AUDIT_RETENTION_DAYS", 0)
     monkeypatch.setattr(settings, "REPORT_RETENTION_DAYS", 0)
-    monkeypatch.setattr(settings, "TLS_CERTIFICATE_RETENTION_DAYS", 365)
-    for fingerprint in ("c" * 64, "d" * 64):
+    monkeypatch.setattr(settings, "ALERT_HISTORY_RETENTION_DAYS", 90)
+    for _ in range(2):
         db_session.add(
-            TLSCertificateIdentity(
-                fingerprint_sha256=fingerprint,
-                origin="ct",
-                first_seen_at=_old(400),
-                last_seen_at=_old(400),
-                san_dns=[],
+            AlertDelivery(
+                channel="telegram",
+                target="1234",
+                threat_type="phishing",
+                payload={},
+                status=AlertDeliveryStatus.sent,
+                created_at=_old(200),
+                updated_at=_old(200),
             )
         )
     await db_session.commit()
@@ -332,7 +311,7 @@ async def test_a_truncated_run_says_so_on_its_audit_row(db_session, monkeypatch,
         await db_session.execute(select(AuditLog).where(AuditLog.action == rt.ACTION_RETENTION_PURGED))
     ).scalars().one()
     assert row.details["truncated"] is True
-    assert row.details["tables"]["tls_certificate_identities"]["truncated"] is True
+    assert row.details["tables"]["alert_deliveries"]["truncated"] is True
 
 
 @pytest.mark.asyncio
@@ -342,7 +321,6 @@ async def test_a_failed_audit_write_does_not_turn_a_finished_sweep_into_a_failur
     """
     monkeypatch.setattr(settings, "AUDIT_RETENTION_DAYS", 0)
     monkeypatch.setattr(settings, "REPORT_RETENTION_DAYS", 0)
-    monkeypatch.setattr(settings, "TLS_CERTIFICATE_RETENTION_DAYS", 0)
 
     async def broken_emit(_results):
         raise RuntimeError("audit chain is locked")

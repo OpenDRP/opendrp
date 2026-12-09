@@ -283,9 +283,6 @@ def test_the_four_tables_the_audit_missed_are_described() -> None:
     """
     reference, _ = _reference_schema()
     for name in (
-        "certificate_scope_exceptions",
         "phishing_candidate_signals",
-        "tls_certificate_identities",
-        "tls_certificate_sightings",
     ):
         assert name in reference

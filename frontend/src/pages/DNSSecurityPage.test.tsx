@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import DNSSecurityPage, { DNS_SOURCES, DNS_SOURCE_LABELS } from "@/pages/DNSSecurityPage";
 import { useAuthStore } from "@/store/auth";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), scan: vi.fn(), cleanup: vi.fn(), health: vi.fn(), promote: vi.fn(), remove: vi.fn(), certs: vi.fn(), exceptions: vi.fn(), toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), scan: vi.fn(), cleanup: vi.fn(), health: vi.fn(), promote: vi.fn(), remove: vi.fn(), toast: vi.fn() }));
 vi.mock("@/lib/api", () => ({
-  endpoints: { listDNSObservations: mocks.list, scanDNSSecurity: mocks.scan, cleanOrphanDNSObservations: mocks.cleanup, connectorsHealth: mocks.health, promoteDNSObservation: mocks.promote, deleteDNSObservation: mocks.remove, listTLSCertificates: mocks.certs, listCertificateExceptions: mocks.exceptions },
+  endpoints: { listDNSObservations: mocks.list, scanDNSSecurity: mocks.scan, cleanOrphanDNSObservations: mocks.cleanup, connectorsHealth: mocks.health, promoteDNSObservation: mocks.promote, deleteDNSObservation: mocks.remove },
   describeApiError: (error: Error) => error.message,
 }));
 vi.mock("@/hooks/useModuleJobTypes", () => ({ useModuleJobTypes: () => ["dns.resolver"] }));
@@ -27,8 +27,6 @@ describe("DNSSecurityPage", () => {
     mocks.health.mockResolvedValue({ items: [{ name: "dns-resolver", connector_type: "dns", status: "enabled", health: "healthy" }] });
     mocks.scan.mockResolvedValue({ status: "scheduled", job_ids: ["job-1"], offline_connectors: [] });
     mocks.cleanup.mockResolvedValue({ deleted: 2 });
-    mocks.certs.mockResolvedValue({ items: [], total: 0, page: 1, size: 25, pages: 0 });
-    mocks.exceptions.mockResolvedValue([]);
   });
 
   it("uses a primary Rescan button and reports queued rather than started jobs", async () => {

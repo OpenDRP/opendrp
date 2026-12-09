@@ -323,45 +323,6 @@ const cases: Case[] = [
     call: () => endpoints.deleteDNSObservation(id, "mail.example.com"),
   },
   {
-    name: "listTLSCertificates",
-    method: "get",
-    url: "/dns/certificates",
-    params: { verdict: "confirmed_foreign", foreign_only: true, page: 1, size: 20 },
-    call: () =>
-      endpoints.listTLSCertificates({ verdict: "confirmed_foreign", foreign_only: true, page: 1, size: 20 }),
-  },
-  {
-    name: "reviewTLSSighting",
-    method: "patch",
-    url: `/dns/certificates/sightings/${id}`,
-    body: { verdict: "expected", note: "our CDN" },
-    call: () => endpoints.reviewTLSSighting(id, { verdict: "expected", note: "our CDN" }),
-  },
-  {
-    name: "listCertificateExceptions",
-    method: "get",
-    url: "/dns/certificate-exceptions",
-    call: () => endpoints.listCertificateExceptions(),
-  },
-  {
-    name: "createCertificateException",
-    method: "post",
-    url: "/dns/certificate-exceptions",
-    body: { match_kind: "fingerprint", match_value: "ab".repeat(32), reason: "our CDN" },
-    call: () =>
-      endpoints.createCertificateException({
-        match_kind: "fingerprint",
-        match_value: "ab".repeat(32),
-        reason: "our CDN",
-      }),
-  },
-  {
-    name: "deleteCertificateException",
-    method: "delete",
-    url: `/dns/certificate-exceptions/${id}`,
-    call: () => endpoints.deleteCertificateException(id),
-  },
-  {
     name: "connectorsHealth",
     method: "get",
     url: "/connectors/health",
