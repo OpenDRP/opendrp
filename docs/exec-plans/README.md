@@ -57,6 +57,7 @@ They are working records, not operator guidance. The maintained pages are under
 | [045-ops-ergonomics-and-ui-polish.md](045-ops-ergonomics-and-ui-polish.md) | done | Projects TLS certificates immediately on DNS batch ingestion, adds Docker subnet overlap detection to `setup.py`, and polishes Phishing Signals modal, Jobs Details modal, and Telegram settings visibility. |
 | [046-targeted-audit-and-hardening.md](046-targeted-audit-and-hardening.md) | done | Targeted three-stage audit and hardening pass: (1) Postgres/asyncpg schema parity and connector/Celery runtime integration, (2) Auth/MFA/SSRF security review and PR #69 landing, (3) backend CI speedup, accepted-risks review, and one-command connector token bootstrap. |
 | [047-demo-deployment-and-cd.md](047-demo-deployment-and-cd.md) | done | Small-VPS (1 vCPU / 1 GB RAM / 20 GB SSD) `docker-compose.demo.yml` overlay, read-only one-click `DEMO_MODE` viewer login, Caddy HTTPS runbook, and GitHub Actions SSH CD workflow. |
+| [048-smb-drp-roadmap/README.md](048-smb-drp-roadmap/README.md) | planned | Four-wave, 14-PR Pareto (80/20) roadmap from `v0.2.6` to SMB-ready `v1.0.0`: Actionable Core (allowlist/bulk triage, SPF/DMARC/takeover/MX, Slack/Teams/webhooks, takedown kit, `urlscan.io`), Hybrid Feeds & Leaks (zero-key feeds + `OpenCTI`, CT-logs combosquatting, GitHub leaks, read-only BYO-Session Telegram reader), Brand Abuse (native App Store/YouTube + Search API + `Apify`), and SMB Polish (API tokens, CSV/STIX/weekly PDF, OIDC, onboarding wizard). |
 
 ## Writing the next one
 

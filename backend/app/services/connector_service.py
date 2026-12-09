@@ -1124,6 +1124,7 @@ class ConnectorService:
         emails: list[str] = []
         keyword_domains: list[dict] = []
         keyword_titles: list[str] = []
+        brand_names: list[str] = []
         exclude: list[str] = []
         for asset_type, raw_value in rows:
             # Deliberately the value as stored. The connector scans what the
@@ -1157,6 +1158,10 @@ class ConnectorService:
                 AssetType.keyword_title.value
             ):
                 keyword_titles.append(value)
+            elif at == AssetType.brand_name.value and _wants(
+                AssetType.brand_name.value
+            ):
+                brand_names.append(value)
             elif at == AssetType.ip_address.value and _wants(
                 AssetType.ip_address.value
             ):
@@ -1196,6 +1201,7 @@ class ConnectorService:
             "emails": emails,
             "keyword_domains": keyword_domains,
             "keyword_titles": keyword_titles,
+            "brand_names": brand_names,
             "exclude": exclude,
             "candidates": candidates,
         }

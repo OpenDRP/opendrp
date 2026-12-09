@@ -238,6 +238,16 @@ async def _phishing(db, connector, finding, job_id, module_spec):
             select(PhishingDomain).where(PhishingDomain.phishing_domain == domain)
         )
     ).scalar_one_or_none()
+    if row is None:
+        from app.services.suppression_service import find_matching_phishing_rule
+
+        matched_rule = await find_matching_phishing_rule(
+            db,
+            domain=domain,
+            ip_address=finding.get("ip_address"),
+        )
+        if matched_rule is not None:
+            return "unchanged"
     created = row is None
     # The fields a revision is reported for are copied out *before* the row is
     # touched: the arrival rule compares what the platform already stored with what
@@ -532,8 +542,37 @@ async def _breach(db, connector, finding, job_id, module_spec):
     return "unchanged"
 
 
+_BRAND_ABUSE_REPORT_URLS: dict[str, str] = {
+    "apple_appstore": "https://www.apple.com/legal/internet-services/itunes/appstorenotices/",
+    "google_play": "https://support.google.com/legal/troubleshooter/1114905",
+    "samsung_store": "https://seller.samsungapps.com/help/termsAndConditions.as",
+    "youtube": "https://support.google.com/youtube/answer/2801947",
+    "instagram": "https://www.facebook.com/help/contact/1409697672616547",
+    "facebook": "https://www.facebook.com/help/contact/1409697672616547",
+    "meta_ads": "https://www.facebook.com/help/contact/1409697672616547",
+    "tiktok": "https://www.tiktok.com/legal/report/Trademark",
+}
+
+
 async def _generic(db, connector, finding, job_id, module_spec):
     source = source_identity(connector)
+    if module_spec.id == "brand_abuse":
+        from app.services.suppression_service import find_matching_brand_abuse_rule
+
+        suppressed = await find_matching_brand_abuse_rule(
+            db,
+            handle_or_app_id=finding.get("handle_or_app_id"),
+            external_id=finding.get("external_id"),
+            publisher_or_owner=finding.get("publisher_or_owner"),
+            url=finding.get("url"),
+        )
+        if suppressed is not None:
+            return "unchanged"
+        if not finding.get("report_url"):
+            platform_key = str(finding.get("platform") or "").strip().lower()
+            default_report = _BRAND_ABUSE_REPORT_URLS.get(platform_key)
+            if default_report:
+                finding = {**finding, "report_url": default_report}
     key = declared_dedup_key(module_spec, finding)
     if not key or set(key.split("|")) == {""}:
         raise ValueError("missing_dedup_key")

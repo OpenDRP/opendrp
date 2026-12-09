@@ -11,6 +11,83 @@ with it.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- **Service API Tokens** (`Plan 048 / batch-13`):
+  - Added `service_api_tokens` table storing PBKDF2-HMAC-SHA256 digests, display prefixes (`odrp_...`), least-privilege scopes (`viewer` / `analyst`), optional expiry, and revocation timestamps.
+  - Added admin endpoints `GET / POST /api/v1/api-tokens` and `DELETE /api/v1/api-tokens/{token_id}` with full audit trail, and enabled `Authorization: Bearer odrp_...` and `X-API-Key: odrp_...` authentication for SIEM/SOAR/BI automation.
+- **Bounded CSV, JSON & STIX 2.1 Exports** (`Plan 048 / batch-13`):
+  - Added `GET /api/v1/exports/{dataset}?format=csv|json` for `phishing`, `breaches`, `assets`, `dns`, `brand_abuse`, and `audit_log` (admin-only) with OWASP CSV formula-injection neutralization.
+  - Added `GET /api/v1/exports/stix` exporting confirmed phishing domains and threat-feed matches as a STIX 2.1 Bundle.
+- **Scheduled Weekly Executive Summary PDF Digest** (`Plan 048 / batch-13`):
+  - Added `send_weekly_executive_digest` Celery task (Mondays `07:00 UTC`, `reports` queue) with an idempotent Redis `NX` dedup guard per ISO week.
+- **Generic OIDC / SSO with PKCE** (`Plan 048 / batch-14`):
+  - Added standard Authorization Code + PKCE (`S256`) client (`GET /api/v1/auth/oidc/config`, `GET /api/v1/auth/oidc/login`, `POST /api/v1/auth/oidc/callback`) with single-use `state` + `nonce`, JWKS verification, SSRF `ensure_allowed` guards, `OIDC_GROUP_ROLE_MAP` role mapping, and dynamic SSO login button on `LoginPage`.
+- **2-Minute Guided Onboarding Wizard** (`Plan 048 / batch-14`):
+  - Added `POST /api/v1/assets/quick-onboard` (Analyst+) deriving suggested `brand_name` and `keyword_domain` from `primary_domain` and registering assets idempotently, paired with the Quick-Start form on `OnboardingPage`.
+
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- **Brand Protection Module & Official-Account Suppression** (`Plan 048 / batch-11`):
+  - Added built-in `brand_abuse` generic module (`finding_kind="brand_abuse"`, deduplicated on `(platform, external_id)`) with automatic suppression against active `SuppressionRule`s (`official_app_id`, `official_handle`, `exact_domain`, `domain_suffix`) and platform-specific abuse report links (Apple, Google Play, Samsung, YouTube, Instagram, Facebook, Meta Ads, TikTok).
+  - Enhanced `ModulePage` for `brand_abuse` with platform filter chips, safe clickable `url` / `Report abuse` links, and one-click Analyst+ `Allowlist` button.
+- **Native Apple App Store & YouTube Brand Protection Connectors** (`Plan 048 / batch-11`):
+  - Added always-on zero-key `connectors/brand_appstore/` (`brand-appstore`) querying Apple iTunes Search API with official bundle/seller filtering.
+  - Added opt-in `connectors/brand_youtube/` (`profiles: ["brand-youtube"]`, `BRAND_YOUTUBE_API_KEY`) querying YouTube Data API v3 (`search.list`) with official channel filtering and query budget caps.
+- **Closed Social & App Stores Connectors** (`Plan 048 / batch-12`):
+  - Added opt-in `connectors/brand_search/` (`profiles: ["brand-search"]`) using official Search APIs (`Brave`, `Serper.dev`, or `Google CSE`) for targeted `site:` queries across Google Play, Samsung Galaxy Store, Instagram, Facebook, and TikTok.
+  - Added opt-in `connectors/brand_apify/` (`profiles: ["apify"]`) stateless Apify REST adapter for Instagram, Facebook, TikTok, Google Play, and Meta Ad Library with strict `BRAND_APIFY_MAX_ITEMS` and `BRAND_APIFY_MAX_RUNS` budget bounds.
+
+## [0.4.1] - 2026-12-08
+
+### Fixed
+
+- **Wave 2 Connectors `ConnectorBase.run_scan` Contract**:
+  - Updated all 6 Wave 2 connectors (`ctlogs`, `open_feeds`, `opencti`, `github_leaks`, `telegram_intel`, `hudsonrock`) to implement `async def run_scan(self, work) -> tuple[list[dict], dict]` and start via `Connector().main()`, fixing the `NotImplementedError` raised by `ConnectorBase._execute_job` when dispatching live jobs.
+  - Added contract gate `backend/tests/test_connector_run_scan_contract.py` verifying every `ConnectorBase` subclass under `connectors/*/main.py` implements `run_scan`.
+- **Demo Deployment & Connector Bootstrap**:
+  - Added `threat-feeds-open` and `phishing-ctlogs` to `.github/workflows/deploy-demo.yml` and `docker-compose.demo.yml`, and made `scripts/bootstrap_connectors.py --rotate` automatically fall back to `issue` for newly added connectors not yet registered in the database.
+
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- **`brand_name` Asset Type & Zero-Key Open Threat Feeds** (`Plan 048 / batch-06`):
+  - Added `AssetType.brand_name` across backend models, schemas, asset matching, and frontend SPA forms/labels/validation.
+  - Added built-in `threat_feeds` generic module (`finding_kind="threat_feed_match"`) and always-on zero-key `connectors/open_feeds/` ingesting URLhaus, OpenPhish, and ransomware.live leak-site matches.
+- **OpenCTI Hybrid GraphQL Connector** (`Plan 048 / batch-07`):
+  - Added opt-in `connectors/opencti/` (`profiles: ["opencti"]`) with a lightweight `httpx` GraphQL client supporting Threat Intel Pull, Enrichment, and optional Outbound Push.
+- **Brand CT-Logs Combosquatting** (`Plan 048 / batch-08`):
+  - Added always-on zero-key `connectors/ctlogs/` (`phishing-ctlogs`) monitoring `crt.sh` Certificate Transparency logs for brand/domain combosquatting, filtered through `suppression_rules`.
+- **GitHub Code & Secret Leaks Connector** (`Plan 048 / batch-09`):
+  - Added built-in `leaks` generic module (`finding_kind="secret_leak"`) and opt-in `connectors/github_leaks/` (`profiles: ["github-leaks"]`, `GITHUB_LEAKS_TOKEN`) with client-side secret redaction before submission.
+- **Telegram Read-Only Channel Reader & Hudson Rock Infostealer Companion** (`Plan 048 / batch-10`):
+  - Added opt-in `connectors/telegram_intel/` (`profiles: ["telegram-intel"]`) using a BYO-Session Telethon read-only channel reader with hard DM block, zero attachment downloads, per-channel checkpointing, and `auth.py` session helper.
+  - Added opt-in `connectors/hudsonrock/` (`profiles: ["hudsonrock"]`) zero-key Cavalier infostealer companion connector.
+
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- **Allowlist / Suppression Rules & Bulk Phishing Triage** (`Plan 048 / batch-01`):
+  - New `suppression_rules` table and `/api/v1/suppressions` CRUD API supporting `exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, and `official_app_id` scopes with automatic suppression during phishing ingestion and optional retroactive apply.
+  - Bulk phishing triage endpoint `POST /api/v1/phishing/threats/bulk-verdict` (`confirm`, `reject` with required reason, and `allowlist`), plus checkboxes, bulk action bar, and `SuppressionRulesPanel` in Settings.
+- **Email Spoofing Posture, Subdomain Takeover & Phishing MX Signal** (`Plan 048 / batch-02`):
+  - Deterministic `GET /api/v1/dns/posture` evaluator grading SPF (RFC 7208 lookup limits), DMARC, CAA, and dangling CNAME subdomain takeover fingerprints (`A`–`F`), rendered via `DNSPostureCard` on `DNSSecurityPage`.
+  - Phishing `mail_ready` scoring signal (`+10` confidence) for look-alike domains carrying active `MX` records.
+- **Generic HMAC-SHA256 Webhooks + Slack / MS Teams / Discord Alerting** (`Plan 048 / batch-03`):
+  - Encrypted, masked `webhook_url` and `webhook_secret` with `generic_json`, `slack` (Block Kit), `teams` (Adaptive Card), and `discord` (Embed) payload templates routed through `AlertDeliveryService` and SSRF `ensure_allowed` validation.
+  - Admin test endpoint `POST /api/v1/settings/test-webhook` and webhook configuration UI in `SettingsPage`.
+- **Self-Service Takedown Kit, IP RDAP Enrichment & ZIP Evidence Pack** (`Plan 048 / batch-04`):
+  - Extended phishing lifecycle statuses with `takedown_requested` and `taken_down` plus automatic timestamps and best-effort public IP RDAP hosting abuse enrichment.
+  - `GET /api/v1/phishing/threats/{threat_id}/takedown-kit`, downloadable SHA-256 ZIP bundle `GET /api/v1/phishing/threats/{threat_id}/evidence-pack`, and `TakedownKitModal` in `PhishingPage`.
+- **Chromium-Free `urlscan.io` Visual Enrichment** (`Plan 048 / batch-05`):
+  - `POST /api/v1/phishing/threats/{threat_id}/urlscan` searching existing `urlscan.io` scans or submitting unlisted scans when `urlscan_api_key` is configured in Settings, storing validated `https://urlscan.io/...` screenshot/report URLs, redirect chain, page title, and verdict inside `PhishingPage`.
+
 ## [0.2.6] - 2026-12-04
 
 ### Added

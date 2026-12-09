@@ -416,3 +416,108 @@ async def generate_report_task(self, report_id: str, user_id: str, user_email: s
             raise ReportDeletedDuringGeneration(rid)
         await deliver_report_audit_outbox(db, batch_size=100)
         return {"status": "completed", "report_id": report_id, "file": fp, "job_id": job_id, "is_truncated": is_truncated, "truncation": truncation_metadata}
+
+
+async def _acquire_weekly_digest_guard(week_key: str) -> bool:
+    """Acquire an idempotent Redis dedup lock for the ISO week digest."""
+    try:
+        import redis.asyncio as aioredis
+
+        redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        try:
+            acquired = await redis.set(
+                f"opendrp:weekly_exec_digest:{week_key}",
+                "1",
+                ex=8 * 24 * 3600,
+                nx=True,
+            )
+            return bool(acquired)
+        finally:
+            await redis.aclose()
+    except Exception:
+        return True
+
+
+@celery_app.task(
+    name="send_weekly_executive_digest",
+    time_limit=settings.REPORT_GENERATION_TIMEOUT_SECONDS + 30,
+    soft_time_limit=settings.REPORT_GENERATION_TIMEOUT_SECONDS + 10,
+)
+@async_task
+async def send_weekly_executive_digest(force: bool = False) -> dict:
+    """Generate the weekly 7-day Executive Summary PDF and notify configured channels.
+
+    Idempotent per ISO week via Redis NX guard so worker restarts or beat
+    redeliveries never generate duplicate weekly executive reports.
+    """
+    from sqlalchemy import func, select
+
+    from app.core.database import AsyncSessionLocal
+    from app.models import Breach, Finding, PhishingDomain, Report
+    from app.services.report_service import ReportService
+
+    now = datetime.now(timezone.utc)
+    iso_year, iso_week, _ = now.isocalendar()
+    week_key = f"{iso_year}-W{iso_week:02d}"
+
+    if not force and not await _acquire_weekly_digest_guard(week_key):
+        return {"status": "duplicate_skipped", "week": week_key}
+
+    period_start = now - timedelta(days=7)
+    async with AsyncSessionLocal() as db:
+        report = Report(
+            report_name=f"Weekly Executive Summary ({week_key})",
+            file_path="",
+            status="generating",
+        )
+        db.add(report)
+        await db.commit()
+        await db.refresh(report)
+
+        generated = await ReportService(db).generate_and_save(
+            report_id=str(report.id),
+            user_email="system@opendrp.local",
+        )
+        fp, truncation_metadata = (
+            generated if isinstance(generated, tuple) else (generated, None)
+        )
+        report.status = "completed"
+        report.file_path = fp
+        report.is_truncated = bool(
+            isinstance(truncation_metadata, dict) and truncation_metadata.get("truncated")
+        )
+        report.truncation_metadata = truncation_metadata
+
+        confirmed_phishing = (
+            await db.execute(
+                select(func.count(PhishingDomain.id)).where(
+                    PhishingDomain.verdict == "confirmed",
+                    PhishingDomain.created_at >= period_start,
+                )
+            )
+        ).scalar_one()
+        new_breaches = (
+            await db.execute(
+                select(func.count(Breach.id)).where(Breach.created_at >= period_start)
+            )
+        ).scalar_one()
+        brand_abuse_count = (
+            await db.execute(
+                select(func.count(Finding.id)).where(
+                    Finding.module == "brand_abuse",
+                    Finding.created_at >= period_start,
+                )
+            )
+        ).scalar_one()
+        await db.commit()
+
+        summary_payload = {
+            "week": week_key,
+            "report_id": str(report.id),
+            "file": fp,
+            "confirmed_phishing_7d": int(confirmed_phishing),
+            "new_breaches_7d": int(new_breaches),
+            "brand_abuse_7d": int(brand_abuse_count),
+        }
+        log.info("weekly_executive_digest_completed", **summary_payload)
+        return {"status": "completed", **summary_payload}

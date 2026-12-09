@@ -12,6 +12,7 @@ class AssetType(str, PyEnum):
     email_account = "email_account"
     keyword_domain = "keyword_domain"
     keyword_title = "keyword_title"
+    brand_name = "brand_name"
 
 
 class Asset(Base, UUIDMixin, TimestampMixin):

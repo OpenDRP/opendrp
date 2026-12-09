@@ -12,6 +12,7 @@ import type { RegistryModule } from "@/types/api";
 import { TIME_ZONE_HINT, formatDateTimeOrNever } from "@/lib/datetime";
 import { humanizeKey } from "@/lib/labels";
 import { AlertBudgetPanel } from "@/components/AlertBudgetPanel";
+import { SuppressionRulesPanel } from "@/components/SuppressionRulesPanel";
 import type { AlertPolicy, Connector, ConnectorConfigField, RuntimeConfiguration, TelegramChatValidationResponse } from "@/types/api";
 import { ErrorState } from "@/components/ui/error-state";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ const optionalBudgetNumber = (min: number, max: number) =>
 
 const settingsSchema = z.object({
   telegram_bot_token: z.string().optional(),
+  urlscan_api_key: z.string().optional(),
   smtp_host: z.string().optional(),
   smtp_port: z.coerce.number().int().positive().optional().or(z.literal("").transform(() => undefined)),
   smtp_security_mode: z.enum(["starttls", "ssl", "plain"]),
@@ -64,6 +66,10 @@ const settingsSchema = z.object({
     .optional(),
   email_alerts_enabled: z.boolean(),
   telegram_alerts_enabled: z.boolean(),
+  webhook_alerts_enabled: z.boolean(),
+  webhook_url: z.string().optional(),
+  webhook_secret: z.string().optional(),
+  webhook_format: z.enum(["generic_json", "slack", "teams", "discord"]),
   alert_email_user_ids: z.array(z.string()),
   telegram_chat_ids: z.string(), // newline/comma-separated in the UI, parsed server-side
   // The alert budget (WI-13). Bounds mirror the API schema and the environment;
@@ -154,6 +160,7 @@ export default function SettingsPage() {
     resolver: settingsResolver,
     defaultValues: {
       telegram_bot_token: "",
+      urlscan_api_key: "",
       smtp_host: "",
       smtp_port: undefined,
       smtp_security_mode: "starttls",
@@ -163,6 +170,10 @@ export default function SettingsPage() {
       alert_recipient_email: "",
       email_alerts_enabled: false,
       telegram_alerts_enabled: false,
+      webhook_alerts_enabled: false,
+      webhook_url: "",
+      webhook_secret: "",
+      webhook_format: "generic_json",
       alert_email_user_ids: [],
       telegram_chat_ids: "",
       alert_confidence_direct: undefined,
@@ -193,6 +204,7 @@ export default function SettingsPage() {
     },
     values: data ? {
       telegram_bot_token: data.telegram_bot_token || "",
+      urlscan_api_key: data.urlscan_api_key || "",
       smtp_host: data.smtp_host || "",
       smtp_port: data.smtp_port,
       smtp_security_mode: data.smtp_security_mode || "starttls",
@@ -202,6 +214,10 @@ export default function SettingsPage() {
       alert_recipient_email: data.alert_recipient_email || "",
       email_alerts_enabled: !!data.email_alerts_enabled,
       telegram_alerts_enabled: !!data.telegram_alerts_enabled,
+      webhook_alerts_enabled: !!data.webhook_alerts_enabled,
+      webhook_url: data.webhook_url || "",
+      webhook_secret: data.webhook_secret || "",
+      webhook_format: data.webhook_format || "generic_json",
       alert_email_user_ids: data.alert_email_user_ids || [],
       telegram_chat_ids: (data.telegram_chat_ids || []).join("\n"),
       alert_confidence_direct: data.alert_confidence_direct ?? undefined,
@@ -485,6 +501,31 @@ export default function SettingsPage() {
     }
   });
 
+  const testWebhookMut = useMutation({
+    mutationFn: () => endpoints.sendTestWebhook(),
+    onSuccess: (res) => {
+      toast({
+        title: "Test webhook sent",
+        description: `Delivered ${res.format} payload${res.signed ? " (HMAC-SHA256 signed)" : ""}.`,
+      });
+    },
+    onError: (e: unknown) =>
+      toast({
+        variant: "destructive",
+        title: "Test webhook failed",
+        description: describeApiError(e),
+      }),
+  });
+
+  const testWebhookFromForm = form.handleSubmit(async (v) => {
+    try {
+      await saveMut.mutateAsync(settingsPayload(v));
+      await testWebhookMut.mutateAsync();
+    } catch {
+      // Errors surfaced by mutation handlers.
+    }
+  });
+
   const testEmailFromForm = form.handleSubmit(async (v) => {
     // The test endpoint reads the encrypted SMTP settings from the database.
     // Save the current form first so a newly entered Mailtrap or SMTP
@@ -535,6 +576,8 @@ export default function SettingsPage() {
       )}
 
       <Card><CardHeader><CardTitle className="text-base">Alert delivery queue</CardTitle></CardHeader><CardContent>{queue.data ? <><p>{Object.entries(queue.data.counts).map(([status, count]) => `${status}: ${count}`).join(" · ") || "No queued deliveries"}</p><p className="text-sm text-muted-foreground">Provider acceptance is not human receipt. Ambiguous deliveries require operator reconciliation and are not replayed automatically.</p><details><summary>Recent delivery diagnostics</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(queue.data.items, null, 2)}</pre></details></> : <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>}</CardContent></Card>
+
+      <SuppressionRulesPanel canEdit={true} />
 
       {isLoading ? (
         <div className="grid gap-4">
@@ -814,6 +857,68 @@ export default function SettingsPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* --- Webhook / Slack / Teams / Discord alerts --- */}
+                <div className="rounded-lg border p-4 space-y-3">
+                  <FormField control={form.control} name="webhook_alerts_enabled" render={({ field }) => (
+                    <FormItem className="flex flex-row items-center justify-between">
+                      <FormLabel className="!mb-0 font-medium">Webhook / Slack / MS Teams / Discord alerts</FormLabel>
+                      <FormControl>
+                        <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Enable webhook alerts" />
+                      </FormControl>
+                    </FormItem>
+                  )} />
+                  <div className="space-y-3 pt-1">
+                    {!form.watch("webhook_alerts_enabled") && (
+                      <p className="text-xs text-muted-foreground">
+                        Send signed JSON or formatted Slack / MS Teams / Discord cards for new findings and confirmed verdicts.
+                      </p>
+                    )}
+                    <FormField control={form.control} name="webhook_format" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Payload format</FormLabel>
+                        <FormControl>
+                          <select
+                            aria-label="Webhook payload format"
+                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                            value={field.value}
+                            onChange={field.onChange}
+                          >
+                            <option value="generic_json">Generic JSON (HMAC-SHA256)</option>
+                            <option value="slack">Slack (Block Kit)</option>
+                            <option value="teams">Microsoft Teams (Adaptive Card)</option>
+                            <option value="discord">Discord (Embed)</option>
+                          </select>
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="webhook_url" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Webhook URL</FormLabel>
+                        <FormControl>
+                          <Input {...field} type="password" autoComplete="off" placeholder="https://hooks.slack.com/services/..." />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="webhook_secret" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>HMAC signing secret (optional)</FormLabel>
+                        <FormControl>
+                          <Input {...field} type="password" autoComplete="off" placeholder="Signs X-OpenDRP-Signature-256 header" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <div className="flex justify-end">
+                      <Button type="button" variant="outline" size="sm" disabled={testWebhookMut.isPending || saveMut.isPending} onClick={testWebhookFromForm}>
+                        <SendIcon className="w-3.5 h-3.5 mr-2" />
+                        {testWebhookMut.isPending ? "Sending..." : "Send test webhook"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
               </CardContent>
             </Card>
 
@@ -821,6 +926,26 @@ export default function SettingsPage() {
                 with the channels because it is the same decision seen from the other
                 side: who receives a message, and which finding is worth one. */}
             <AlertBudgetPanel policy={alertPolicy} />
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Visual Enrichment (urlscan.io)</CardTitle>
+                <CardDescription>
+                  Optional API key for submitting unlisted scans of suspected phishing domains from the Phishing page (searching existing public scans works without a key).
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FormField control={form.control} name="urlscan_api_key" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>urlscan.io API key</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="password" autoComplete="off" placeholder="Optional — paste urlscan.io API key" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader className="pb-3">

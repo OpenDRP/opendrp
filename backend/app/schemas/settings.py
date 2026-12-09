@@ -45,6 +45,7 @@ class SystemSettingsBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     telegram_bot_token: str | None = Field(None, max_length=512)
+    urlscan_api_key: str | None = Field(None, max_length=512)
     smtp_host: str | None = Field(None, max_length=255)
     smtp_port: int | None = Field(None, ge=1, le=65535)
     smtp_security_mode: str = "starttls"
@@ -59,6 +60,10 @@ class SystemSettingsBase(BaseModel):
     # --- Alert channels ---
     email_alerts_enabled: bool = False
     telegram_alerts_enabled: bool = False
+    webhook_alerts_enabled: bool = False
+    webhook_url: str | None = Field(None, max_length=2048)
+    webhook_secret: str | None = Field(None, max_length=512)
+    webhook_format: Literal["generic_json", "slack", "teams", "discord"] = "generic_json"
     # User UUIDs receiving email alerts; validated in SystemSettingsUpdate.
     alert_email_user_ids: list[str] | None = None
     # Telegram chat IDs, each validated in SystemSettingsUpdate.
@@ -310,6 +315,7 @@ class SystemSettingsResponse(SystemSettingsBase):
             "created_at",
             "updated_at",
             "telegram_bot_token",
+            "urlscan_api_key",
             "smtp_host",
             "smtp_port",
             "smtp_security_mode",
@@ -319,6 +325,10 @@ class SystemSettingsResponse(SystemSettingsBase):
             "alert_recipient_email",
             "email_alerts_enabled",
             "telegram_alerts_enabled",
+            "webhook_alerts_enabled",
+            "webhook_url",
+            "webhook_secret",
+            "webhook_format",
             "alert_email_user_ids",
             "telegram_chat_ids",
             "alert_confidence_direct",
@@ -338,18 +348,24 @@ class SystemSettingsResponse(SystemSettingsBase):
         result = {field: getattr(value, field, None) for field in fields}
         for field in (
             "telegram_bot_token",
+            "urlscan_api_key",
             "smtp_password",
             "smtp_from_email",
             "alert_recipient_email",
+            "webhook_url",
+            "webhook_secret",
         ):
             result[field] = decrypt_value(result[field])
         return result
 
     @field_serializer(
         "telegram_bot_token",
+        "urlscan_api_key",
         "smtp_password",
         "smtp_from_email",
         "alert_recipient_email",
+        "webhook_url",
+        "webhook_secret",
     )
     def mask_secret(self, v: str | None) -> str | None:
         if not v:
@@ -532,3 +548,16 @@ class TestTelegramRequest(BaseModel):
                 "chat_id: invalid format (expected @username or numeric id)"
             )
         return s
+
+
+class TestWebhookRequest(BaseModel):
+    format: Literal["generic_json", "slack", "teams", "discord"] | None = None
+
+
+class TestWebhookResponse(BaseModel):
+    ok: bool
+    status: str
+    format: str
+    status_code: int | None = None
+    signed: bool = False
+    error: str | None = None

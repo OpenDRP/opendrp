@@ -88,6 +88,12 @@ class AlertDeliveryService:
                 if value and value not in seen_chats:
                     seen_chats.add(value)
                     destinations.append(("telegram", value))
+        if (
+            getattr(settings_row, "webhook_alerts_enabled", False)
+            and getattr(settings_row, "webhook_url", None)
+        ):
+            fmt = str(getattr(settings_row, "webhook_format", None) or "generic_json").strip()
+            destinations.append(("webhook", fmt))
         return destinations
 
     async def enqueue(
@@ -621,7 +627,7 @@ class AlertDeliveryService:
         }
 
     @staticmethod
-    def _channel_of(row: AlertDelivery) -> Literal["email", "telegram"]:
+    def _channel_of(row: AlertDelivery) -> Literal["email", "telegram", "webhook"]:
         """The row's channel in the delivery path's own vocabulary.
 
         The column is a string, so the value is narrowed here rather than cast:
@@ -633,6 +639,8 @@ class AlertDeliveryService:
             return "email"
         if channel == "telegram":
             return "telegram"
+        if channel == "webhook":
+            return "webhook"
         raise ValueError(f"unknown alert delivery channel: {channel[:32]!r}")
 
     async def process_one_group(self, *, max_attempts: int, limit: int = 100) -> dict:
@@ -703,6 +711,28 @@ class AlertDeliveryService:
                 notification = service._build_notification(threat_type=rows[0].threat_type, label=label, subject=subject, findings=[row.payload for row in rows], bounded=[row.payload for row in rows], job_id=rows[0].job_id, link=service._platform_link(rows[0].threat_type), stored_facts=await service._stored_message_facts(rows[0].threat_type, [row.payload for row in rows]), counted_noun=counted_noun, counted_tail=counted_tail, total_count=len(rows) if is_digest else group_total)
                 if channel == "telegram":
                     parts = [{"text": text} for text in telegram_parts(notification, settings.ALERT_MAX_TELEGRAM_MESSAGE_LENGTH, rows[0].batch_id)]
+                elif channel == "webhook":
+                    from app.services.webhook_formatter import build_webhook_payload
+
+                    fmt = str(getattr(s, "webhook_format", None) or target or "generic_json")
+                    table_rows = [
+                        {col: str(val) for col, val in zip(notification.columns, r)}
+                        for r in notification.table()
+                    ]
+                    parts = [
+                        {
+                            "payload": build_webhook_payload(
+                                fmt,
+                                title=notification.subject,
+                                module=notification.label,
+                                summary_text=_plain_text(notification),
+                                total=notification.total,
+                                included=notification.included,
+                                link=notification.link,
+                                items=table_rows,
+                            )
+                        }
+                    ]
                 else:
                     markup = service._render_template("emails/finding_summary.html", module_label=notification.label, title=notification.subject, badge_class="", dashboard_url=notification.link, job_id=notification.job_id, total=notification.total, included=notification.included, groups=notification.groups, columns=notification.columns, rows=notification.table())
                     parts = [{"subject": notification.subject, "html": markup, "plain": _plain_text(notification)}]
@@ -726,7 +756,17 @@ class AlertDeliveryService:
                 if wait:
                     await asyncio.sleep(wait)
                 part = parts[index]
-                accepted = await service._send_telegram(part["text"], chat_id=target) if channel == "telegram" else await service._send_email_smtp(to=target, subject=part["subject"], html_body=part["html"], plain_body=part["plain"])
+                if channel == "telegram":
+                    accepted = await service._send_telegram(part["text"], chat_id=target)
+                elif channel == "webhook":
+                    accepted = await service._send_webhook(part["payload"])
+                else:
+                    accepted = await service._send_email_smtp(
+                        to=target,
+                        subject=part["subject"],
+                        html_body=part["html"],
+                        plain_body=part["plain"],
+                    )
                 if not accepted:
                     raise AlertDeliveryPermanentError("Provider refused message")
                 acknowledged_result = await self.db.execute(update(AlertDelivery).where(AlertDelivery.id.in_(ids), AlertDelivery.lease_token == token, AlertDelivery.status == AlertDeliveryStatus.delivering).values(acknowledged_parts=index + 1))

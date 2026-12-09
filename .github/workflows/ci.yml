@@ -31,14 +31,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
+  backend-static:
     runs-on: ubuntu-latest
-    # Runs the entire backend pytest suite once with coverage collection
-    # enabled (`check_critical_coverage.py` reads `coverage-critical.json` and
-    # pytest enforces the 70% aggregate floor), plus the separate connector
-    # worker suite. Keeping tests in one pass trims runner time from ~52m to
-    # ~18m while holding identical coverage guarantees.
-    timeout-minutes: 45
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install backend dependencies
+        run: pip install --requirement requirements-dev.txt
+      - name: Compile Python sources
+        run: python -m compileall -q app scripts tests
+      - name: Run Ruff lint
+        run: ruff check app alembic scripts tests ../connectors ../scripts ../setup.py
+      - name: Check Alembic revision graph structure
+        run: python scripts/check_migrations.py
+      - name: Check the ORM models against the schema the revisions build
+        run: python -m scripts.check_schema_drift
+      - name: Enforce mypy error baseline (ratchet down to zero)
+        run: python scripts/check_mypy_baseline.py
+      - name: Check the SPA's typed responses against the OpenAPI document
+        run: python scripts/check_api_types.py
+
+  backend-tests:
+    name: backend-tests (shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     services:
       redis:
         image: redis:7-alpine
@@ -57,66 +85,64 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-dev.txt
       - name: Install backend dependencies
         run: pip install --requirement requirements-dev.txt
-      - name: Compile Python sources
-        run: python -m compileall -q app scripts tests
-      - name: Run Ruff lint
-        # The repository-level gates and the setup wizard live outside this
-        # working directory (scripts/ and the checkout root) and are linted with
-        # the same default configuration, so a root script cannot rot unlinted.
-        # Every connector and the Alembic tree are included for the same reason: a
-        # worker image and a migration that runs inside the API container are
-        # shipped code, and either one added outside this line would be linted
-        # nowhere at all (the dead `import os` in `alembic/env.py` was).
-        run: ruff check app alembic scripts tests ../connectors ../scripts ../setup.py
-      - name: Check Alembic revision graph structure
-        # Instant and database-free: exactly one head, intact ancestry, and no
-        # silently empty downgrade() that would make rollback impossible.
-        run: python scripts/check_migrations.py
-      - name: Check the ORM models against the schema the revisions build
-        # The incident this exists for: `SystemSettings` mapped a column no
-        # revision created, so `docker compose up` on a fresh checkout ended in
-        # an unhealthy backend and a restart loop while this suite stayed green.
-        # Database-free and instant, and it runs before any image is built.
-        run: python -m scripts.check_schema_drift
-      - name: Run backend tests and enforce coverage
+      - name: Run backend test shard ${{ matrix.shard }}/3 with coverage
         env:
           APP_ENV: test
           TESTING: "1"
-          DATABASE_URL: sqlite+aiosqlite:///./ci.sqlite3
+          DATABASE_URL: sqlite+aiosqlite:///./ci-shard-${{ matrix.shard }}.sqlite3
           REDIS_URL: redis://127.0.0.1:6379/0
-          # The default C tracer mis-reports async task frames in this stack;
-          # sysmon keeps coverage truthful (~76% vs an understated 67%).
           COVERAGE_CORE: sysmon
-        # One pass covers unit, connector-runtime, aggregate coverage floor, and
-        # per-module critical coverage together. Note `--cov=app` (not dotted
-        # `--cov=app.<module>`) avoids early import inside bcrypt before conftest.
+          COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: "3"
         run: |
           cov_args="$(python scripts/check_critical_coverage.py --cov-args)"
-          python -m pytest -q $cov_args --cov-report=json:coverage-critical.json --cov-report=term-missing --cov-fail-under=70
+          mapfile -t shard_files < <(python -c "from pathlib import Path; import os; idx=int(os.environ['SHARD_INDEX']); total=int(os.environ['SHARD_TOTAL']); files=sorted(str(p) for p in Path('tests').rglob('test_*.py')); print('\n'.join(files[idx::total]))")
+          python -m pytest -q $cov_args "${shard_files[@]}"
+      - name: Upload shard coverage data
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-coverage-shard-${{ matrix.shard }}
+          path: backend/.coverage.shard-${{ matrix.shard }}
+          include-hidden-files: true
+          retention-days: 1
+
+  backend:
+    needs: [backend-static, backend-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install backend dependencies
+        run: pip install --requirement requirements-dev.txt
+      - name: Download shard coverage data
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: backend-coverage-shard-*
+          merge-multiple: true
+          path: backend
+      - name: Combine coverage and enforce aggregate + critical thresholds
+        run: |
+          python -m coverage combine .coverage.shard-*
+          python -m coverage json -o coverage-critical.json
+          python -m coverage report --fail-under=70
+          python scripts/check_critical_coverage.py coverage-critical.json
       - name: Run connector worker tests
-        # Connector suites live outside `testpaths = tests`, so nothing collected
-        # them: the DNS Security file that pins CT exact lookup, deduplication and
-        # the rule that an uncertain result is never promoted to `verified` ran by
-        # hand or not at all (F-12 in the DNS & TLS audit). The whole tree is named
-        # rather than individual files, so a new connector's tests are collected on
-        # the day they land; `tests/test_connector_tests_collected.py` fails if this
-        # step stops covering them. The SDK is imported from the checkout, the same
-        # way `tests/test_connector_sdk_contract.py` locates it.
         env:
           PYTHONPATH: ../connectors/base
         run: python -m pytest -q ../connectors
-      - name: Validate per-module critical coverage thresholds
-        run: python scripts/check_critical_coverage.py coverage-critical.json
-      - name: Enforce mypy error baseline (ratchet down to zero)
-        run: python scripts/check_mypy_baseline.py
-      # The OpenAPI document is built by importing the application, so this half
-      # of the SPA's contract runs here; `npm run build` in the `frontend` job
-      # runs `tsc -b` over the same declarations. Together they catch a field the
-      # server stopped sending and a page that reads the wrong shape (AUD-060).
-      - name: Check the SPA's typed responses against the OpenAPI document
-        run: python scripts/check_api_types.py
 
   production-integration:
     runs-on: ubuntu-latest
@@ -726,10 +752,10 @@ jobs:
         language: [python, javascript-typescript]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: github/codeql-action/init@1190a975f95ce23525efb6a3fc21ea29567c1b52 # v3.38.2
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
-          language: ${{ matrix.language }}
-      - uses: github/codeql-action/analyze@1190a975f95ce23525efb6a3fc21ea29567c1b52 # v3.38.2
+          languages: ${{ matrix.language }}
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
 
   # Supply-chain gate. Pinned dependencies only help if someone notices when a
   # pinned version becomes vulnerable, so this job fails on a known advisory in

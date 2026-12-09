@@ -31,7 +31,7 @@ def validate_password_strength(password: SecretStr | str) -> SecretStr | str:
 
 
 UserRole = Literal["admin", "analyst", "viewer"]
-AssetType = Literal["domain", "ip_address", "email_account", "keyword_domain", "keyword_title"]
+AssetType = Literal["domain", "ip_address", "email_account", "keyword_domain", "keyword_title", "brand_name"]
 
 
 class UserBase(BaseModel):

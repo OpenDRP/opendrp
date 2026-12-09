@@ -199,6 +199,7 @@ export function humanizeSummary(summary: unknown): string {
 
 const DETECTION_SOURCE_LABELS: Record<string, string> = {
   dnstwist: "Domain look-alike",
+  ctlogs: "Certificate Transparency (crt.sh)",
   shodan_ssl: "Certificate text",
   shodan_title: "Page title",
   shodan_favicon: "Favicon hash",
@@ -211,6 +212,8 @@ export function detectionSourceLabel(source: DetectionSource | string): string {
 const THREAT_STATUS_LABELS: Record<ThreatStatus | string, string> = {
   active: "Active",
   investigating: "Investigating",
+  takedown_requested: "Takedown requested",
+  taken_down: "Taken down",
   resolved: "Resolved",
 };
 
@@ -229,6 +232,7 @@ export function threatStatusLabel(status: string): string {
 export const SIGNAL_LABELS: Record<string, string> = {
   young_domain: "Young registration",
   mx_without_spf: "Mail-capable, no SPF",
+  mail_ready: "Mail-ready (MX / BEC risk)",
   title_match: "Page title carries the brand",
   favicon_perceptual_match: "Favicon matches ours",
   html_similarity: "Page body resembles ours",
@@ -323,6 +327,7 @@ const ASSET_TYPE_LABELS: Record<AssetType | string, string> = {
   email_account: "Email account",
   keyword_domain: "Keyword (domain)",
   keyword_title: "Keyword (page title)",
+  brand_name: "Brand name",
 };
 
 export function assetTypeLabel(assetType: string): string {
