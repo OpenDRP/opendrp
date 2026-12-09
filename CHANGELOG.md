@@ -11,6 +11,20 @@ with it.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-09
+
+### Changed
+
+- **Dependency & Security Refresh**:
+  - Updated 50 backend Python dependencies (`fastapi` 0.165.1, `sqlalchemy` 2.1.9, `pydantic` 2.14.4, `alembic` 1.20.1, `celery`/`kombu` 5.6.2, `redis` 5.3.1, `cryptography` 50.0.2, `uvicorn` 0.55.0, `ruff` 0.17.6, `mypy` 1.20.2, `pytest` 9.2.0) with full SHA-256 hash locking and updated typing/test compatibility (`whois.exceptions.PywhoisError`, SQLAlchemy 2.1 `Result`/bind-cast typing).
+  - Updated 21 frontend npm packages (`@radix-ui/*`, `@tanstack/react-query`, `axios`, `lucide-react`, `react-hook-form`, `tailwindcss`, `vite`).
+  - Updated frontend base image from `nginx:1.29.8-alpine3.23` to `nginx:1.31.0-alpine3.23`.
+  - Updated GitHub Actions workflow pins (`actions/checkout` v7, `actions/setup-python` v7, `actions/setup-node` v7, `github/codeql-action` v4, `docker/*`, `trivy-action` 0.36.0).
+- **CI/CD Modernization**:
+  - Sharded backend pytest 3x in parallel with pip caching and a dedicated fast `backend-static` job, cutting wall-clock CI time from ~23m to ~7.5m.
+  - Added a post-deploy live smoke check in `deploy-demo.yml` verifying deployed version, healthy audit chain, zero silent connectors, and zero errored scan jobs.
+  - Stabilized `SettingsPage.test.tsx` Telegram form tests on slower CI runners.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added
