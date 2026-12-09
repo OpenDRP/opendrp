@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import secrets
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.service_token import ServiceApiToken
 from app.models.user import User, UserRole
 
@@ -17,7 +19,9 @@ ALLOWED_SERVICE_ROLES = frozenset({"viewer", "analyst"})
 
 
 def hash_service_token(raw_token: str) -> str:
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    """Compute a keyed HMAC-SHA256 digest of a high-entropy service API token."""
+    key = (settings.JWT_SECRET_KEY or "opendrp-service-token").encode("utf-8")
+    return hmac.new(key, raw_token.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def generate_service_token() -> tuple[str, str, str]:
