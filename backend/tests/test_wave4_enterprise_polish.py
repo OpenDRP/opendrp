@@ -252,3 +252,35 @@ async def test_quick_onboard_wizard_creates_and_deduplicates_assets(
     assert res2.status_code == 201
     assert res2.json()["created_assets"] == []
     assert len(res2.json()["skipped_existing"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_weekly_executive_digest_generates_and_deduplicates(db_session):
+    from contextlib import asynccontextmanager
+    from app.tasks import report_tasks
+
+    @asynccontextmanager
+    async def fake_session_cm():
+        yield db_session
+
+    # Duplicate week is skipped cleanly when guard returns False
+    raw_coro = report_tasks.send_weekly_executive_digest.__wrapped__.__wrapped__
+    with patch.object(report_tasks, "_acquire_weekly_digest_guard", AsyncMock(return_value=False)):
+        skipped = await raw_coro(force=False)
+    assert skipped["status"] == "duplicate_skipped"
+
+    # When guard succeeds, creates an executive Report and summarizes 7d findings
+    with (
+        patch.object(report_tasks, "_acquire_weekly_digest_guard", AsyncMock(return_value=True)),
+        patch("app.core.database.AsyncSessionLocal", fake_session_cm),
+        patch(
+            "app.services.report_service.ReportService.generate_and_save",
+            AsyncMock(return_value=("weekly-exec.pdf", {"truncated": False})),
+        ),
+    ):
+        done = await raw_coro(force=False)
+    assert done["status"] == "completed"
+    assert done["file"] == "weekly-exec.pdf"
+    assert done["confirmed_phishing_7d"] >= 0
+    assert done["new_breaches_7d"] >= 0
+    assert done["brand_abuse_7d"] >= 0

@@ -466,14 +466,9 @@ async def send_weekly_executive_digest(force: bool = False) -> dict:
     period_start = now - timedelta(days=7)
     async with AsyncSessionLocal() as db:
         report = Report(
-            title=f"Weekly Executive Summary ({week_key})",
-            report_type="executive",
+            report_name=f"Weekly Executive Summary ({week_key})",
+            file_path="",
             status="generating",
-            parameters={
-                "date_from": period_start.isoformat(),
-                "date_to": now.isoformat(),
-                "scheduled_digest": week_key,
-            },
         )
         db.add(report)
         await db.commit()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import secrets
 from datetime import datetime, timezone
 
@@ -16,12 +15,18 @@ from app.models.user import User, UserRole
 
 SERVICE_TOKEN_PREFIX = "odrp_"
 ALLOWED_SERVICE_ROLES = frozenset({"viewer", "analyst"})
+_PBKDF2_ITERATIONS = 100_000
 
 
 def hash_service_token(raw_token: str) -> str:
-    """Compute a keyed HMAC-SHA256 digest of a high-entropy service API token."""
-    key = (settings.JWT_SECRET_KEY or "opendrp-service-token").encode("utf-8")
-    return hmac.new(key, raw_token.encode("utf-8"), hashlib.sha256).hexdigest()
+    """Derive a deterministic 64-hex PBKDF2-HMAC-SHA256 digest for token lookup."""
+    pepper = (settings.JWT_SECRET_KEY or "opendrp-service-token").encode("utf-8")
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        raw_token.encode("utf-8"),
+        pepper,
+        _PBKDF2_ITERATIONS,
+    ).hex()
 
 
 def generate_service_token() -> tuple[str, str, str]:
