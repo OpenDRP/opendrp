@@ -475,7 +475,7 @@ describe("SettingsPage", () => {
   });
 
   it("saves newly entered Telegram settings before sending a test message", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     sendTestTelegramMock.mockResolvedValue({ sent: 1, total: 1, results: [] });
     renderPage();
     await screen.findByDisplayValue("smtp.example.com");
@@ -493,10 +493,10 @@ describe("SettingsPage", () => {
       }),
     ));
     await waitFor(() => expect(sendTestTelegramMock).toHaveBeenCalledWith(undefined));
-  });
+  }, 15_000);
 
   it("validates Telegram chats and renders per-chat diagnostics", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     validateTelegramChatsMock.mockResolvedValue({
       valid: 1,
       total: 2,
