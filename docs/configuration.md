@@ -379,6 +379,14 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `REQUIRE_MFA_ROLES` | *(empty)* | role names must exist (`admin`, `analyst`, `viewer`) |
 | `DEMO_MODE` | `false` | type only |
 | `DEMO_VIEWER_EMAIL` | `demo@opendrp.dev` | type only |
+| `OIDC_ISSUER_URL` | *(empty)* | type only |
+| `OIDC_CLIENT_ID` | *(empty)* | type only |
+| `OIDC_CLIENT_SECRET` | *(empty)* | type only |
+| `OIDC_REDIRECT_URI` | *(empty)* | type only |
+| `OIDC_SCOPES` | `openid email profile` | type only |
+| `OIDC_PROVIDER_NAME` | `SSO` | type only |
+| `OIDC_DEFAULT_ROLE` | `viewer` | type only |
+| `OIDC_GROUP_ROLE_MAP` | *(empty)* | type only |
 | `ENCRYPTION_PREVIOUS_KEYS` | *(empty)* | comma-separated, each must be a valid Fernet key |
 | `JWT_PREVIOUS_SECRET_KEYS` | *(empty)* | comma-separated; in production each needs `len >= 32` and no placeholder |
 | `REPORTS_STORE_DIR` | `/workspace/reports_store` | resolved with `realpath`; every artifact read is contained by it |

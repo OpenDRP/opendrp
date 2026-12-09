@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-react";
-import { describeApiError, endpoints } from "@/lib/api";
+import { api, describeApiError, endpoints } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { MfaEnrolment } from "@/components/Auth/MfaEnrolment";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,40 @@ export default function OnboardingPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [quickDomain, setQuickDomain] = useState("");
+  const [quickBrand, setQuickBrand] = useState("");
+  const [quickKeyword, setQuickKeyword] = useState("");
+  const [quickBusy, setQuickBusy] = useState(false);
+
+  const handleQuickOnboard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = quickDomain.trim();
+    if (!cleaned) return;
+    setQuickBusy(true);
+    try {
+      const res = await api.post<{ created_assets: string[]; skipped_existing: string[] }>(
+        "/assets/quick-onboard",
+        {
+          primary_domain: cleaned,
+          brand_name: quickBrand.trim() || undefined,
+          keyword_domain: quickKeyword.trim() || undefined,
+        }
+      );
+      toast({
+        title: "Monitoring assets added",
+        description: `Created ${res.data.created_assets.length} asset(s). Redirecting to dashboard...`,
+      });
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Quick setup failed",
+        description: describeApiError(err, "Could not register monitoring assets."),
+      });
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   // The authoritative flags. The store's copy can predate an administrator's
   // reset — that is exactly the case where the API starts refusing a session that
@@ -272,22 +306,78 @@ export default function OnboardingPage() {
             </CardContent>
           </Card>
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2" className="text-lg">
-                Nothing is pending
-              </CardTitle>
-              <CardDescription>
-                This account has no password change waiting and no factor to enrol. You can continue
-                to the platform — voluntary changes stay on My security.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button onClick={() => navigate("/dashboard", { replace: true })}>
-                Continue to the platform
-              </Button>
-            </CardContent>
-          </Card>
+          <div className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle as="h2" className="text-lg">
+                  Nothing is pending
+                </CardTitle>
+                <CardDescription>
+                  This account has no password change waiting and no factor to enrol. You can continue
+                  to the platform — voluntary changes stay on My security.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button onClick={() => navigate("/dashboard", { replace: true })}>
+                  Continue to the platform
+                </Button>
+              </CardContent>
+            </Card>
+
+            {(user.role === "admin" || user.role === "analyst") && (
+              <Card>
+                <CardHeader>
+                  <CardTitle as="h2" className="text-lg">
+                    2-Minute Quick-Start Monitoring
+                  </CardTitle>
+                  <CardDescription>
+                    Enter your primary company domain to register your domain, brand name, and
+                    combosquatting keyword in one step.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleQuickOnboard} className="space-y-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="quick-domain">Primary company domain</Label>
+                      <Input
+                        id="quick-domain"
+                        placeholder="example.com"
+                        value={quickDomain}
+                        onChange={(e) => setQuickDomain(e.target.value)}
+                        disabled={quickBusy}
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="quick-brand">Brand name (optional)</Label>
+                        <Input
+                          id="quick-brand"
+                          placeholder="Auto-suggested from domain"
+                          value={quickBrand}
+                          onChange={(e) => setQuickBrand(e.target.value)}
+                          disabled={quickBusy}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="quick-keyword">Domain keyword (optional)</Label>
+                        <Input
+                          id="quick-keyword"
+                          placeholder="Auto-suggested from domain"
+                          value={quickKeyword}
+                          onChange={(e) => setQuickKeyword(e.target.value)}
+                          disabled={quickBusy}
+                        />
+                      </div>
+                    </div>
+                    <Button type="submit" disabled={quickBusy || !quickDomain.trim()}>
+                      {quickBusy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                      Start Monitoring
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         )}
       </div>
     </div>

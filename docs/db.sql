@@ -1008,3 +1008,25 @@ CREATE INDEX ix_suppression_rules_is_active ON suppression_rules USING btree (is
 CREATE INDEX ix_suppression_rules_scope_active ON suppression_rules USING btree (scope, is_active);
 CREATE UNIQUE INDEX uq_suppression_rules_scope_type_pattern ON suppression_rules USING btree (scope, match_type, pattern);
 
+CREATE TABLE service_api_tokens (
+    id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    token_prefix character varying(24) NOT NULL,
+    token_hash character varying(64) NOT NULL,
+    role character varying(32) NOT NULL,
+    created_by uuid,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    last_used_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL
+);
+
+ALTER TABLE ONLY service_api_tokens
+    ADD CONSTRAINT service_api_tokens_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY service_api_tokens
+    ADD CONSTRAINT service_api_tokens_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX ix_service_api_tokens_token_hash ON service_api_tokens USING btree (token_hash);
+CREATE INDEX ix_service_api_tokens_revoked_at ON service_api_tokens USING btree (revoked_at);
+

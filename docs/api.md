@@ -32,6 +32,9 @@ the answer rather than from a short page that looks like the end of the list.
 | `POST` | `/api/v1/auth/login` | Public |
 | `GET` | `/api/v1/auth/demo-status` | Public — returns whether one-click public viewer demo login is enabled |
 | `POST` | `/api/v1/auth/demo-login` | Public (when `DEMO_MODE=true`) — issues a read-only viewer session for `DEMO_VIEWER_EMAIL` |
+| `GET` | `/api/v1/auth/oidc/config` | Public — returns whether Generic OIDC / SSO is configured and its provider label |
+| `GET` | `/api/v1/auth/oidc/login` | Public (when OIDC configured) — starts Authorization Code + PKCE (`S256`) flow and returns IdP URL |
+| `POST` | `/api/v1/auth/oidc/callback` | Public (when OIDC configured) — verifies single-use `state`, PKCE verifier, ID token signature + `nonce`, and issues a session |
 | `POST` | `/api/v1/auth/accept-invitation` | Public — spends a single-use invitation token and sets the owner's password; unknown and expired tokens answer the same way |
 | `GET` | `/api/v1/auth/me` | Authenticated |
 | `POST` | `/api/v1/auth/password` | Authenticated — replace your own password (the only way an account holder sets one) |
@@ -80,6 +83,12 @@ browser extension would be more likely to keep it.
 | `GET` | `/api/v1/suppressions` | viewer+ — list operator-managed allowlist / suppression rules (`?scope=`, `?match_type=`, `?is_active=`, `?search=`) |
 | `POST` | `/api/v1/suppressions` | analyst+ — create a normalized suppression rule (`exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, `official_app_id`) and optionally apply it retroactively to unreviewed phishing candidates |
 | `PATCH`, `DELETE` | `/api/v1/suppressions/{rule_id}` | analyst+ — toggle `is_active` / update `reason`, or remove a suppression rule |
+| `GET` | `/api/v1/api-tokens` | admin — list Service API tokens (prefix and metadata only; hashes/plaintexts are never returned) |
+| `POST` | `/api/v1/api-tokens` | admin — mint a new `viewer` or `analyst`-scoped Service API token (`odrp_...`, shown once) |
+| `DELETE` | `/api/v1/api-tokens/{token_id}` | admin — revoke a Service API token immediately |
+| `GET` | `/api/v1/exports/stix` | viewer+ — export confirmed phishing and threat-feed indicators as a STIX 2.1 Bundle |
+| `GET` | `/api/v1/exports/{dataset}` | viewer+ (`audit_log` requires admin) — bounded CSV (formula-injection neutralized) or JSON export for `phishing`, `breaches`, `assets`, `dns`, `brand_abuse`, `audit_log` |
+| `POST` | `/api/v1/assets/quick-onboard` | analyst+ — 2-minute onboarding wizard registering primary domain, suggested `brand_name`, and `keyword_domain` in one call |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |
 | `GET` | `/api/v1/dns/posture` | viewer+ — deterministic Email Spoofing Posture (SPF/DMARC/CAA grade A–F) and dangling-CNAME subdomain takeover evaluation over stored DNS observations (`?domain=`) |

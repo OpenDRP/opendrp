@@ -1285,6 +1285,34 @@ def upgrade() -> None:
         unique=True,
     )
 
+    op.create_table(
+        "service_api_tokens",
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("token_prefix", sa.String(length=24), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("role", sa.String(length=32), nullable=False),
+        sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name="service_api_tokens_pkey"),
+        sa.ForeignKeyConstraint(
+            ["created_by"],
+            ["users.id"],
+            name="service_api_tokens_created_by_fkey",
+            ondelete="SET NULL",
+        ),
+    )
+    op.create_index(
+        "ix_service_api_tokens_token_hash",
+        "service_api_tokens",
+        ["token_hash"],
+        unique=True,
+    )
+    op.create_index("ix_service_api_tokens_revoked_at", "service_api_tokens", ["revoked_at"])
+
     # -----------------------------------------------------------------------
     # Seed: built-in modules
     # -----------------------------------------------------------------------
@@ -1414,6 +1442,7 @@ def downgrade() -> None:
     # Reverse creation order: every table is dropped after the tables that
     # reference it. The schema is left empty rather than at some intermediate
     # revision, because this is the only revision there is.
+    op.drop_table("service_api_tokens")
     op.drop_table("suppression_rules")
     op.drop_table("schedule_occurrences")
     op.drop_table("ingestion_events")

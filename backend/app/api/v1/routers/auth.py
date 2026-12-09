@@ -8,6 +8,7 @@ import structlog
 from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.responses import Response as FastAPIResponse
+from pydantic import BaseModel
 import qrcode
 from qrcode.image.svg import SvgPathImage
 from sqlalchemy import desc, func, select
@@ -509,6 +510,151 @@ async def demo_login(
             detail="Session could not be persisted; sign-in was not completed",
             headers={"Retry-After": "5"},
         ) from exc
+    return session
+
+
+class OidcConfigResponse(BaseModel):
+    enabled: bool
+    provider_name: str
+
+
+class OidcLoginStartResponse(BaseModel):
+    authorization_url: str
+    state: str
+
+
+class OidcCallbackRequest(BaseModel):
+    code: str
+    state: str
+
+
+def _resolve_oidc_redirect_uri(request: Request) -> str:
+    configured = (settings.OIDC_REDIRECT_URI or "").strip()
+    if configured:
+        return configured
+    origin = str(request.base_url).rstrip("/")
+    return f"{origin}/login"
+
+
+@router.get("/oidc/config", response_model=OidcConfigResponse)
+async def oidc_config() -> OidcConfigResponse:
+    from app.services.oidc_service import is_oidc_configured
+
+    return OidcConfigResponse(
+        enabled=is_oidc_configured(),
+        provider_name=(settings.OIDC_PROVIDER_NAME or "SSO").strip() or "SSO",
+    )
+
+
+@router.get("/oidc/login", response_model=OidcLoginStartResponse)
+async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
+    from app.services.oidc_service import (
+        build_oidc_authorization_url,
+        discover_oidc_metadata,
+        generate_pkce_pair,
+        is_oidc_configured,
+        store_oidc_state,
+    )
+
+    if not is_oidc_configured():
+        raise NotFoundException("OIDC SSO is not configured")
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    code_verifier, code_challenge = generate_pkce_pair()
+    metadata = await discover_oidc_metadata()
+    redirect_uri = _resolve_oidc_redirect_uri(request)
+    await store_oidc_state(state, nonce=nonce, code_verifier=code_verifier)
+    auth_url = build_oidc_authorization_url(
+        metadata,
+        state=state,
+        nonce=nonce,
+        code_challenge=code_challenge,
+        redirect_uri=redirect_uri,
+    )
+    return OidcLoginStartResponse(authorization_url=auth_url, state=state)
+
+
+@router.post("/oidc/callback", response_model=TokenResponse)
+async def oidc_login_callback(
+    body: OidcCallbackRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    from app.services.oidc_service import (
+        consume_oidc_state,
+        exchange_code_and_verify_id_token,
+        is_oidc_configured,
+        resolve_oidc_role,
+    )
+
+    if not is_oidc_configured():
+        raise NotFoundException("OIDC SSO is not configured")
+
+    ip = extract_ip(request)
+    saved = await consume_oidc_state(body.state)
+    if saved is None:
+        raise UnauthorizedException("Invalid or expired OIDC state")
+
+    try:
+        claims = await exchange_code_and_verify_id_token(
+            code=body.code,
+            code_verifier=saved["code_verifier"],
+            expected_nonce=saved["nonce"],
+            redirect_uri=_resolve_oidc_redirect_uri(request),
+        )
+    except Exception as exc:
+        log.warning("oidc_callback_failed", err=type(exc).__name__, ip=ip)
+        raise UnauthorizedException("OIDC authentication failed") from exc
+
+    email = str(claims.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        raise UnauthorizedException("OIDC ID token did not include a valid email claim")
+    if claims.get("email_verified") is False:
+        raise ForbiddenException("OIDC account email is not verified")
+
+    resolved_role = resolve_oidc_role(claims)
+    full_name = str(claims.get("name") or email.split("@")[0]).strip()[:120]
+    now = datetime.now(timezone.utc)
+
+    user = (
+        await db.execute(select(User).where(func.lower(User.email) == email))
+    ).scalar_one_or_none()
+    if user is None:
+        user = User(
+            email=email,
+            full_name=full_name,
+            password_hash=await hash_password_async(secrets.token_urlsafe(32)),
+            role=resolved_role,
+            is_active=True,
+            must_change_password=False,
+            must_enrol_mfa=False,
+            totp_enabled_at=now,
+        )
+        db.add(user)
+        await db.flush()
+    else:
+        if not user.is_active:
+            raise ForbiddenException("User account is inactive")
+
+    user.last_login_at = now
+    session, refresh_fid = await _issue_session(response, user, db, now)
+    await AuditLogger.emit(
+        db,
+        action="auth.oidc_login",
+        ip_address=ip,
+        user_id=user.id,
+        details={
+            "email": email,
+            "role": role_name(user.role),
+            "provider": settings.OIDC_PROVIDER_NAME,
+            "refresh_family_id": refresh_fid,
+        },
+        require_persistence=True,
+        commit=False,
+    )
+    await db.commit()
     return session
 
 

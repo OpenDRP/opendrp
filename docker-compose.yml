@@ -300,6 +300,14 @@ services:
       # Public demo mode (off by default): allows one-click viewer sign-in while
       # blocking password/MFA/session mutations on the shared demo viewer account.
       DEMO_MODE: ${DEMO_MODE:-false}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid email profile}
+      OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-SSO}
+      OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
+      OIDC_GROUP_ROLE_MAP: ${OIDC_GROUP_ROLE_MAP:-}
       DEMO_VIEWER_EMAIL: ${DEMO_VIEWER_EMAIL:-demo@opendrp.dev}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Only the API serves the scrape endpoint; the workers carry the same

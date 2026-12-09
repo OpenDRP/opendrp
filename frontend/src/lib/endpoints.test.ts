@@ -72,6 +72,25 @@ const cases: Case[] = [
     call: () => endpoints.demoLogin(),
   },
   {
+    name: "oidcConfig",
+    method: "get",
+    url: "/auth/oidc/config",
+    call: () => endpoints.oidcConfig(),
+  },
+  {
+    name: "oidcLogin",
+    method: "get",
+    url: "/auth/oidc/login",
+    call: () => endpoints.oidcLogin(),
+  },
+  {
+    name: "oidcCallback",
+    method: "post",
+    url: "/auth/oidc/callback",
+    body: { code: "code-1", state: "state-1" },
+    call: () => endpoints.oidcCallback("code-1", "state-1"),
+  },
+  {
     name: "changePassword",
     method: "post",
     url: "/auth/password",
