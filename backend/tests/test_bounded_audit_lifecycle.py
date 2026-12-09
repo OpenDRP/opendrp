@@ -12,12 +12,9 @@ from app.core.audit import (
     _fit_details,
     bound_details,
 )
-from app.core.config import settings
-from app.models.audit import AuditChain, AuditLog
+from app.models.audit import AuditLog
 from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
 from app.models.job import ScheduleOccurrence
-from app.services.audit_verification import verify_full_chunk
-from app.services.audit_archive import archive_prefix
 from app.services.connector_service import ConnectorService
 from app.tasks.retention_tasks import purge_terminal_alert_history
 
@@ -62,50 +59,6 @@ async def test_an_oversized_details_tree_reaches_the_trail_bounded(db_session):
     # The chain fields are added after the cap and are fixed-size, so the stored
     # row exceeds the cap only by their own length.
     assert len(json.dumps(row.details)) < MAX_DETAILS_JSON + 1_000
-
-
-async def append(db, count):
-    for i in range(count):
-        await AuditLogger.emit(db, action="asset.view", ip_address="test", details={"i": i}, timestamp=datetime.now(timezone.utc) - timedelta(days=400), require_persistence=True)
-
-
-@pytest.mark.asyncio
-async def test_full_cursor_resumes_and_excludes_concurrent_append(db_session):
-    await append(db_session, 5)
-    first = await verify_full_chunk(db_session, max_rows=2)
-    assert first.ok and first.truncated and first.through_seq == 2
-    await append(db_session, 1)
-    second = await verify_full_chunk(db_session, max_rows=2)
-    assert second.through_seq == 4 and second.truncated
-    last = await verify_full_chunk(db_session, max_rows=2)
-    assert last.ok and not last.truncated and last.through_seq == 5
-    state = await db_session.get(AuditChain, 1, populate_existing=True)
-    assert state.last_full_verified_at and state.full_verify_upper_hash is None
-    next_cycle = await verify_full_chunk(db_session, max_rows=10)
-    assert next_cycle.checked == 6
-
-
-@pytest.mark.asyncio
-async def test_retention_cannot_delete_unverified_full_chunk(db_session, monkeypatch, tmp_path):
-    monkeypatch.setattr(settings, "AUDIT_ARCHIVE_DIR", str(tmp_path))
-    await append(db_session, 3)
-    await verify_full_chunk(db_session, max_rows=1)
-    result = await archive_prefix(db_session, cutoff=datetime.now(timezone.utc), limit=10)
-    assert result["deleted"] == 1
-    result = await archive_prefix(db_session, cutoff=datetime.now(timezone.utc), limit=10)
-    assert result["deleted"] == 0
-    assert (await verify_full_chunk(db_session, max_rows=10)).ok
-
-
-@pytest.mark.asyncio
-async def test_failed_chunk_persists_failure_without_cursor_advance(db_session):
-    await append(db_session, 3)
-    await verify_full_chunk(db_session, max_rows=1)
-    await db_session.execute(update(AuditLog).where(AuditLog.seq == 2).values(action="asset.delete"))
-    await db_session.commit()
-    assert not (await verify_full_chunk(db_session, max_rows=2)).ok
-    state = await db_session.get(AuditChain, 1, populate_existing=True)
-    assert state.full_verify_cursor == 1 and state.last_failure_seq == 2
 
 
 @pytest.mark.asyncio

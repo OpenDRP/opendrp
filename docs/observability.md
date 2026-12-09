@@ -432,7 +432,7 @@ recent history without a round trip to the SIEM.
 | `docker compose ps` | container healthchecks: `backend`/`frontend` by HTTP, `celery-worker` and `celery-worker-alerts` by broker round trip, `celery-beat` and the connectors by liveness file, `backup` by dump age |
 | `audit.retention.purged` with `truncated: true` | the sweep is not keeping up; raise `RETENTION_MAX_BATCHES_PER_RUN` or shorten retention |
 | `report.generate.abandoned` | a report had been `generating` for twice the generation timeout with no worker behind it, so the sweep returned it to `failed`; `details.report_ids` names the first fifty. One is a killed worker or a lost message; a row of them means the report queue or the worker pool is being lost, and until they were repaired they counted against `REPORT_QUEUE_MAX_PENDING` |
-| `GET /api/v1/audit/integrity` | where the chain stands: retained vs signed rows, `last_verified_seq`, `last_verified_at`, `retired_through_seq`. Admin-only, and a *status* read: the nightly task is what performs the pass, `make verify-audit-chain` is what performs one now |
+| `GET /api/v1/audit/logs` | paginated append-only audit trail (admin-only) |
 | `GET /api/v1/metrics` | the same signals as numbers a scraper can alert on, plus this replica's request counters. Off (404) until `METRICS_TOKEN` is set — see [Metrics](#metrics) |
 
 The same signals are on the dashboard. Its **Platform status** block is computed
@@ -596,9 +596,6 @@ curl -fsS -H "X-Metrics-Token: $METRICS_TOKEN" http://127.0.0.1:8000/api/v1/metr
 | `opendrp_connector_silence_seconds{connector}` | gauge | seconds since that connector last reported; `-1` means it never has |
 | `opendrp_jobs{status}` | gauge | jobs by `pending`/`running`/`success`/`partial`/`error`/`cancelled`/`skipped` |
 | `opendrp_jobs_oldest_running_seconds` | gauge | age of the oldest running job |
-| `opendrp_audit_chain_retained_rows`, `opendrp_audit_chain_committed_seq`, `opendrp_audit_chain_retired_through_seq` | gauge | how much audit history is local, and how far it has been signed and retired |
-| `opendrp_audit_chain_last_verified_seq`, `opendrp_audit_chain_last_verified_timestamp_seconds` | gauge | the last verification pass; `0` seconds means never |
-| `opendrp_audit_chain_verification_failure_seq` | gauge | position of the last failed verification; `0` means none recorded |
 | `opendrp_audit_persistence_degraded` | gauge | `1` while this replica refuses mutating traffic because an audit write failed |
 
 The request counters are **per replica** and reset when it restarts, which is why
@@ -634,8 +631,6 @@ alert that does not is an alert that gets muted.
 | A job is stuck | `opendrp_jobs_oldest_running_seconds > 2 * CONNECTOR_JOB_LEASE_SECONDS` (360s at the default 180) | The lease should have been reclaimed; check `connectors/jobs` for the job and the worker's log. `opendrp_jobs{status="error"}` climbing alongside it says the retries are being exhausted |
 | Scans are failing | `increase(opendrp_jobs{status="error"}[1h]) > 0` | A provider, a credential or a network path. The job summary names the provider's own error |
 | The API is failing | `rate(opendrp_http_requests_total{status_class="5xx"}[5m]) > 0` | Correlate by `X-Request-ID` with the log stream; a `database_busy` body means the statement timeout, which `DB_STATEMENT_TIMEOUT_MS` bounds |
-| Verification stopped | `time() - opendrp_audit_chain_last_verified_timestamp_seconds > 50h` | The nightly integrity task is not running (it runs every 24h). Run `make verify-audit-chain` and find out why the schedule stopped |
-| The chain failed verification | `opendrp_audit_chain_verification_failure_seq > 0` | Treat as a security incident, not an operations one: read `audit.chain.broken` for `first_broken_seq` and `reason`, and compare that position against this SIEM index's copy of the stream before touching the database |
 | Mutations are being refused | `opendrp_audit_persistence_degraded == 1` | This replica answered `503 audit_unavailable`: audit writes are failing, so it deliberately refuses changes it cannot record. Check database connectivity and the `audit.db_error` lines |
 
 The audit-chain rows are the ones to write first. Everything else degrades the

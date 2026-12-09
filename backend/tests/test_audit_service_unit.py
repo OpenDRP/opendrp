@@ -306,15 +306,12 @@ class TestAuditLoggerEmit:
 
         await AuditLogger.emit(
             bad_db, action="auth.login.failure", ip_address="203.0.113.7",
-            details={"audit_persisted": True, "audit_hash": "caller-forgery"},
+            details={"audit_persisted": True},
         )
 
         assert len(exported) == 1
         details = exported[0]["details"]
         assert details["audit_persisted"] is False
-        assert "audit_hash" not in details
-        assert "audit_prev_hash" not in details
-        assert "audit_key_id" not in details
 
 
 class TestAuditLoggerBackground:
@@ -328,20 +325,7 @@ class TestAuditLoggerBackground:
         row = rows[0]
         assert row.action == "asset.view"
         assert row.ip_address == "1.2.3.4"
-        assert row.details["asset_id"] == "x"
-        # The row carries the chain link in its own columns, and the same values
-        # ride along in `details` so the exported stdout line and the row can be
-        # compared without guessing.
-        assert set(row.details) == {
-            "asset_id",
-            "audit_hash",
-            "audit_prev_hash",
-            "audit_key_id",
-        }
-        assert row.entry_hash == row.details["audit_hash"]
-        assert row.prev_hash == row.details["audit_prev_hash"]
-        assert row.key_id == row.details["audit_key_id"]
-        assert row.seq is not None
+        assert row.details == {"asset_id": "x"}
 
     @pytest.mark.asyncio
     async def test_emit_background_is_independent_of_caller_session(self, db_session: AsyncSession):
@@ -352,8 +336,3 @@ class TestAuditLoggerBackground:
         rows = (await db_session.execute(select(AuditLog).where(AuditLog.action == "report.list"))).scalars().all()
         assert len(rows) == 1
         assert rows[0].details["n"] == 1
-        # The chain link is written even though the caller's transaction was
-        # rolled back: `emit_background` commits in a session of its own, which is
-        # exactly why this entry survived the rollback at all.
-        assert len(rows[0].entry_hash) == 64
-        assert rows[0].seq is not None

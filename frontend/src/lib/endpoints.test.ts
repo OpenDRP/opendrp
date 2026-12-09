@@ -587,7 +587,6 @@ const cases: Case[] = [
     params: { page: 1, category: "auth" },
     call: () => endpoints.listAuditLogs({ page: 1, category: "auth" }),
   },
-  { name: "auditIntegrity", method: "get", url: "/audit/integrity", call: () => endpoints.auditIntegrity() },
   { name: "alertQueue", method: "get", url: "/alerts/queue", call: () => endpoints.alertQueue() },
   { name: "listAuditActions", method: "get", url: "/audit/actions", call: () => endpoints.listAuditActions() },
   { name: "getSettings", method: "get", url: "/settings", call: () => endpoints.getSettings() },

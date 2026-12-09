@@ -18,7 +18,6 @@ from app.core.logging_config import (
     configure_logging,
     get_audit_logger,
 )
-from app.core.audit_chain import prepare_entry
 from app.core.request_context import current_request_id
 from app.models.audit import AuditLog
 
@@ -180,16 +179,6 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         # discovery-supplied one (WHOIS) that resolved into loopback, the cloud
         # metadata range, or one of this deployment's own networks.
         "outbound.blocked",
-        # The nightly verification of the hash chain: one action for a pass that
-        # held, one for a pass that did not, so a SIEM rule does not have to parse
-        # prose out of a details blob.
-        "audit.chain.verified",
-        "audit.chain.progress",
-        "audit.chain.broken",
-        # An administrator looking at where the chain stands. A read of the
-        # *integrity state* rather than of the entries, which is why it is
-        # separate from `audit.log.view`.
-        "audit.integrity.view",
         "phishing.scan.dnstwist.start",
         "phishing.scan.shodan.start",
         "phishing.threat.list",
@@ -545,40 +534,13 @@ class AuditLogger:
 
         persisted = False
         try:
-            # The hash chain, computed against the final `details` (which already
-            # carries the request id) and the position this row takes. Both the
-            # database row and the stdout line carry the result, so the two copies
-            # of the same event can be compared without guessing — see
-            # app/core/audit_chain.py for what that comparison can and cannot
-            # prove.
             if uid is not None and "actor_email" not in event["details"]:
                 from app.models.user import User
                 actor = await db.get(User, uid)
                 if actor is not None:
                     event["details"]["actor_email"] = actor.email
-            link = await prepare_entry(
-                db,
-                timestamp=ts_db,
-                user_id=uid,
-                action=normalized_action,
-                ip_address=ip,
-                details=event["details"],
-            )
-            # Added *after* hashing, and therefore excluded when the hash is
-            # recomputed: a hash cannot cover itself.
-            event["details"]["audit_hash"] = link.entry_hash
-            event["details"]["audit_prev_hash"] = link.prev_hash
-            # The fingerprint of the key that signed this entry. The database row
-            # has a column for it; the exported stream does not, and a stream is
-            # the copy a SIEM holds. Without it, an installation that rotated its
-            # chain key could not verify its own archive.
-            event["details"]["audit_key_id"] = link.key_id
 
             row_details = dict(event["details"])
-            # Persistence is transport metadata, not part of the signed audit
-            # record: the stdout copy can report it, while DB rows retain only
-            # fields whose meaning does not depend on the outcome of their own
-            # commit. Reserved in the canonical payload so a caller cannot forge it.
             row_details.pop("audit_persisted", None)
             row = AuditLog(
                 timestamp=ts_db,
@@ -586,10 +548,6 @@ class AuditLogger:
                 action=normalized_action,
                 ip_address=ip,
                 details=row_details,
-                seq=link.seq,
-                entry_hash=link.entry_hash,
-                prev_hash=link.prev_hash,
-                key_id=link.key_id,
             )
             db.add(row)
             if commit:
@@ -613,13 +571,6 @@ class AuditLogger:
                 pass
             log.error("audit_db_write_failed", err=str(e)[:300], audit_degraded=True)
 
-        # Make persistence status explicit in the export. This transport marker
-        # is intentionally excluded from the HMAC: the row cannot contain the
-        # result of its own commit, and an unconfirmed write must not export a
-        # candidate hash as if it were part of the durable chain.
-        if not persisted:
-            for key in ("audit_hash", "audit_prev_hash", "audit_key_id"):
-                event["details"].pop(key, None)
         event["details"]["audit_persisted"] = persisted
 
         if persisted and not commit:

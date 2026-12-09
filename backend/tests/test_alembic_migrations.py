@@ -135,7 +135,6 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             "drp_findings",
             "system_settings",
             "drp_audit_logs",
-            "drp_audit_chain",
             "drp_refresh_families",
             "alert_deliveries",
             "dns_security_observations",
@@ -315,7 +314,6 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
                 "assets",
                 "jobs",
                 "schedule_occurrences",
-                "audit_archives",
                 "report_artifact_cleanup",
                 "report_audit_outbox",
             ):

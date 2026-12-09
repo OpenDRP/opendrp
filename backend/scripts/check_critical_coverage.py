@@ -74,7 +74,6 @@ THRESHOLDS: dict[str, float] = {
     # missing on purpose (a sighting whose identity row is gone, and the
     # address-less guard inside a group that R1 already filtered); both are named
     # in docs/exec-plans/006-coverage-program/batch-06-tls-and-dns.md.
-    "app/services/tls_identity_service.py": 96.0,
     "app/api/v1/routers/dns_security.py": 97.0,
     # Credential issuance/resolution: a regression here would let one connector
     # authenticate as another, so it is gated like the rest of the boundary.
@@ -129,7 +128,6 @@ THRESHOLDS: dict[str, float] = {
     # docs/exec-plans/006-coverage-program/batch-07-lifecycle-and-limits.md.
     "app/tasks/retention_tasks.py": 96.0,
     "app/services/provider_quota.py": 96.0,
-    "app/services/audit_archive.py": 92.0,
     "app/core/config.py": 93.0,
     # Batch 08 of the coverage program measured the long tail: the connector
     # admin/protocol surface at 99.6%, the asset inventory at 99.6%, the phishing
@@ -142,7 +140,6 @@ THRESHOLDS: dict[str, float] = {
     # findings-batch size check the wire schema makes unreachable, a bulk-selection
     # check behind the schema's own bound, a label guard pydantic coerces before
     # the validator sees it, and the PostgreSQL half of the settings upsert.
-    "app/tasks/integrity_tasks.py": 97.0,
     "app/api/v1/routers/connectors.py": 96.0,
     "app/api/v1/routers/phishing.py": 97.0,
     "app/services/settings_service.py": 95.0,
@@ -161,7 +158,6 @@ THRESHOLDS: dict[str, float] = {
     # stored identity depends on.
     "app/api/v1/routers/metrics.py": 90.0,
     "app/core/metrics.py": 85.0,
-    "app/services/audit_verification.py": 90.0,
     "app/services/dns_security_service.py": 85.0,
     "app/services/source_observations.py": 90.0,
     "app/services/ingestion_events.py": 90.0,

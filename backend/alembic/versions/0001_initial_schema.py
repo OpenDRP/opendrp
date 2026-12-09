@@ -457,11 +457,7 @@ def upgrade() -> None:
         create_type=False,
     )
 
-    # Sequences the schema defaults read from. The audit sequence is not owned by
-    # a column: the chain's position must survive an archive retire, so the
-    # default is written explicitly and the sequence is created here.
-    op.execute("CREATE SEQUENCE IF NOT EXISTS drp_audit_logs_seq_seq START WITH 1")
-    op.execute("CREATE SEQUENCE IF NOT EXISTS audit_archives_first_seq_seq START WITH 1")
+    # Sequences the schema defaults read from.
     op.execute("CREATE SEQUENCE IF NOT EXISTS report_queue_control_id_seq AS integer")
 
     op.create_table(
@@ -503,17 +499,6 @@ def upgrade() -> None:
     )
     op.create_index("uq_assets_type_normalized_value", "assets", ["asset_type", "normalized_value"], unique=True, postgresql_where=sa.text("(normalized_value IS NOT NULL)"))
     op.create_table(
-        "audit_archives",
-        sa.Column("first_seq", sa.BigInteger(), nullable=False, server_default=sa.text("nextval('audit_archives_first_seq_seq'::regclass)")),
-        sa.Column("last_seq", sa.BigInteger(), nullable=False),
-        sa.Column("content_hash", sa.String(length=64), nullable=False),
-        sa.Column("manifest_name", sa.String(length=255), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("retired_at", sa.DateTime(timezone=True)),
-        sa.PrimaryKeyConstraint("first_seq", name="audit_archives_pkey"),
-        sa.UniqueConstraint("last_seq", name="audit_archives_last_seq_key"),
-    )
-    op.create_table(
         "dns_security_observations",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("observation_key", sa.String(length=64), nullable=False),
@@ -541,26 +526,6 @@ def upgrade() -> None:
     op.create_index("ix_dns_security_observations_subject_key", "dns_security_observations", [sa.text("lower(rtrim(TRIM(BOTH FROM subject), '.'::text))")])
     op.create_index("ix_dns_security_observations_value_key", "dns_security_observations", [sa.text("lower(rtrim(TRIM(BOTH FROM value), '.'::text))")])
     op.create_table(
-        "drp_audit_chain",
-        sa.Column("id", sa.SmallInteger(), nullable=False, server_default=sa.text("'1'::smallint")),
-        sa.Column("retired_through_seq", sa.BigInteger(), nullable=False, server_default=sa.text("'0'::bigint")),
-        sa.Column("retired_tip_hash", sa.String(length=64)),
-        sa.Column("last_verified_seq", sa.BigInteger(), nullable=False, server_default=sa.text("'0'::bigint")),
-        sa.Column("last_verified_at", sa.DateTime(timezone=True)),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.Column("committed_seq", sa.BigInteger(), nullable=False, server_default=sa.text("'0'::bigint")),
-        sa.Column("committed_tip_hash", sa.String(length=64)),
-        sa.Column("full_verify_upper_seq", sa.BigInteger(), nullable=False, server_default=sa.text("'0'::bigint")),
-        sa.Column("full_verify_upper_hash", sa.String(length=64)),
-        sa.Column("full_verify_cursor", sa.BigInteger(), nullable=False, server_default=sa.text("'0'::bigint")),
-        sa.Column("full_verify_cursor_hash", sa.String(length=64)),
-        sa.Column("last_full_verified_at", sa.DateTime(timezone=True)),
-        sa.Column("last_failure_seq", sa.BigInteger()),
-        sa.Column("last_failure_reason", sa.String(length=64)),
-        sa.PrimaryKeyConstraint("id", name="drp_audit_chain_pkey"),
-    )
-    op.create_table(
         "drp_audit_logs",
         sa.Column("id", sa.Uuid(), nullable=False, server_default=sa.text("uuid_generate_v4()")),
         sa.Column("timestamp", sa.DateTime(timezone=True), nullable=False),
@@ -568,18 +533,12 @@ def upgrade() -> None:
         sa.Column("action", sa.String(length=120), nullable=False),
         sa.Column("ip_address", sa.String(length=64), nullable=False),
         sa.Column("details", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
-        sa.Column("seq", sa.BigInteger(), nullable=False, server_default=sa.text("nextval('drp_audit_logs_seq_seq'::regclass)")),
-        sa.Column("entry_hash", sa.String(length=64), nullable=False),
-        sa.Column("prev_hash", sa.String(length=64)),
-        sa.Column("key_id", sa.SmallInteger(), nullable=False, server_default=sa.text("'0'::smallint")),
         sa.PrimaryKeyConstraint("id", name="pk_drp_audit_logs"),
-        sa.UniqueConstraint("seq", name="uq_drp_audit_logs_seq"),
     )
     op.create_index("ix_audit_job_id", "drp_audit_logs", [sa.text("(details ->> 'job_id'::text)")])
     op.create_index("ix_audit_request_id", "drp_audit_logs", [sa.text("(details ->> 'request_id'::text)")])
     op.create_index("ix_audit_timestamp_id", "drp_audit_logs", ["timestamp", "id"])
     op.create_index("ix_drp_audit_logs_action", "drp_audit_logs", ["action"])
-    op.create_index("ix_drp_audit_logs_entry_hash", "drp_audit_logs", ["entry_hash"])
     op.create_index("ix_drp_audit_logs_timestamp", "drp_audit_logs", ["timestamp"])
     op.create_index("ix_drp_audit_logs_user_id", "drp_audit_logs", ["user_id"])
     op.create_index("ix_drp_audit_logs_user_timestamp", "drp_audit_logs", ["user_id", "timestamp"])
@@ -1359,10 +1318,6 @@ def upgrade() -> None:
             """
         )
     )
-    op.execute(
-        "INSERT INTO drp_audit_chain (id, retired_through_seq, last_verified_seq, created_at, updated_at) "
-        "VALUES (1, 0, 0, now(), now()) ON CONFLICT (id) DO NOTHING"
-    )
     # The report queue's singleton control row exists before the first report is
     # requested: it is the row the queue serialises on, and a queue that has to
     # create it under contention is a queue with a race in it.
@@ -1405,15 +1360,11 @@ def downgrade() -> None:
     op.drop_table("breach_catalogue")
     op.drop_table("drp_breaches")
     op.drop_table("drp_audit_logs")
-    op.drop_table("drp_audit_chain")
     op.drop_table("dns_security_observations")
-    op.drop_table("audit_archives")
     op.drop_table("assets")
     op.drop_table("alert_recipient_state")
 
     op.execute("DROP SEQUENCE IF EXISTS report_queue_control_id_seq")
-    op.execute("DROP SEQUENCE IF EXISTS audit_archives_first_seq_seq")
-    op.execute("DROP SEQUENCE IF EXISTS drp_audit_logs_seq_seq")
 
     asset_type = postgresql.ENUM(
         "domain",

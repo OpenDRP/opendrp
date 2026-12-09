@@ -180,7 +180,6 @@ because the uncertain send has finished either way by then.
 | `POST` | `/api/v1/users/invite` | admin — create an account whose password only its owner sets; returns the single-use link token once (digest stored), and mails it when SMTP and a public origin are configured |
 | `POST` | `/api/v1/users/{user_id}/invitation` | admin — replace a lost or expired invitation; the previous link stops working |
 | `GET` | `/api/v1/audit/actions` | admin |
-| `GET` | `/api/v1/audit/integrity` | admin — hash-chain verification status |
 | `GET` | `/api/v1/audit/logs` | admin |
 | `GET` | `/api/v1/metrics` | scrape token — `X-Metrics-Token`, and 404 when `METRICS_TOKEN` is unset |
 | `GET`, `POST` | `/api/v1/connectors/accounts` | admin — list/create non-secret provider account identities |

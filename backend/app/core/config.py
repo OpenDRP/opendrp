@@ -234,10 +234,7 @@ class Settings(BaseSettings):
     # is the failure this setting exists to bound. An operator may end the hold
     # early from the alerts view once they have reconciled the ambiguity.
     ALERT_RECIPIENT_HOLD_SECONDS: int = Field(default=900, ge=60, le=86400)
-    AUDIT_ARCHIVE_DIR: str = ""
-    AUDIT_RETENTION_HOLD: bool = False
     ALERT_HISTORY_RETENTION_DAYS: int = Field(default=90, ge=0, le=3650)
-    #: How long a certificate identity or sighting is kept after it was last observed.
     ALERT_AGGREGATION_DELAY_SECONDS: int = Field(default=10, ge=0, le=300)
     # The phishing module's alert budget (WI-07): a candidate's confidence score
     # decides how loudly the channel reports it. At or above the direct threshold
@@ -448,13 +445,6 @@ class Settings(BaseSettings):
     # exactly like ENCRYPTION_KEY / ENCRYPTION_PREVIOUS_KEYS. Without a key here a
     # development deployment derives one from ENCRYPTION_KEY so that the chain is
     # always on; production requires an explicit value (see the validator below),
-    # because a derived key silently stops verifying the moment ENCRYPTION_KEY is
-    # rotated. Generate one with:
-    #   python -c "import secrets; print(secrets.token_urlsafe(48))"
-    AUDIT_CHAIN_KEYS: str = Field(default="")
-    #: Keys that may still verify older entries but never sign new ones.
-    AUDIT_CHAIN_PREVIOUS_KEYS: str = Field(default="")
-
     def encryption_previous_keys(self) -> List[str]:
         """The rotation-era keys, parsed once per call and stripped of blanks."""
         return [item.strip() for item in (self.ENCRYPTION_PREVIOUS_KEYS or "").split(",") if item.strip()]
@@ -583,34 +573,6 @@ class Settings(BaseSettings):
         if self.HSTS_INCLUDE_SUBDOMAINS:
             value = f"{value}; includeSubDomains"
         return value
-
-    @property
-    def audit_chain_keys(self) -> List[str]:
-        """Signing keys for the audit chain, newest first.
-
-        A development deployment with nothing configured derives one from
-        ``ENCRYPTION_KEY`` so that the chain is exercised everywhere rather than
-        being a feature only production sees — a code path that never runs in the
-        test suite is a code path nobody has looked at. Production refuses to
-        start without an explicit key, so the derivation can never be the thing
-        protecting real audit history.
-        """
-        import hashlib
-        import hmac as _hmac
-
-        configured = [
-            part.strip()
-            for part in f"{self.AUDIT_CHAIN_KEYS},{self.AUDIT_CHAIN_PREVIOUS_KEYS}".split(",")
-            if part.strip()
-        ]
-        if configured:
-            return configured
-        derived = _hmac.new(
-            (self.ENCRYPTION_KEY or "development").encode("utf-8"),
-            b"opendrp-audit-chain-v1",
-            hashlib.sha256,
-        ).hexdigest()
-        return [derived]
 
     @property
     def deployment_networks(self) -> tuple:
@@ -805,17 +767,6 @@ class Settings(BaseSettings):
                 "accepts unauthenticated task injection from anything that can "
                 "reach it. Set REDIS_PASSWORD in .env and put it in REDIS_URL as "
                 "redis://:$(REDIS_PASSWORD)@redis:6379/0"
-            )
-        # The chain key must be explicit rather than derived. A derived key is
-        # fine in development and wrong in production: rotating ENCRYPTION_KEY
-        # would silently change it, and every existing entry would then look
-        # tampered with (or, worse, a real edit would look like a rotation).
-        if not self.AUDIT_CHAIN_KEYS.strip():
-            raise ValueError(
-                "AUDIT_CHAIN_KEYS must be explicitly configured in production, so "
-                "that the audit hash chain is not keyed by a value derived from "
-                "another secret. Generate one with: python -c \"import secrets; "
-                "print(secrets.token_urlsafe(48))\""
             )
         if not re.match(r"^[vV]?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$", self.OPENDRP_VERSION.strip()):
             raise ValueError(

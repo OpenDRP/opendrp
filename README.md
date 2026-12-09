@@ -778,7 +778,7 @@ what a dump does not contain. Verify the tamper-evident audit chain periodically
 and ship stdout to the SIEM: database retention is not SIEM retention.
 
 ```text
-make verify-audit-chain
+make health
 ```
 
 ### Before changing `.env`
@@ -883,21 +883,13 @@ records what it removed:
 run reports a `truncated` marker rather than presenting an incomplete pass as a
 complete one.
 
-### The audit chain
+### Audit trail
 
-Audit rows are hash-chained and keyed: each row carries `entry_hash`, `prev_hash`
-and `key_id`, with `AUDIT_CHAIN_KEYS` as the signing key and
-`AUDIT_CHAIN_PREVIOUS_KEYS` keeping an older key verifiable through a rotation. The
-chain detects a deleted suffix or a deleted set of rows and refuses further appends,
-the scheduled verification defaults to a full pass over the retained chain and
-resumes after a restart, and it never repairs history — a broken chain stays broken
-until an operator accounts for it. `GET /api/v1/audit/integrity` reports the state,
-and `python -m scripts.audit_archive` exports a verified prefix with its manifest
-before retirement deletes it. A complete database rewrite, or the removal of the
-archive itself, is only detectable against a copy held elsewhere: local signatures
-are not write-once storage, so an installation keeps the committed tip off the host
-that holds the database. [docs/observability.md](docs/observability.md) is the log
-shape and the SIEM path.
+Audit rows are stored in the append-only `drp_audit_logs` table (bounded by
+`AUDIT_RETENTION_DAYS`, purged in nightly batches) and simultaneously streamed as
+structured JSON to stdout so an operator can forward them to a SIEM or external log
+collector. [docs/observability.md](docs/observability.md) describes the log shape
+and the SIEM path.
 
 ## Findings and cleanup
 

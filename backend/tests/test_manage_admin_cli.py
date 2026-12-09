@@ -361,7 +361,6 @@ class TestCliAudit:
         assert row.details["actor"]
         assert row.details["target_email"] == "first-admin@example.com"
         assert row.details["role"] == "admin"
-        assert row.entry_hash and row.seq > 0
 
     async def test_create_takes_the_active_admin_lock(self, db_session, monkeypatch):
         """Entering the admin set takes the lock that leaving it takes.

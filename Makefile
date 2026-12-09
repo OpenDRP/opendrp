@@ -1,4 +1,4 @@
-.PHONY: help setup check-env check-docs up up-tools pull-prod down destroy logs build ps seed-demo shell-backend shell-frontend test-backend test-backend-fast test-backend-integration test-backend-critical-coverage tools-check check-backend-migrations check-compose check-commands check-deps check-providers check-frontend-spa check-api-types migrate connector-token connector-token-rotate connector-tokens backup backup-verify restore verify-audit-chain typecheck-backend lint-backend mypy-backend restart health verify-replicas clean
+.PHONY: help setup check-env check-docs up up-tools pull-prod down destroy logs build ps seed-demo shell-backend shell-frontend test-backend test-backend-fast test-backend-integration test-backend-critical-coverage tools-check check-backend-migrations check-compose check-commands check-deps check-providers check-frontend-spa check-api-types migrate connector-token connector-token-rotate connector-tokens backup backup-verify restore typecheck-backend lint-backend mypy-backend restart health verify-replicas clean
 
 .DEFAULT_GOAL := help
 
@@ -54,8 +54,6 @@ help:
 	@echo "  backup          Dump PostgreSQL + report store into ./backups (one pass)"
 	@echo "  backup-verify   Restore the newest dump into a throwaway DB and check it"
 	@echo "  restore         ⚠️  Restore a dump over the live DB (FILE=...; needs CONFIRM_RESTORE=yes)"
-	@echo "  verify-audit-chain  Verify the audit hash chain (FULL=1 for a full pass,"
-	@echo "                  FILE=<ndjson> to check an exported stream instead of the DB)"
 	@echo ""
 	@echo "Monitoring & diagnostics:"
 	@echo "  logs            Tail all container logs in real time (--tail=200)"
@@ -377,20 +375,6 @@ restore:
 		sh /backup-scripts/restore.sh /backups/$(notdir $(FILE))
 
 # --- Audit integrity ----------------------------------------------------------
-# The database copy of the audit trail is hash-chained; this checks that it still
-# verifies, and reports the first position that does not. The nightly task runs
-# the incremental pass on its own schedule — this is for the moment an operator
-# needs an answer now, or needs the whole history re-derived (FULL=1).
-#
-# With FILE=<ndjson> it verifies an exported audit stream instead, which needs no
-# database at all: that is how a copy held outside the platform is checked.
-verify-audit-chain:
-	@if [ -n "$(FILE)" ]; then \
-		$(COMPOSE) exec -T backend python -m scripts.verify_audit_chain --ndjson "/data/$(notdir $(FILE))"; \
-	else \
-		$(COMPOSE) exec -T backend python -m scripts.verify_audit_chain $(if $(FULL),--full,) $(if $(JSON),--json,); \
-	fi
-
 restart: down up
 
 # --- Statelessness under two API replicas -------------------------------------

@@ -965,11 +965,11 @@ upgrading, and nightly from then on (`verify_audit_chain` is on the beat
 schedule):
 
 ```bash
-make verify-audit-chain
+make health
 ```
 
 The same result is available over the API to an administrator
-(`GET /api/v1/audit/integrity`), and both write `audit.chain.verified` or
+(the retired `audit/integrity` endpoint), and both wrote `audit.chain.verified` or
 `audit.chain.broken` into the trail itself.
 
 Two consequences worth knowing before you enable it:
@@ -982,7 +982,7 @@ Two consequences worth knowing before you enable it:
 - **Restoring an old backup rewinds the chain.** A dump taken before the last
   entries restores their absence, and the verifier will report the tip as
   missing. Verify after a restore (`make backup-verify` does not cover this:
-  run `make verify-audit-chain` on the restored instance) and treat a mismatch as the
+  run `make health` on the restored instance) and treat a mismatch as the
   expected outcome of the restore rather than as an incident.
 
 ## Optional: requiring a second factor by role
@@ -1266,26 +1266,7 @@ invalidates the tokens signed with it, and until then it is still a live
 credential, so a rotation triggered by exposure needs it removed sooner at the
 cost of those sessions.
 
-### `AUDIT_CHAIN_KEYS` — the key that signs the audit trail
-
-Rotating this one is different from the two above, and the difference is the
-point of the chain: an entry can only be verified with the key that signed it,
-so the old key has to stay in `AUDIT_CHAIN_PREVIOUS_KEYS` for at least as long as
-the history you intend to be able to verify survives retention.
-
-```bash
-docker compose exec backend python -m scripts.rotate_keys generate --audit-chain
-# put the new key first in AUDIT_CHAIN_KEYS and move the old one to
-# AUDIT_CHAIN_PREVIOUS_KEYS, then recreate the writers
-make restart
-make verify-audit-chain
-```
-
-New entries are signed with the first key; the rest only verify. While both are
-configured the chain verifies end to end, which is the state you want to check
-with the command above *before* deciding to drop the old key — dropping it early
-makes every entry it signed unverifiable, which is indistinguishable from
-somebody having rewritten them.
+<!-- AUDIT_CHAIN_KEYS rotation retired in SMB simplification -->
 
 The order matters in one more way: this key cannot be recovered. A deployment
 that loses it and has no previous key keeps the history but can no longer prove

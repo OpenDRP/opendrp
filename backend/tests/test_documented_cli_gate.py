@@ -450,7 +450,7 @@ def test_a_second_command_on_the_line_is_not_read_as_wrapper_flags(
     """`python -m pytest … && python -m scripts.x` — `-m` belongs to pytest."""
     root = _page(
         tmp_path,
-        "python -m pytest -q --cov=app && python -m scripts.audit_archive --verify /tmp/m.json\n",
+        "python -m pytest -q --cov=app && python -m scripts.manage_admin list\n",
     )
 
     assert check(root) == []
@@ -464,29 +464,6 @@ def test_a_positional_argument_is_checked_by_name_not_by_value(tmp_path: Path) -
     )
 
     assert check(root) == []
-
-
-def test_a_command_with_no_subcommand_is_checked_through_its_flags(
-    tmp_path: Path,
-) -> None:
-    """`audit_archive` is a flat CLI: its two modes are flags, not subcommands."""
-    root = _page(
-        tmp_path,
-        "python -m scripts.audit_archive --verify /tmp/manifest.json --limit 10\n"
-        "python -m scripts.audit_archive --export-expired\n",
-    )
-
-    assert check(root) == []
-
-
-def test_a_flat_cli_rejects_a_subcommand_shaped_word(tmp_path: Path) -> None:
-    """There is nothing to select, so a bare word is a positional it lacks."""
-    root = _page(tmp_path, "python -m scripts.audit_archive verify\n")
-
-    failures = check(root)
-
-    assert len(failures) == 1, failures
-    assert "positional" in failures[0]
 
 
 def test_the_wrapper_flags_before_python_are_not_the_scripts(tmp_path: Path) -> None:

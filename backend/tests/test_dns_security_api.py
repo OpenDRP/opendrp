@@ -360,7 +360,6 @@ async def test_cleanup_is_admin_only_preserves_provenance_and_inactive_assets(cl
     audit = (await db_session.execute(select(AuditLog).where(AuditLog.action == "dns_security.observation.orphans.cleaned"))).scalar_one()
     assert audit.details["deleted"] == 3
     assert audit.details["request_id"]
-    assert len(audit.details["audit_hash"]) == 64
     assert audit.user_id is not None
     assert audit.ip_address
     repeated = await client.post("/api/v1/dns-security/observations/cleanup-orphans", headers=auth_headers_admin)

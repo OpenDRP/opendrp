@@ -286,8 +286,6 @@ services:
       # is hash-keyed from the environment, and a deployment that leaves it empty
       # derives one so that development and the test suite exercise the same code
       # path. See AUDIT_CHAIN_KEYS in .env.example.
-      AUDIT_CHAIN_KEYS: ${AUDIT_CHAIN_KEYS:-}
-      AUDIT_CHAIN_PREVIOUS_KEYS: ${AUDIT_CHAIN_PREVIOUS_KEYS:-}
       MFA_ISSUER: ${MFA_ISSUER:-OpenDRP}
       # Off by default so an installation cannot lock its own administrator out;
       # set true to make an administrator's second factor a condition of reaching
@@ -564,8 +562,6 @@ services:
       # Background tasks write audit rows (the sweep, the verification), and every
       # audit row is signed: without the key here those rows would be written with
       # a derivation the API does not share, and the chain would not verify.
-      AUDIT_CHAIN_KEYS: ${AUDIT_CHAIN_KEYS:-}
-      AUDIT_CHAIN_PREVIOUS_KEYS: ${AUDIT_CHAIN_PREVIOUS_KEYS:-}
       # The alert dispatcher and the WHOIS enrichment run here, so the
       # destination policy has to be in this container too — a guard that only
       # applied to the API would leave the worker free to dial whatever the
@@ -641,8 +637,6 @@ services:
       # only beat can do stops happening - the alert delivery queue is drained
       # by a beat-scheduled task, so the visible symptom is that findings are
       # stored and no notification is ever sent.
-      AUDIT_CHAIN_KEYS: ${AUDIT_CHAIN_KEYS:-}
-      AUDIT_CHAIN_PREVIOUS_KEYS: ${AUDIT_CHAIN_PREVIOUS_KEYS:-}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-2}

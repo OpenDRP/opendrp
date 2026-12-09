@@ -4,7 +4,7 @@
 
 ## Goal
 
-`GET /api/v1/audit/integrity` is the status the audit page prints: how far full
+The retired `audit/integrity` endpoint was the status the audit page printed: how far full
 verification has run, what the chain has committed, what the archive holds, how much
 history is retained, what retention has retired, when verification last passed, and
 how many signing keys are configured. The SPA reads it as `AuditIntegrity`; the route
@@ -57,7 +57,7 @@ Decisions:
 ## Validation and Acceptance
 
 - [x] Red before the models, green after: the inventory reported
-      `lib/api.ts:604: AuditIntegrity — GET /api/v1/audit/integrity answers no declared
+      `lib/api.ts:604: AuditIntegrity — GET .../audit/integrity answers no declared
       response model`, then the gate passed with `3 routes`.
 - [x] All seven blocks answer their declared keys — asserted field by field in
       `test_audit_routers_integration.py` — and every value that test already pinned

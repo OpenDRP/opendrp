@@ -195,8 +195,6 @@ def test_a_production_file_is_accepted_by_the_settings_model(tmp_path: Path) -> 
                 "JWT_ALGORITHM",
                 "AUTH_COOKIE_SECURE",
                 "AUTHENTICATED_RATE_LIMIT_PER_MINUTE",
-                "AUDIT_CHAIN_KEYS",
-                "AUDIT_CHAIN_PREVIOUS_KEYS",
                 "CORS_ORIGINS",
                 "LOG_LEVEL",
                 "TRUSTED_PROXY_IPS",
@@ -213,10 +211,9 @@ def test_a_production_file_is_accepted_by_the_settings_model(tmp_path: Path) -> 
     assert settings.APP_ENV == "production"
     assert settings.CORS_ORIGINS == ["https://drp.example.com"]
     assert settings.AUTH_COOKIE_SECURE is True
-    assert settings.audit_chain_keys
 
 
-def test_the_same_values_without_an_audit_chain_key_are_rejected(tmp_path: Path) -> None:
+def test_the_same_values_without_an_encryption_key_are_rejected(tmp_path: Path) -> None:
     """The control for the test above: the validator is genuinely reached.
 
     Without this, a `Settings(...)` that ignored `APP_ENV` would let the previous
@@ -232,13 +229,9 @@ def test_the_same_values_without_an_audit_chain_key_are_rejected(tmp_path: Path)
             APP_ENV="production",
             OPENDRP_VERSION=values["OPENDRP_VERSION"],
             JWT_SECRET_KEY=values["JWT_SECRET_KEY"],
-            ENCRYPTION_KEY=values["ENCRYPTION_KEY"],
-            AUDIT_CHAIN_KEYS="",
+            ENCRYPTION_KEY="not-a-valid-fernet-key",
             AUTH_COOKIE_SECURE=True,
             CORS_ORIGINS=["https://drp.example.com"],
-            # Pinned, like the positive test above: the validator being reached is
-            # the point of this test, so the broker URL it refuses must not be
-            # whatever the machine happens to have exported.
             REDIS_URL="redis://127.0.0.1:6379/0",
             DATABASE_URL=(
                 f"postgresql+asyncpg://opendrp:{values['POSTGRES_PASSWORD']}"
@@ -246,7 +239,7 @@ def test_the_same_values_without_an_audit_chain_key_are_rejected(tmp_path: Path)
             ),
         )
 
-    assert "AUDIT_CHAIN_KEYS" in str(caught.value)
+    assert "ENCRYPTION_KEY" in str(caught.value)
 
 
 def test_no_secret_value_reaches_stdout_or_stderr(tmp_path: Path, capsys) -> None:
@@ -328,7 +321,7 @@ def test_a_key_the_template_does_not_carry_is_appended_and_marked(tmp_path: Path
 
     written = target.read_text(encoding="utf-8")
     assert "Added by setup.py" in written
-    assert "AUDIT_CHAIN_KEYS=" in written
+    assert "ENCRYPTION_KEY=" in written
 
 
 # ==============================================================================
@@ -431,7 +424,6 @@ def test_rotation_keeps_the_replaced_keys_verifiable(tmp_path: Path) -> None:
     assert after["JWT_SECRET_KEY"] != before["JWT_SECRET_KEY"]
     assert before["JWT_SECRET_KEY"] in after["JWT_PREVIOUS_SECRET_KEYS"].split(",")
     assert before["ENCRYPTION_KEY"] in after["ENCRYPTION_PREVIOUS_KEYS"].split(",")
-    assert before["AUDIT_CHAIN_KEYS"] in after["AUDIT_CHAIN_PREVIOUS_KEYS"].split(",")
     # A backup is taken before any overwrite: the file may hold the only copy of a
     # live database password.
     assert list(tmp_path.glob(f"{target.name}.backup-*"))
@@ -619,7 +611,6 @@ def test_check_passes_the_file_the_wizard_wrote(tmp_path: Path, capsys, monkeypa
         # to their own machine. It is an error rather than a warning because the
         # bundle is built from it, so a file that keeps it ships that behaviour.
         (("CANONICAL_ORIGIN", "http://localhost:3000"), "CANONICAL_ORIGIN"),
-        (("AUDIT_CHAIN_KEYS", ""), "AUDIT_CHAIN_KEYS"),
         (("REDIS_URL", "redis://redis:6379/0"), "REDIS_URL"),
     ],
 )
@@ -734,7 +725,6 @@ def test_validate_mirrors_the_configuration_validators() -> None:
         "REDIS_PASSWORD": setup_wizard.generate_secret("REDIS_PASSWORD"),
         "JWT_SECRET_KEY": setup_wizard.generate_secret("JWT_SECRET_KEY"),
         "ENCRYPTION_KEY": setup_wizard.generate_secret("ENCRYPTION_KEY"),
-        "AUDIT_CHAIN_KEYS": setup_wizard.generate_secret("AUDIT_CHAIN_KEYS"),
         "AUTH_COOKIE_SECURE": "true",
         "CORS_ORIGINS": '["https://drp.example.com"]',
         "OPENDRP_NETWORK_SUBNET": "172.18.0.0/16",

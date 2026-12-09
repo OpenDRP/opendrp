@@ -22,7 +22,6 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.audit import AUDIT_ALLOWED_ACTIONS, AuditLog
-from app.core.audit_chain import prepare_entry
 from app.core.config import settings
 from app.models import Report
 from app.models.token import RefreshTokenFamily
@@ -75,22 +74,9 @@ async def _session_rows(db) -> set[uuid.UUID]:
 
 
 async def _add_audit_rows(db, count: int, *, age_days: int, action: str = "asset.view"):
-    """Insert rows the way the audit logger writes them: signed chain links.
-
-    Retention deletes a *prefix* of the chain, so what it deletes has to be a
-    chain: `entry_hash` and `prev_hash` are NOT NULL and the verifier treats a
-    row without them as a break, not as history.
-    """
+    """Insert audit rows aged by ``age_days``."""
     for _ in range(count):
         timestamp = _old(age_days)
-        link = await prepare_entry(
-            db,
-            timestamp=timestamp,
-            user_id=None,
-            action=action,
-            ip_address="127.0.0.1",
-            details={},
-        )
         db.add(
             AuditLog(
                 timestamp=timestamp,
@@ -98,10 +84,6 @@ async def _add_audit_rows(db, count: int, *, age_days: int, action: str = "asset
                 action=action,
                 ip_address="127.0.0.1",
                 details={},
-                seq=link.seq,
-                entry_hash=link.entry_hash,
-                prev_hash=link.prev_hash,
-                key_id=link.key_id,
             )
         )
         await db.flush()
@@ -494,10 +476,6 @@ class TestPurgeExpiredSessions:
 
 
 class TestRetentionSweep:
-    @pytest.fixture(autouse=True)
-    def archive_storage(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(settings, "AUDIT_ARCHIVE_DIR", str(tmp_path))
-
     @pytest.mark.asyncio
     async def test_zero_days_keeps_the_audit_history(self, db_session, monkeypatch):
         monkeypatch.setattr(settings, "AUDIT_RETENTION_DAYS", 0)

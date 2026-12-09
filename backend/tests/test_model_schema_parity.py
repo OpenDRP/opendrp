@@ -40,7 +40,3 @@ def test_baseline_migration_datetime_columns_are_timezone_aware() -> None:
         if re.search(r"\bDateTime\(", line) and "timezone=True" not in line
     ]
     assert not naive_lines, f"Baseline migration DateTime columns missing timezone=True: {naive_lines}"
-
-
-def test_celery_include_lists_integrity_tasks() -> None:
-    assert "app.tasks.integrity_tasks" in (celery_app.conf.include or [])

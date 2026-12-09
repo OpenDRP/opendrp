@@ -332,86 +332,6 @@ jobs:
             -e REQUIRE_REPORT_ARCHIVE=1 \
             postgres:17-alpine sh /backup-scripts/verify_restore.sh
 
-      # The chain's own tests run on SQLite, where the position is "max + 1" and
-      # there is no advisory lock to take. Both PostgreSQL-only paths —
-      # `nextval` on the sequence the migration created, and the
-      # transaction-scoped lock that serialises appends — are exercised here or
-      # nowhere, so this writes real entries against a real server, verifies
-      # them, tampers with one and checks that the pass notices. A chain that
-      # only ever verified in the test database is a chain nobody has seen work.
-      - name: Prove the audit chain on PostgreSQL
-        env:
-          APP_ENV: integration
-          DATABASE_URL: postgresql+asyncpg://opendrp:integration-password@127.0.0.1:5432/opendrp_migrations
-          JWT_SECRET_KEY: ci-chain-jwt-secret-that-is-longer-than-32-characters
-          ENCRYPTION_KEY: NL_l17EbsITJOFSTSHqPXiEL7wWO-GUYc1V1esmo2Gk=
-          AUDIT_CHAIN_KEYS: ci-audit-chain-key-that-is-longer-than-32-characters
-        run: |
-          python - <<'PY'
-          import asyncio
-
-          from sqlalchemy import text
-
-          from app.core.audit import AuditLogger
-          from app.core.audit_chain import GENESIS_PREV_HASH, verify
-          from app.core.database import AsyncSessionLocal
-
-          async def main():
-              # A scratch database, but not necessarily an empty one: migration
-              # tests may have written before this step. Clearing it is what makes
-              # "the first entry links to genesis" a statement about the writer
-              # rather than about the order the job happens to run in.
-              async with AsyncSessionLocal() as db:
-                  await db.execute(text("TRUNCATE drp_audit_logs"))
-                  await db.execute(text("TRUNCATE drp_audit_chain"))
-                  await db.execute(
-                      text("ALTER SEQUENCE drp_audit_logs_seq_seq RESTART WITH 1")
-                  )
-                  await db.commit()
-
-              async with AsyncSessionLocal() as db:
-                  for index in range(5):
-                      await AuditLogger.emit(
-                          db,
-                          action="asset.view",
-                          ip_address="203.0.113.7",
-                          details={"index": index},
-                      )
-
-              async with AsyncSessionLocal() as db:
-                  intact = await verify(db, full=True)
-              assert intact.ok, intact.as_details()
-              assert intact.checked == 5, intact.as_details()
-
-              # Positions come from the sequence, so they are contiguous from 1
-              # and the first entry links to genesis.
-              async with AsyncSessionLocal() as db:
-                  rows = (
-                      await db.execute(
-                          text(
-                              "SELECT seq, prev_hash FROM drp_audit_logs "
-                              "ORDER BY seq"
-                          )
-                      )
-                  ).all()
-              assert [int(row[0]) for row in rows] == [1, 2, 3, 4, 5], rows
-              assert rows[0][1] == GENESIS_PREV_HASH, rows[0][1]
-
-              async with AsyncSessionLocal() as db:
-                  await db.execute(
-                      text("UPDATE drp_audit_logs SET action = 'asset.delete' WHERE seq = 3")
-                  )
-                  await db.commit()
-
-              async with AsyncSessionLocal() as db:
-                  broken = await verify(db, full=True)
-              assert not broken.ok, "an edited row must not verify"
-              assert broken.first_broken_seq == 3, broken.as_details()
-              print("audit chain on PostgreSQL: intact pass and tampering pass")
-
-          asyncio.run(main())
-          PY
-
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -632,11 +552,6 @@ jobs:
           E2E_ADMIN_EMAIL: e2e-smoke@example.com
           E2E_ADMIN_PASSWORD: E2eSmokePass!2345
         run: python3 scripts/e2e_browser.py
-      - name: Prove the audit chain over everything the run wrote
-        # The smoke's last claim is that the path it took is accountable, and the
-        # browser run adds its own sign-in, listing and sign-out rows. This is the
-        # chain check itself, over everything those two put in the trail.
-        run: docker compose exec -T backend python -m scripts.verify_audit_chain
       - name: Print the stack's logs when a step failed
         if: failure()
         run: docker compose logs --no-color --tail=200

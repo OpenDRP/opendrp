@@ -90,29 +90,6 @@ class TestCeleryWiring:
         assert _cron_values(schedule.hour) == {4}
         assert _cron_values(schedule.minute) == {15}
 
-    def test_beat_schedule_verifies_the_audit_chain_once_a_day(self):
-        """The chain check is a scheduled task, not something an operator remembers.
-
-        Its slot must not collide with the retention sweep at 04:15 either: the
-        sweep is what *removes* rows, and a verification that ran alongside it
-        could report a gap the purge itself created.
-        """
-        from app.core.celery_app import celery_app
-
-        entry = celery_app.conf.beat_schedule["verify-audit-chain-daily"]
-        assert entry["task"] == "verify_audit_chain"
-
-        def _cron_values(value):
-            if isinstance(value, (set, frozenset, list, tuple)):
-                return {int(v) for v in value}
-            return {int(value)}
-
-        from celery.schedules import crontab
-
-        assert isinstance(entry["schedule"], crontab)
-        assert _cron_values(entry["schedule"].hour) == {4}
-        assert _cron_values(entry["schedule"].minute) == {30}
-
     def test_periodic_housekeeping_tasks_do_not_spam_audit_chain(self, monkeypatch):
         from types import SimpleNamespace
         from app.core import celery_app as ca
@@ -141,9 +118,7 @@ class TestCeleryWiring:
             "generate_report_task",
             "purge_expired_data_task",
             "refresh_scan_schedules_task",
-            "verify_audit_chain_task",
         ]
         assert callable(tasks.generate_report_task)
         assert callable(tasks.purge_expired_data_task)
         assert callable(tasks.refresh_scan_schedules_task)
-        assert callable(tasks.verify_audit_chain_task)

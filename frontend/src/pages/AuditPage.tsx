@@ -60,8 +60,6 @@ interface AuditLog {
   action: string;
   user_email?: string;
   user_id?: string;
-  seq?: number;
-  entry_hash?: string;
   actor_identity_source?: string;
   ip_address?: string;
   details?: Record<string, any>;
@@ -82,11 +80,6 @@ export default function AuditPage() {
   const [jobId, setJobId] = useState("");
   const [actorId, setActorId] = useState("");
   const [outcome, setOutcome] = useState("");
-  // The chain's own cursor. `GET /audit/logs` accepts `after_seq`, and without it
-  // an investigator told "the break is at seq 8412" can only page back through
-  // the trail from the newest entry.
-  const [afterSeq, setAfterSeq] = useState("");
-  const integrity = useQuery({ queryKey: ["audit-integrity"], queryFn: endpoints.auditIntegrity, staleTime: 60_000 });
   const debouncedSearch = useDebounce(search, 400);
   const [actionFilter, setActionFilter] = useState<string | undefined>();
   const [userEmail, setUserEmail] = useState("");
@@ -107,9 +100,8 @@ export default function AuditPage() {
       user_email: debouncedUserEmail || undefined,
       from_date: buildUtcDate(fromDate),
       to_date: toDateUtc(),
-      after_seq: sequenceCursor(afterSeq),
     }),
-    [page, size, debouncedSearch, actionFilter, debouncedUserEmail, fromDate, toDate, requestId, jobId, actorId, outcome, afterSeq]
+    [page, size, debouncedSearch, actionFilter, debouncedUserEmail, fromDate, toDate, requestId, jobId, actorId, outcome]
   );
 
   const { data: actionsData, isLoading: actionsLoading } = useQuery<AuditActionsCatalog>({
@@ -250,21 +242,11 @@ export default function AuditPage() {
     setJobId("");
     setActorId("");
     setOutcome("");
-    setAfterSeq("");
     setActionFilter(undefined);
     setUserEmail("");
     setFromDate("");
     setToDate("");
     setPage(1);
-  }
-
-  /** The cursor, or nothing: a half-typed value must not become `NaN` or `0`,
-   *  which would silently mean "from the beginning of the chain". */
-  function sequenceCursor(raw: string): number | undefined {
-    const trimmed = raw.trim();
-    if (!/^\d+$/.test(trimmed)) return undefined;
-    const value = Number(trimmed);
-    return Number.isSafeInteger(value) ? value : undefined;
   }
 
   function buildUtcDate(iso: string | undefined): string | undefined {
@@ -355,7 +337,7 @@ export default function AuditPage() {
       key: "details",
       title: "Details Summary",
       minWidth: 300,
-      render: (r) => (<div className="text-sm leading-relaxed">{describeAuditEntry(r)}<details><summary className="cursor-pointer">Raw JSON / identifiers</summary><p className="font-mono text-xs">Event {r.id} · seq {r.seq ?? "unknown"} · actor {r.user_id ?? "system"}</p><p className="text-xs">Identity: {r.actor_identity_source ?? "unrecorded"}</p><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(r.details ?? {}, null, 2)}</pre><p className="font-mono text-xs break-all">Hash: {r.entry_hash ?? "unavailable"}</p></details></div>),
+      render: (r) => (<div className="text-sm leading-relaxed">{describeAuditEntry(r)}<details><summary className="cursor-pointer">Raw JSON / identifiers</summary><p className="font-mono text-xs">Event {r.id} · actor {r.user_id ?? "system"}</p><p className="text-xs">Identity: {r.actor_identity_source ?? "unrecorded"}</p><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(r.details ?? {}, null, 2)}</pre></details></div>),
     },
   ];
 
@@ -365,7 +347,7 @@ export default function AuditPage() {
         <div>
           <h1 className="text-2xl font-bold">Audit Log</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            Tamper-evident activity trail across the platform. {TIME_ZONE_HINT}.
+            Append-only activity trail across the platform. {TIME_ZONE_HINT}.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -377,7 +359,6 @@ export default function AuditPage() {
         </div>
       </div>
 
-      <Card><CardHeader><CardTitle className="text-base">Integrity and archive status</CardTitle></CardHeader><CardContent className="space-y-1 text-sm">{integrity.isError ? <p>Integrity status unavailable — verification is not established.</p> : integrity.data ? <><p>Committed: {integrity.data.committed?.through_seq ?? "unknown"} · Retired: {integrity.data.retired?.through_seq ?? 0}</p><p>Incremental check: {integrity.data.last_verification?.at ? formatDateTime(integrity.data.last_verification.at) : "never"}</p><p>Full check: {integrity.data.full_verification?.at ? formatDateTime(integrity.data.full_verification.at) : "never"} · cursor {integrity.data.full_verification?.cursor ?? 0}/{integrity.data.full_verification?.upper_seq ?? 0} · {integrity.data.full_verification?.failure_reason ? `BROKEN: ${integrity.data.full_verification.failure_reason} at ${integrity.data.full_verification.failure_seq}` : integrity.data.full_verification?.in_progress ? "in progress" : "idle"}</p><p>Archive: {integrity.data.archive?.configured ? "configured" : "missing — retention blocked"} · Hold: {integrity.data.archive?.hold ? "active" : "off"}</p></> : <p>Loading integrity status…</p>}</CardContent></Card>
       <Card>
         <CardHeader className="pb-4">
           <CardTitle className="text-base">Filters</CardTitle>
@@ -389,14 +370,7 @@ export default function AuditPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-3 mb-3"><Input aria-label="Audit request ID" placeholder="Exact request ID" value={requestId} onChange={(e) => { setRequestId(e.target.value); setPage(1); }} /><Input aria-label="Audit job UUID" placeholder="Exact job UUID" value={jobId} onChange={(e) => { setJobId(e.target.value); setPage(1); }} /><Input aria-label="Audit actor UUID" placeholder="Exact actor UUID" value={actorId} onChange={(e) => { setActorId(e.target.value); setPage(1); }} /><Input
-              aria-label="Audit sequence cursor"
-              inputMode="numeric"
-              placeholder="From sequence"
-              title="Show entries with a higher sequence number, oldest first — the way to start at the point where a verification stopped."
-              value={afterSeq}
-              onChange={(e) => { setAfterSeq(e.target.value); setPage(1); }}
-            /><select aria-label="Audit outcome" className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }}><option value="">All outcomes</option><option value="success">Non-failure actions</option><option value="failure">Failure actions</option></select></div>
+          <div className="flex flex-wrap gap-3 mb-3"><Input aria-label="Audit request ID" placeholder="Exact request ID" value={requestId} onChange={(e) => { setRequestId(e.target.value); setPage(1); }} /><Input aria-label="Audit job UUID" placeholder="Exact job UUID" value={jobId} onChange={(e) => { setJobId(e.target.value); setPage(1); }} /><Input aria-label="Audit actor UUID" placeholder="Exact actor UUID" value={actorId} onChange={(e) => { setActorId(e.target.value); setPage(1); }} /><select aria-label="Audit outcome" className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }}><option value="">All outcomes</option><option value="success">Non-failure actions</option><option value="failure">Failure actions</option></select></div>
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
             <div className="relative lg:col-span-2">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />

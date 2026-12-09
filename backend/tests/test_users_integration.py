@@ -78,7 +78,6 @@ class TestUserCRUD:
         )
         assert rows
         assert rows[-1].details.get("target_email") == "new.user@example.com"
-        assert rows[-1].entry_hash
 
     @pytest.mark.asyncio
     async def test_create_user_weak_password_422(self, client, auth_headers_admin):
@@ -330,7 +329,6 @@ class TestPasswordResetSemantics:
         )
         assert rows
         assert rows[-1].details.get("refresh_families_revoked") == 1
-        assert rows[-1].entry_hash
 
     @pytest.mark.asyncio
     async def test_reactivation_clears_stale_lock(
@@ -401,7 +399,6 @@ class TestDeleteUser:
         )
         assert rows
         assert rows[-1].details.get("target_email") == "gone@example.com"
-        assert rows[-1].entry_hash
 
     @pytest.mark.asyncio
     async def test_delete_keeps_reports_and_sets_created_by_null(

@@ -58,8 +58,6 @@ def async_task(func: Callable[..., Any]) -> Callable[..., Any]:
 #:   redelivery re-checks the same minutes and dispatches nothing;
 #: * ``purge_expired_data`` deletes rows past a cutoff in bounded batches: a
 #:   repeated sweep removes what is still expired and nothing else;
-#: * ``verify_audit_chain`` advances a cursor per chunk and resumes from it, so a
-#:   second pass re-verifies a range rather than double-counting it;
 #: * ``rescore_phishing_candidates`` recomputes a score from the stored signals, so
 #:   a second run writes the same numbers and reports that nothing moved.
 #:
@@ -73,7 +71,6 @@ _LATE_ACKNOWLEDGED_TASKS = (
     "refresh_scan_schedules",
     "purge_expired_data",
     "rescore_phishing_candidates",
-    "verify_audit_chain",
 )
 
 #: Alert delivery walks up to twenty groups (its own bound) at
@@ -112,7 +109,6 @@ celery_app = Celery(
         # Scan execution lives in connector containers. The core only
         # schedules connector jobs and processes normalized findings.
         "app.tasks.alert_tasks",
-        "app.tasks.integrity_tasks",
         "app.tasks.phishing_tasks",
         "app.tasks.report_tasks",
         "app.tasks.retention_tasks",
@@ -230,14 +226,6 @@ celery_app.conf.update(
             "schedule": crontab(hour=4, minute=45),
             "options": {"queue": "default"},
         },
-        # Daily full pass (04:30 UTC, after the 04:15 retention sweep). When
-        # the retained chain exceeds one chunk, the task self-schedules the
-        # next chunk rather than ticking every minute on an idle host.
-        "verify-audit-chain-daily": {
-            "task": "verify_audit_chain",
-            "schedule": crontab(hour=4, minute=30),
-            "options": {"queue": "default"},
-        },
         # Weekly Executive Summary PDF digest every Monday at 07:00 UTC.
         "send-weekly-executive-digest": {
             "task": "send_weekly_executive_digest",
@@ -264,7 +252,6 @@ celery_app.conf.update(
         "generate_report": {"queue": "reports"},
         "refresh_scan_schedules": {"queue": "default"},
         "purge_expired_data": {"queue": "default"},
-        "verify_audit_chain": {"queue": "default"},
     },
 )
 
@@ -398,7 +385,6 @@ _QUIET_PERIODIC_TASKS: frozenset[str] = frozenset(
         "deliver_pending_alerts",
         "process_enrichment_events",
         "refresh_scan_schedules",
-        "verify_audit_chain",
         "check_dns_expiry_alerts",
         "send_phishing_digest",
         "send_breach_digest",

@@ -129,31 +129,6 @@ FAMILIES: dict[str, tuple[str, str]] = {
         "gauge",
         "Age of the oldest job still running; absent when nothing is running.",
     ),
-    "opendrp_audit_chain_retained_rows": (
-        "gauge",
-        "Audit rows still retained locally.",
-    ),
-    "opendrp_audit_chain_committed_seq": (
-        "gauge",
-        "Highest audit position written to the chain.",
-    ),
-    "opendrp_audit_chain_retired_through_seq": (
-        "gauge",
-        "Highest audit position retired after a verified archive; a gap at or "
-        "below this is housekeeping, a gap above it is a finding.",
-    ),
-    "opendrp_audit_chain_last_verified_seq": (
-        "gauge",
-        "Highest audit position the last verification check reached.",
-    ),
-    "opendrp_audit_chain_last_verified_timestamp_seconds": (
-        "gauge",
-        "Unix time of the last audit chain verification; 0 means never verified.",
-    ),
-    "opendrp_audit_chain_verification_failure_seq": (
-        "gauge",
-        "Audit position of the last failed verification; 0 means none recorded.",
-    ),
     "opendrp_audit_persistence_degraded": (
         "gauge",
         "1 while this replica has seen an audit write fail; the replica drains "
@@ -449,9 +424,7 @@ async def collect_database_samples(db: AsyncSession) -> list[Sample]:
     scraped every fifteen seconds.
     """
     from app.core.audit import audit_is_degraded
-    from app.core.audit_chain import chain_state
     from app.models.alert_delivery import AlertDelivery, AlertRecipientState
-    from app.models.audit import AuditLog
     from app.models.connector import Connector
     from app.models.job import Job
 
@@ -521,29 +494,5 @@ async def collect_database_samples(db: AsyncSession) -> list[Sample]:
     if running_age is not None:
         samples.append(Sample("opendrp_jobs_oldest_running_seconds", running_age))
 
-    state = await chain_state(db)
-    retained_rows = int(
-        (await db.execute(select(func.count(AuditLog.id)))).scalar() or 0
-    )
-    samples.append(Sample("opendrp_audit_chain_retained_rows", retained_rows))
-    samples.append(Sample("opendrp_audit_chain_committed_seq", int(state.committed_seq or 0)))
-    samples.append(
-        Sample("opendrp_audit_chain_retired_through_seq", int(state.retired_through_seq or 0))
-    )
-    samples.append(
-        Sample("opendrp_audit_chain_last_verified_seq", int(state.last_verified_seq or 0))
-    )
-    samples.append(
-        Sample(
-            "opendrp_audit_chain_last_verified_timestamp_seconds",
-            unix_seconds(state.last_verified_at),
-        )
-    )
-    samples.append(
-        Sample(
-            "opendrp_audit_chain_verification_failure_seq",
-            int(state.last_failure_seq or 0),
-        )
-    )
     samples.append(Sample("opendrp_audit_persistence_degraded", 1 if audit_is_degraded() else 0))
     return samples

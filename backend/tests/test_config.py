@@ -21,10 +21,6 @@ _PRODUCTION = {
     # unrelated to what these tests assert.
     "REDIS_URL": "redis://127.0.0.1:6379/0",
     "DATABASE_URL": "postgresql://opendrp:not-a-placeholder@postgres:5432/opendrp",
-    # The audit chain key is required in production on purpose (see the validator):
-    # a key derived from ENCRYPTION_KEY would change under a rotation and make
-    # every existing entry look tampered with.
-    "AUDIT_CHAIN_KEYS": "chain-key-for-tests-only-" * 3,
 }
 
 

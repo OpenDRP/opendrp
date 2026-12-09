@@ -25,7 +25,6 @@ Production requires:
 - `APP_ENV=production`;
 - a pinned semantic `OPENDRP_VERSION`, never `latest`;
 - unique `JWT_SECRET_KEY` and `ENCRYPTION_KEY`;
-- explicit `AUDIT_CHAIN_KEYS`;
 - `AUTH_COOKIE_SECURE=true`;
 - `CORS_ORIGINS` naming the browser origin (the setup wizard insists on HTTPS for a public host; the startup validator parses the list rather than refusing a scheme);
 - authenticated Redis and PostgreSQL URLs;
@@ -322,22 +321,6 @@ Settings page **Applied runtime configuration** shows the pool size the running
 backend actually read, which is the other half of the answer — what it read, not
 what the file said.
 
-## Audit archive, and what retention refuses to do without it
-
-`AUDIT_ARCHIVE_DIR` is where retired audit rows are written as signed NDJSON
-before they leave the database. It is deliberately empty by default, and an empty
-value is not a fallback to the report store: `app/services/audit_archive.py`
-raises, the nightly run records `audit_archive_retention_blocked` and deletes
-nothing. That is the safe direction — a sweep that deleted a row it had not
-archived would destroy the one copy — but it has a consequence an operator has to
-know: **`AUDIT_RETENTION_DAYS` does nothing until the archive directory is set and
-writable.** The Settings page's integrity view reports `archive.configured` for
-exactly this reason, and the readiness page treats an unarchived history as a
-finding rather than a default.
-
-Point it at a volume that is backed up separately from the database; the archive is
-what makes the database copy of the trail disposable.
-
 ## Settings reference
 
 Generated from `app/core/config.py` by
@@ -394,8 +377,6 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `ALERT_DELIVERY_RETRY_BASE_SECONDS` | `2` | `0.1 <= value <= 60` |
 | `ALERT_RECIPIENT_INTERVAL_SECONDS` | `1` | `0 <= value <= 3600` |
 | `ALERT_RECIPIENT_HOLD_SECONDS` | `900` | `60 <= value <= 86400` |
-| `AUDIT_ARCHIVE_DIR` | *(empty)* | empty blocks audit retirement instead of deleting unarchived rows |
-| `AUDIT_RETENTION_HOLD` | `false` | type only |
 | `ALERT_HISTORY_RETENTION_DAYS` | `90` | `0 <= value <= 3650` |
 | `ALERT_AGGREGATION_DELAY_SECONDS` | `10` | `0 <= value <= 300` |
 | `ALERT_CONFIDENCE_DIRECT` | `60` | must stay above `ALERT_CONFIDENCE_DIGEST` |
@@ -441,7 +422,5 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `OPENDRP_CONNECTOR_SUBNET` | `172.18.30.0/24` | must parse and lie inside `OPENDRP_NETWORK_SUBNET` |
 | `OUTBOUND_ALLOWED_HOSTS` | *(empty)* | comma-separated; each entry widens the outbound policy |
 | `OUTBOUND_BLOCKED_CIDRS` | *(empty)* | comma-separated CIDRs; additive to the built-in block list |
-| `AUDIT_CHAIN_KEYS` | *(empty)* | comma-separated; production requires an explicit value (no derived fallback) |
-| `AUDIT_CHAIN_PREVIOUS_KEYS` | *(empty)* | comma-separated, verify-only |
 
 <!-- END GENERATED SETTINGS TABLE -->

@@ -38,7 +38,7 @@ def _old(days: int) -> datetime:
 
 
 async def _signed_rows(db, count: int, *, age_days: int = 400) -> list[AuditLog]:
-    """Old rows written the way the logger writes them: signed chain links."""
+    """Old rows written the way the logger writes them."""
     from app.core.audit import AuditLogger
 
     for index in range(count):
@@ -52,45 +52,7 @@ async def _signed_rows(db, count: int, *, age_days: int = 400) -> list[AuditLog]
             timestamp=_old(age_days) + timedelta(seconds=index),
             require_persistence=True,
         )
-    return list((await db.execute(select(AuditLog).order_by(AuditLog.seq))).scalars())
-
-
-# ---------------------------------------------------------------------------
-# A chain delete has to record what it retired
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_a_chain_table_delete_reports_the_positions_it_retired(db_session):
-    """The watermark and tip are read before the delete, in the same transaction.
-
-    A separate transaction would be a crash window: rows gone, watermark not moved,
-    and the next verification reporting a breach that never happened. The callback
-    is how the sweep moves the state, so what it is handed has to be the batch's
-    highest position and hash.
-    """
-    rows = await _signed_rows(db_session, 3)
-    calls: list[tuple[int, int, str | None]] = []
-
-    async def on_batch(db, result):
-        calls.append((result.batches, result.retired_through_seq, result.retired_tip_hash))
-
-    result = await rt.purge_table(
-        db_session,
-        model=AuditLog,
-        timestamp_column=AuditLog.timestamp,
-        cutoff=_old(365),
-        batch_size=2,
-        max_batches=10,
-        seq_column=AuditLog.seq,
-        hash_column=AuditLog.entry_hash,
-        on_batch=on_batch,
-    )
-
-    assert result.deleted_rows == 3
-    assert calls[0][1] == rows[1].seq and calls[0][2] == rows[1].entry_hash
-    assert calls[1][1] == rows[2].seq and calls[1][2] == rows[2].entry_hash
-    assert list((await db_session.execute(select(AuditLog.seq))).scalars()) == []
+    return list((await db.execute(select(AuditLog).order_by(AuditLog.timestamp))).scalars())
 
 
 # ---------------------------------------------------------------------------
@@ -238,7 +200,6 @@ def narrow_run(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_chain_backlog_deeper_than_the_cap_is_reported_truncated(db_session, monkeypatch, tmp_path, narrow_run):
     """A sweep that never finishes must not look like one that keeps up."""
-    monkeypatch.setattr(settings, "AUDIT_ARCHIVE_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "AUDIT_RETENTION_DAYS", 365)
     monkeypatch.setattr(settings, "REPORT_RETENTION_DAYS", 0)
     await _signed_rows(db_session, 3)
@@ -248,7 +209,6 @@ async def test_a_chain_backlog_deeper_than_the_cap_is_reported_truncated(db_sess
     assert results["drp_audit_logs"].deleted_rows == 1
     assert results["drp_audit_logs"].batches == 1
     assert results["drp_audit_logs"].truncated is True
-    assert results["drp_audit_logs"].retired_through_seq == 1
 
 
 @pytest.mark.asyncio
