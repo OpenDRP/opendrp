@@ -70,7 +70,7 @@ import sys
 import tempfile
 import time
 import uuid
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 import httpx
@@ -219,13 +219,15 @@ class ConnectorBase:
     data_class_labels: dict[str, str] = {}
 
     #: Subclasses may pre-load expensive state here (e.g. binaries).
-    def __init__(self) -> None:
-        missing = [k for k in _REQUIRED_ENV if not os.environ.get(k)]
+    def __init__(self, env: Mapping[str, str] | None = None) -> None:
+        source_env: Mapping[str, str] = os.environ if env is None else env
+        self._source_env: Mapping[str, str] = source_env
+        missing = [k for k in _REQUIRED_ENV if not source_env.get(k)]
         if missing:
             raise RuntimeError(
                 f"Missing required environment variables: {', '.join(missing)}"
             )
-        self.core_url = os.environ["CORE_URL"].rstrip("/")
+        self.core_url = source_env["CORE_URL"].rstrip("/")
         # The connector token travels in a header on every call. Plain http is
         # accepted inside the connector segment (and for a Compose service name,
         # which is one label) because that segment is a declared trust boundary;
@@ -245,9 +247,9 @@ class ConnectorBase:
                     "token; use https outside the connector segment"
                 ),
             )
-        self.token = os.environ["CONNECTOR_TOKEN"].strip()
-        self.name = os.environ["CONNECTOR_NAME"].strip().lower()
-        self.connector_type = os.environ["CONNECTOR_TYPE"].strip().lower()
+        self.token = source_env["CONNECTOR_TOKEN"].strip()
+        self.name = source_env["CONNECTOR_NAME"].strip().lower()
+        self.connector_type = source_env["CONNECTOR_TYPE"].strip().lower()
         # The module set is core-owned data (a module exists once the core can
         # persist its findings), so the SDK validates the *shape* of the value
         # and lets the core reject an unknown module with a clear message.
@@ -256,9 +258,9 @@ class ConnectorBase:
                 "CONNECTOR_TYPE must be a lowercase module identifier, "
                 f"got {self.connector_type!r}"
             )
-        self.api_version = os.environ.get("CONNECTOR_API_VERSION", SDK_VERSION)
-        self.poll_interval = float(os.environ.get("POLL_INTERVAL_SEC", "5"))
-        self.backoff_max = float(os.environ.get("RECONNECT_BACKOFF_MAX_SEC", "60"))
+        self.api_version = source_env.get("CONNECTOR_API_VERSION", SDK_VERSION)
+        self.poll_interval = float(source_env.get("POLL_INTERVAL_SEC", "5"))
+        self.backoff_max = float(source_env.get("RECONNECT_BACKOFF_MAX_SEC", "60"))
 
         # Connector-specific env (everything not consumed by the SDK).
         _sdk_keys = {
@@ -275,7 +277,7 @@ class ConnectorBase:
             "CONNECTOR_CONFIG_SCHEMA",
         }
         self.env: dict[str, str] = {
-            k: v for k, v in os.environ.items() if k.isupper() and k not in _sdk_keys
+            k: v for k, v in source_env.items() if k.isupper() and k not in _sdk_keys
         }
 
         # Instance copies of the readiness fields, so a worker that changes one
@@ -464,25 +466,26 @@ class ConnectorBase:
         start rather than registering a partly-described worker. The remaining
         keys are optional and default from the module's own record.
         """
+        source_env = getattr(self, "_source_env", os.environ)
         payload: dict[str, Any] = {}
-        job_type = (os.environ.get("CONNECTOR_JOB_TYPE") or "").strip()
+        job_type = (source_env.get("CONNECTOR_JOB_TYPE") or "").strip()
         if not job_type:
             raise RuntimeError(
                 "CONNECTOR_JOB_TYPE is required: declare the namespaced scan job "
                 "type this connector alone claims, e.g. 'phishing.dnstwist'"
             )
         payload["default_job_type"] = job_type
-        finding_kind = (os.environ.get("CONNECTOR_FINDING_KIND") or "").strip()
+        finding_kind = (source_env.get("CONNECTOR_FINDING_KIND") or "").strip()
         if finding_kind:
             payload["finding_kind"] = finding_kind
         asset_types = [
             item.strip()
-            for item in (os.environ.get("CONNECTOR_ASSET_TYPES") or "").split(",")
+            for item in (source_env.get("CONNECTOR_ASSET_TYPES") or "").split(",")
             if item.strip()
         ]
         if asset_types:
             payload["asset_types"] = asset_types
-        raw_schema = (os.environ.get("CONNECTOR_CONFIG_SCHEMA") or "").strip()
+        raw_schema = (source_env.get("CONNECTOR_CONFIG_SCHEMA") or "").strip()
         if raw_schema:
             try:
                 parsed = json.loads(raw_schema)
@@ -674,7 +677,8 @@ class ConnectorBase:
 
     async def _job_heartbeat_loop(self, job_id: str, lease_token: str) -> None:
         """Renew an active job lease without waiting for provider work to finish."""
-        interval = max(5.0, min(30.0, float(os.environ.get("JOB_HEARTBEAT_INTERVAL_SEC", "15"))))
+        source_env = getattr(self, "_source_env", os.environ)
+        interval = max(5.0, min(30.0, float(source_env.get("JOB_HEARTBEAT_INTERVAL_SEC", "15"))))
         while self._active_job and self._active_job[0] == job_id and not self._stop.is_set():
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=interval)
@@ -802,7 +806,8 @@ class ConnectorBase:
         observability, and it must not be the reason a connector stops
         collecting data.
         """
-        path = (os.environ.get("CONNECTOR_LIVENESS_FILE", _DEFAULT_LIVENESS_FILE) or "").strip()
+        source_env = getattr(self, "_source_env", os.environ)
+        path = (source_env.get("CONNECTOR_LIVENESS_FILE", _DEFAULT_LIVENESS_FILE) or "").strip()
         if not path:
             return
         interval = max(self.poll_interval, 1.0)

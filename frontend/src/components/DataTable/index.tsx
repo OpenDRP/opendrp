@@ -435,7 +435,7 @@ export function PaginatedDataTable<T = any>({
             {!showSkeleton && rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={columns.length + (selectable ? 1 : 0)} className="py-12 text-left text-muted-foreground">
-                  <div className="sticky left-0 inline-block max-w-full whitespace-normal px-4">
+                  <div className="sticky left-0 inline-block max-w-xl whitespace-normal px-4">
                     {emptyText}
                   </div>
                 </TableCell>

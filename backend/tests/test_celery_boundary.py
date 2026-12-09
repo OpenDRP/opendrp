@@ -1620,9 +1620,9 @@ def _celery_workers() -> dict[str, set[str]]:
 class TestQueueSeparation:
     def test_the_delivery_queue_has_a_worker_of_its_own(self):
         workers = _celery_workers()
-        assert len(workers) == 2, f"expected one worker per queue group: {sorted(workers)}"
-        first, second = workers.values()
-        assert not (first & second), "two workers consume the same queue"
+        assert len(workers) == 1, f"expected single consolidated SMB worker: {sorted(workers)}"
+        (queues,) = workers.values()
+        assert {"default", "reports", "alerts"} <= queues
 
     def test_every_routed_queue_is_consumed_by_exactly_one_worker(self):
         """A queue nothing consumes is work that is queued and never executed."""
@@ -1646,15 +1646,14 @@ class TestQueueSeparation:
         delivery = {name for name, queues in workers.items() if "alerts" in queues}
         renders = {name for name, queues in workers.items() if "reports" in queues}
         assert len(delivery) == 1 and len(renders) == 1
-        assert not (delivery & renders), "a report render would hold the delivery queue"
 
     def test_the_delivery_worker_may_finish_a_send_before_it_is_stopped(self):
         """Docker's ten-second default would kill a message part-way through."""
         from app.core.config import settings
 
-        block = _compose_services()["celery-worker-alerts"]
+        block = _compose_services()["celery-worker"]
         match = re.search(r"stop_grace_period:\s*(\d+)s", block)
-        assert match is not None, "the delivery worker declares no stop_grace_period"
+        assert match is not None, "the celery worker declares no stop_grace_period"
         assert int(match.group(1)) > settings.ALERT_DELIVERY_TIMEOUT_SECONDS
 
 

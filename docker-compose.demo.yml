@@ -83,9 +83,6 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-WARNING}
     logging: *demo-logging
 
-  celery-worker-alerts:
-    profiles: ["full-stack-only"]
-
   celery-beat:
     profiles: ["full-stack-only"]
 
@@ -94,39 +91,14 @@ services:
     cpus: "0.25"
     logging: *demo-logging
 
-  connector-phishing-dnstwist:
-    mem_limit: 256m
+  connector-core:
+    mem_limit: 192m
     cpus: "0.5"
     logging: *demo-logging
 
-  connector-dns-rdap:
-    mem_limit: 128m
-    cpus: "0.25"
-    logging: *demo-logging
-
-  connector-dns-resolver:
-    mem_limit: 128m
-    cpus: "0.25"
-    logging: *demo-logging
-
-  connector-dns-tlsprobe:
-    mem_limit: 128m
-    cpus: "0.25"
-    logging: *demo-logging
-
-  connector-open-feeds:
-    mem_limit: 128m
-    cpus: "0.25"
-    logging: *demo-logging
-
-  connector-phishing-ctlogs:
-    mem_limit: 128m
-    cpus: "0.25"
-    logging: *demo-logging
-
-  connector-brand-appstore:
-    mem_limit: 128m
-    cpus: "0.25"
+  connector-phishing-dnstwist:
+    mem_limit: 256m
+    cpus: "0.5"
     logging: *demo-logging
 
   connector-phishing-shodan:

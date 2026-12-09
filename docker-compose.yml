@@ -493,7 +493,7 @@ services:
     command: >
       celery -A app.core.celery_app worker
         --loglevel=info
-        --queues=default,reports
+        --queues=default,reports,alerts
         -P solo
     environment:
       APP_ENV: ${APP_ENV:?Set APP_ENV in .env}
@@ -587,150 +587,6 @@ services:
       retries: 3
       # Generous: the worker waits for PostgreSQL and Redis to be healthy before
       # it starts, and the first ping has to wait for a full polling cycle.
-      start_period: 90s
-    read_only: true
-    tmpfs:
-      - /tmp:rw,nosuid,size=64m
-    volumes:
-      - reports_store:/workspace/reports_store
-    dns:
-      - "${OPENDRP_DNS_PRIMARY:-8.8.8.8}"
-      - "${OPENDRP_DNS_SECONDARY:-1.1.1.1}"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-net
-
-  # ---------------------------------------------------------------------------
-  # Celery Worker — alert delivery
-  # ---------------------------------------------------------------------------
-  # The queue this worker does *not* consume is the point of it: with one worker
-  # on all three queues, a report render of up to REPORT_GENERATION_TIMEOUT_SECONDS
-  # put every notification behind it, and a scan result that should have been
-  # mailed within seconds arrived minutes later — or, when the render was killed,
-  # not at all until the next beat tick. Delivery now has a process of its own.
-  celery-worker-alerts:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/backend:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-celery-worker-alerts
-    restart: unless-stopped
-    # The delivery path is network-bound (SMTP, Telegram) and processes one group
-    # at a time, so its bounds are small next to the report worker's.
-    mem_limit: 512m
-    cpus: "0.5"
-    pids_limit: 128
-    # A delivery in flight is allowed to finish. Docker's ten-second default
-    # would SIGKILL a message part-way through; the delivery lease makes a repeat
-    # safe, but a restart is not a reason to send an alert twice or to make the
-    # operator wait for the redelivery.
-    stop_grace_period: 45s
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    command: >
-      celery -A app.core.celery_app worker
-        --loglevel=info
-        --queues=alerts
-        -P solo
-    environment:
-      APP_ENV: ${APP_ENV:?Set APP_ENV in .env}
-      OPENDRP_VERSION: ${OPENDRP_VERSION:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
-      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
-      REPORTS_STORE_DIR: /workspace/reports_store
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
-      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
-      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
-      DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-1800}
-      DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-30}
-      DB_POOL_USE_LIFO: ${DB_POOL_USE_LIFO:-True}
-      # Delivery reads and writes delivery rows, so the statement limits are the
-      # same numbers as the other worker's: the same query must not have a
-      # different budget depending on which process runs it.
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
-      DB_LOCK_TIMEOUT_MS: ${DB_LOCK_TIMEOUT_MS:-5000}
-      DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: ${DB_IDLE_IN_TRANSACTION_TIMEOUT_MS:-60000}
-      DB_COMMAND_TIMEOUT_SECONDS: ${DB_COMMAND_TIMEOUT_SECONDS:-45}
-      OUTBOUND_DNS_TIMEOUT_SECONDS: ${OUTBOUND_DNS_TIMEOUT_SECONDS:-3}
-      # The whole delivery budget goes with this worker, not with a queue: this
-      # container is the one that sends, and `app.tasks.alert_tasks` reads these.
-      ALERT_DELIVERY_TIMEOUT_SECONDS: ${ALERT_DELIVERY_TIMEOUT_SECONDS:-20}
-      ALERT_DELIVERY_MAX_ATTEMPTS: ${ALERT_DELIVERY_MAX_ATTEMPTS:-3}
-      # How long a recipient is held after a delivery whose outcome is unknown,
-      # before the queue retries it. An operator can end the hold early.
-      ALERT_RECIPIENT_HOLD_SECONDS: ${ALERT_RECIPIENT_HOLD_SECONDS:-900}
-      ALERT_DELIVERY_RETRY_BASE_SECONDS: ${ALERT_DELIVERY_RETRY_BASE_SECONDS:-2}
-      ALERT_AGGREGATION_DELAY_SECONDS: ${ALERT_AGGREGATION_DELAY_SECONDS:-10}
-      # How loudly the phishing module reports a scored candidate: at or above
-      # ALERT_CONFIDENCE_DIRECT at once, in the daily digest between the two,
-      # list-only below ALERT_CONFIDENCE_DIGEST.
-      ALERT_CONFIDENCE_DIRECT: ${ALERT_CONFIDENCE_DIRECT:-60}
-      ALERT_CONFIDENCE_DIGEST: ${ALERT_CONFIDENCE_DIGEST:-30}
-      # The middle band waits for the daily digest; off makes the budget binary.
-      ALERT_PHISHING_DIGEST_ENABLED: ${ALERT_PHISHING_DIGEST_ENABLED:-true}
-      ALERT_PHISHING_DIGEST_HOUR_UTC: ${ALERT_PHISHING_DIGEST_HOUR_UTC:-6}
-      ALERT_MAX_FINDINGS_PER_MESSAGE: ${ALERT_MAX_FINDINGS_PER_MESSAGE:-50}
-      ALERT_NO_CHANNEL_RETRY_HOURS: ${ALERT_NO_CHANNEL_RETRY_HOURS:-24}
-      # On, a candidate that changes address, ports or brand is reported again.
-      ALERT_CANDIDATE_CHANGE_NOTIFICATIONS: ${ALERT_CANDIDATE_CHANGE_NOTIFICATIONS:-true}
-      # What the channel does with a breach incident the source itself labels spam
-      # or fabricated, how many new incidents one scan reports before the rest
-      # wait for the digest, and how much the affected-account count must grow for
-      # an already reported incident to be worth a second message.
-      ALERT_BREACH_NOISE_POLICY: ${ALERT_BREACH_NOISE_POLICY:-store_only_spam}
-      ALERT_BREACH_DIGEST_THRESHOLD: ${ALERT_BREACH_DIGEST_THRESHOLD:-20}
-      ALERT_BREACH_GROWTH_FLOOR: ${ALERT_BREACH_GROWTH_FLOOR:-1}
-      ALERT_MAX_TELEGRAM_MESSAGE_LENGTH: ${ALERT_MAX_TELEGRAM_MESSAGE_LENGTH:-3800}
-      # The report and retention settings are repeated from the other worker on
-      # purpose: `app.core.celery_app` imports `app.tasks.report_tasks`, whose
-      # decorator reads REPORT_GENERATION_TIMEOUT_SECONDS, and two containers that
-      # disagree about a task's limits is exactly the drift this file avoids.
-      REPORT_MAX_ROWS: ${REPORT_MAX_ROWS:-5000}
-      REPORT_GENERATION_TIMEOUT_SECONDS: ${REPORT_GENERATION_TIMEOUT_SECONDS:-120}
-      REPORT_ENQUEUE_MAX_RETRIES: ${REPORT_ENQUEUE_MAX_RETRIES:-2}
-      REPORT_WORKER_CONCURRENCY: ${REPORT_WORKER_CONCURRENCY:-2}
-      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
-      REPORT_RETENTION_DAYS: ${REPORT_RETENTION_DAYS:-365}
-      DNS_EXPIRY_MAX_AGE_HOURS: ${DNS_EXPIRY_MAX_AGE_HOURS:-48}
-      TLS_CERTIFICATE_RETENTION_DAYS: ${TLS_CERTIFICATE_RETENTION_DAYS:-365}
-      RETENTION_BATCH_SIZE: ${RETENTION_BATCH_SIZE:-5000}
-      RETENTION_MAX_BATCHES_PER_RUN: ${RETENTION_MAX_BATCHES_PER_RUN:-200}
-      ENCRYPTION_PREVIOUS_KEYS: ${ENCRYPTION_PREVIOUS_KEYS:-}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      # Delivery writes audit rows for every sent, refused and ambiguous alert,
-      # and every audit row is signed: without the key here those rows would be
-      # signed with a derivation the API does not share and the chain would not
-      # verify.
-      AUDIT_CHAIN_KEYS: ${AUDIT_CHAIN_KEYS:-}
-      AUDIT_CHAIN_PREVIOUS_KEYS: ${AUDIT_CHAIN_PREVIOUS_KEYS:-}
-      # Delivery resolves the platform's own addresses through the outbound
-      # guard too, so a mis-set SMTP or Telegram host cannot be pointed back at
-      # the deployment's containers.
-      OPENDRP_NETWORK_SUBNET: ${OPENDRP_NETWORK_SUBNET:-172.18.0.0/16}
-      OPENDRP_EDGE_SUBNET: ${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
-      OPENDRP_DATA_SUBNET: ${OPENDRP_DATA_SUBNET:-172.18.20.0/24}
-      OPENDRP_CONNECTOR_SUBNET: ${OPENDRP_CONNECTOR_SUBNET:-172.18.30.0/24}
-      OUTBOUND_ALLOWED_HOSTS: ${OUTBOUND_ALLOWED_HOSTS:-}
-      OUTBOUND_BLOCKED_CIDRS: ${OUTBOUND_BLOCKED_CIDRS:-}
-    healthcheck:
-      # The same broker round trip as the other worker: it passes only when this
-      # process answers, so a delivery worker that is alive but wedged is reported
-      # unhealthy instead of "running".
-      test: ["CMD-SHELL", "celery -A app.core.celery_app inspect ping -t 10 >/dev/null 2>&1 || exit 1"]
-      interval: 60s
-      timeout: 20s
-      retries: 3
       start_period: 90s
     read_only: true
     tmpfs:
@@ -864,11 +720,6 @@ services:
         # Beat only enqueues to the broker, but starting it against a worker
         # that cannot run tasks only stores schedules nobody will execute.
         condition: service_healthy
-      celery-worker-alerts:
-        # Beat schedules the alert delivery tick, so a beat that starts while no
-        # delivery worker can run is a scheduler quietly queueing messages into a
-        # queue nothing is draining.
-        condition: service_healthy
       backend:
         condition: service_healthy
     logging: *default-logging
@@ -880,14 +731,17 @@ services:
   # Comment a block out to disconnect that source; the core will simply stop
   # receiving its findings. Toggle a running connector from Settings → Connectors.
   # ---------------------------------------------------------------------------
-  connector-open-feeds:
+  # Unified zero-key SMB connector host: runs the six lightweight keyless
+  # connectors (threat-feeds-open, phishing-ctlogs, brand-appstore, dns-rdap,
+  # dns-resolver, dns-tlsprobe) inside a single Python process.
+  connector-core:
     build:
       context: .
-      dockerfile: ./connectors/open_feeds/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-open-feeds:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-open-feeds
-    mem_limit: 256m
-    cpus: "0.5"
+      dockerfile: ./connectors/core/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-core:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-core
+    mem_limit: 384m
+    cpus: "0.75"
     pids_limit: 128
     restart: on-failure:10
     security_opt:
@@ -896,84 +750,24 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
+      - /tmp:rw,noexec,nosuid,size=64m
     environment:
       CORE_URL: http://backend:8000
-      CONNECTOR_NAME: threat-feeds-open
-      CONNECTOR_TYPE: threat_feeds
-      CONNECTOR_JOB_TYPE: threat_feeds.open
-      CONNECTOR_FINDING_KIND: threat_feed_match
-      CONNECTOR_ASSET_TYPES: domain,ip_address,brand_name,keyword_domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_OPEN_FEEDS:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-phishing-ctlogs:
-    build:
-      context: .
-      dockerfile: ./connectors/ctlogs/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-ctlogs:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-phishing-ctlogs
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: on-failure:10
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: phishing-ctlogs
-      CONNECTOR_TYPE: phishing
-      CONNECTOR_JOB_TYPE: phishing.ctlogs
-      CONNECTOR_FINDING_KIND: phishing
-      CONNECTOR_ASSET_TYPES: domain,keyword_domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_PHISHING_CTLOGS:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-brand-appstore:
-    build:
-      context: .
-      dockerfile: ./connectors/brand_appstore/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-appstore:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-brand-appstore
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: on-failure:10
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: brand-appstore
-      CONNECTOR_TYPE: brand_abuse
-      CONNECTOR_JOB_TYPE: brand_abuse.appstore
-      CONNECTOR_FINDING_KIND: brand_abuse
-      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_APPSTORE:-}
+      CONNECTOR_TOKEN_OPEN_FEEDS: ${CONNECTOR_TOKEN_OPEN_FEEDS:-}
+      CONNECTOR_TOKEN_PHISHING_CTLOGS: ${CONNECTOR_TOKEN_PHISHING_CTLOGS:-}
+      CONNECTOR_TOKEN_BRAND_APPSTORE: ${CONNECTOR_TOKEN_BRAND_APPSTORE:-}
+      CONNECTOR_TOKEN_DNS_RDAP: ${CONNECTOR_TOKEN_DNS_RDAP:-}
+      CONNECTOR_TOKEN_DNS_RESOLVER: ${CONNECTOR_TOKEN_DNS_RESOLVER:-}
+      CONNECTOR_TOKEN_DNS_TLSPROBE: ${CONNECTOR_TOKEN_DNS_TLSPROBE:-}
       BRAND_APPSTORE_OFFICIAL_BUNDLES: ${BRAND_APPSTORE_OFFICIAL_BUNDLES:-}
       BRAND_APPSTORE_OFFICIAL_SELLERS: ${BRAND_APPSTORE_OFFICIAL_SELLERS:-}
       BRAND_APPSTORE_COUNTRY: ${BRAND_APPSTORE_COUNTRY:-us}
+      DNS_SECURITY_RESOLVER_TIMEOUT_SECONDS: ${DNS_SECURITY_RESOLVER_TIMEOUT_SECONDS:-3}
+      DNS_SECURITY_RESOLVER_EXTENDED: ${DNS_SECURITY_RESOLVER_EXTENDED:-false}
+      DNS_NAMESERVERS: ${DNS_NAMESERVERS:-}
+      DNS_SECURITY_TLS_PORTS: ${DNS_SECURITY_TLS_PORTS:-443}
+      DNS_SECURITY_TLS_PATH: ${DNS_SECURITY_TLS_PATH:-/}
+      DNS_SECURITY_TLS_MAX_PROBES: ${DNS_SECURITY_TLS_MAX_PROBES:-200}
       POLL_INTERVAL_SEC: "5"
     depends_on:
       backend:
@@ -1619,75 +1413,6 @@ services:
   # ---------------------------------------------------------------------------
   # DNS Security: independent source workers share one normalized module/table.
   # Keyless workers (RDAP, resolver, CT logs) start with the installation.
-  connector-dns-rdap:
-    build:
-      context: .
-      dockerfile: ./connectors/dns_security/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-rdap
-    restart: on-failure:10
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-rdap
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.rdap
-      CONNECTOR_FINDING_KIND: dns_observation
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_DNS_RDAP:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-dns-resolver:
-    build:
-      context: .
-      dockerfile: ./connectors/dns_security/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-resolver
-    restart: on-failure:10
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-resolver
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.resolver
-      CONNECTOR_FINDING_KIND: dns_observation
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_DNS_RESOLVER:-}
-      DNS_SECURITY_RESOLVER_TIMEOUT_SECONDS: ${DNS_SECURITY_RESOLVER_TIMEOUT_SECONDS:-3}
-      DNS_SECURITY_RESOLVER_EXTENDED: ${DNS_SECURITY_RESOLVER_EXTENDED:-false}
-      DNS_NAMESERVERS: ${DNS_NAMESERVERS:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
   connector-dns-ctlogs:
     profiles: ["ctlogs"]
     build:
@@ -1719,45 +1444,6 @@ services:
       DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL: ${DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL:-false}
       DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN: ${DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN:-100}
       DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS: ${DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS:-36}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-dns-tlsprobe:
-    # Keyless like the other DNS workers and keyed on nothing: the only traffic it
-    # generates is a bounded handshake against our own asset, so it starts with the
-    # installation instead of behind a profile.
-    build:
-      context: .
-      dockerfile: ./connectors/dns_security/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-tlsprobe
-    restart: on-failure:10
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-tlsprobe
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.tlsprobe
-      CONNECTOR_FINDING_KIND: dns_observation
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_DNS_TLSPROBE:-}
-      DNS_SECURITY_TLS_PORTS: ${DNS_SECURITY_TLS_PORTS:-443}
-      DNS_SECURITY_TLS_PATH: ${DNS_SECURITY_TLS_PATH:-/}
-      DNS_SECURITY_TLS_MAX_PROBES: ${DNS_SECURITY_TLS_MAX_PROBES:-200}
       POLL_INTERVAL_SEC: "5"
     depends_on:
       backend:

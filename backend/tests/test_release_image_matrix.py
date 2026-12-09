@@ -39,16 +39,14 @@ def _compose_config() -> dict[str, object]:
     definitions = {
         "backend": ("backend", "Dockerfile"),
         "frontend": (".", "./frontend/Dockerfile"),
+        "connector-core": (".", "./connectors/core/Dockerfile"),
         "connector-dnstwist": (".", "./connectors/dnstwist/Dockerfile"),
         "connector-shodan": (".", "./connectors/shodan/Dockerfile"),
         "connector-hibp": (".", "./connectors/hibp/Dockerfile"),
-        "connector-open-feeds": (".", "./connectors/open_feeds/Dockerfile"),
         "connector-opencti": (".", "./connectors/opencti/Dockerfile"),
-        "connector-ctlogs": (".", "./connectors/ctlogs/Dockerfile"),
         "connector-github-leaks": (".", "./connectors/github_leaks/Dockerfile"),
         "connector-telegram-intel": (".", "./connectors/telegram_intel/Dockerfile"),
         "connector-hudsonrock": (".", "./connectors/hudsonrock/Dockerfile"),
-        "connector-brand-appstore": (".", "./connectors/brand_appstore/Dockerfile"),
         "connector-brand-youtube": (".", "./connectors/brand_youtube/Dockerfile"),
         "connector-brand-search": (".", "./connectors/brand_search/Dockerfile"),
         "connector-brand-apify": (".", "./connectors/brand_apify/Dockerfile"),
@@ -237,8 +235,8 @@ def test_smoke_image_list_missing_a_matrix_image_is_reported() -> None:
 
 def test_smoke_image_list_naming_an_unpublished_image_is_reported() -> None:
     source = _release().replace(
-        "backend frontend connector-dnstwist",
-        "backend frontend connector-otherwise-unpublished",
+        "backend frontend connector-core connector-dnstwist",
+        "backend frontend connector-core connector-otherwise-unpublished",
     )
 
     failures = _GATE.validate_published_image_list(source)
@@ -248,8 +246,8 @@ def test_smoke_image_list_naming_an_unpublished_image_is_reported() -> None:
 
 def test_smoke_image_list_repeating_an_image_is_reported() -> None:
     source = _release().replace(
-        "backend frontend connector-dnstwist",
-        "backend frontend backend connector-dnstwist",
+        "backend frontend connector-core connector-dnstwist",
+        "backend frontend backend connector-core connector-dnstwist",
     )
 
     failures = _GATE.validate_published_image_list(source)

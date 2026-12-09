@@ -106,7 +106,7 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
     assert dry == {
         "issued": ["dns-rdap"],
         "skipped": ["phishing-dnstwist"],
-        "services": ["connector-dns-rdap"],
+        "services": ["connector-core"],
     }
     assert calls == []
 
@@ -119,7 +119,7 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
     assert summary == {
         "issued": ["dns-rdap"],
         "skipped": ["phishing-dnstwist"],
-        "services": ["connector-dns-rdap"],
+        "services": ["connector-core"],
     }
     assert calls[0][:7] == [
         "docker",
@@ -131,7 +131,7 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
         "-m",
     ]
     assert "issue" in calls[0]
-    assert calls[1] == ["docker", "compose", "up", "-d", "connector-dns-rdap"]
+    assert calls[1] == ["docker", "compose", "up", "-d", "connector-core"]
     assert "CONNECTOR_TOKEN_DNSTWIST=already-present" in env_file.read_text(encoding="utf-8")
     assert "CONNECTOR_TOKEN_DNS_RDAP=issued-CONNECTOR_TOKEN_DNS_RDAP" in env_file.read_text(
         encoding="utf-8"

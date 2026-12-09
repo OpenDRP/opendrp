@@ -171,25 +171,19 @@ sum, not a promise about what the stack will use.
 | `redis` | `512m` | `0.5` | `128` |
 | `backend` | `768m` | `1.0` | `256` |
 | `celery-worker` | `1.5g` | `1.0` | `256` |
-| `celery-worker-alerts` | `512m` | `0.5` | `128` |
 | `celery-beat` | `256m` | `0.5` | `128` |
+| `connector-core` | `384m` | `0.75` | `128` |
 | `connector-phishing-dnstwist` | `768m` | `1.0` | `256` |
-| `connector-open-feeds` | `256m` | `0.5` | `128` |
-| `connector-phishing-ctlogs` | `256m` | `0.5` | `128` |
 | `connector-opencti` | `256m` | `0.5` | `128` |
 | `connector-github-leaks` | `256m` | `0.5` | `128` |
 | `connector-telegram-intel` | `256m` | `0.5` | `128` |
 | `connector-breaches-hudsonrock` | `256m` | `0.5` | `128` |
-| `connector-brand-appstore` | `256m` | `0.5` | `128` |
 | `connector-brand-youtube` | `256m` | `0.5` | `128` |
 | `connector-brand-search` | `256m` | `0.5` | `128` |
 | `connector-brand-apify` | `256m` | `0.5` | `128` |
 | `connector-phishing-shodan` | `512m` | `0.75` | `128` |
 | `connector-breaches-hibp` | `512m` | `0.75` | `128` |
-| `connector-dns-rdap` | `512m` | `0.75` | `128` |
-| `connector-dns-resolver` | `512m` | `0.75` | `128` |
 | `connector-dns-ctlogs` | `512m` | `0.75` | `128` |
-| `connector-dns-tlsprobe` | `512m` | `0.75` | `128` |
 | `connector-dns-virustotal` | `512m` | `0.75` | `128` |
 | `connector-dns-shodan` | `512m` | `0.75` | `128` |
 | `connector-phishing-netlas` | `512m` | `0.75` | `128` |
@@ -226,11 +220,11 @@ profile. Each further line adds the set it names.
 
 | Set | `mem_limit` sum | `cpus` sum |
 |---|---:|---:|
-| Base (always on) | 8.25 GiB | 9.75 |
-| + `netlas` profile (3 workers) | 9.75 GiB | 12.0 |
-| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 10.75 GiB | 13.5 |
-| + `shodan` (2 workers), `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify` profiles (1 worker each otherwise) | 15.0 GiB | 20.75 |
-| + `backup` profile | 15.5 GiB | 21.25 |
+| Base (always on) | 5.875 GiB | 6.25 |
+| + `netlas` profile (3 workers) | 7.375 GiB | 8.5 |
+| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 8.375 GiB | 10.0 |
+| + `shodan` (2 workers), `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify` profiles (1 worker each otherwise) | 12.625 GiB | 17.25 |
+| + `backup` profile | 13.125 GiB | 17.75 |
 
 Every number above is checked against `docker-compose.yml` by
 `scripts/check_compose_healthchecks.py`, together with the host requirements in

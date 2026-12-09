@@ -430,9 +430,8 @@ Non-production API documentation is available at `/api/docs`, `/api/redoc`, and 
 | `celery-worker` | — | Background report generation, WHOIS enrichment, retention, schedule dispatch and audit-chain verification tasks. |
 | `celery-worker-alerts` | — | The durable alert-delivery queue and the daily expiry check, one delivery group at a time, with a 45-second stop grace so a send in flight finishes. |
 | `celery-beat` | — | One-minute scheduler for database-configured scan schedules; it enqueues the 15-second delivery drain and the daily expiry check into the `alerts` queue. |
+| `connector-core` | — | Unified zero-key SMB connector host running `threat-feeds-open` (URLhaus, OpenPhish, ransomware.live), `phishing-ctlogs` (crt.sh), `brand-appstore` (iTunes Search API), `dns-rdap`, `dns-resolver`, and `dns-tlsprobe` in one container. |
 | `connector-phishing-dnstwist` | — | Phishing connector for DNSTwist. |
-| `connector-open-feeds` | — | Zero-key community threat feeds connector (URLhaus, OpenPhish, ransomware.live). |
-| `connector-phishing-ctlogs` | — | Zero-key Certificate Transparency (crt.sh) combosquatting connector. |
 | `connector-opencti` | `opencti` | Opt-in OpenCTI hybrid GraphQL connector (pull, enrichment, optional confirmed push). |
 | `connector-github-leaks` | `github-leaks` | Opt-in GitHub Code & Secret Leak search connector with client-side redaction. |
 | `connector-telegram-intel` | `telegram-intel` | Opt-in read-only BYO-Session Telegram channel leak monitor (hard DM block). |
