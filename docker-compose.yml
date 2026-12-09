@@ -720,11 +720,6 @@ services:
         # Beat only enqueues to the broker, but starting it against a worker
         # that cannot run tasks only stores schedules nobody will execute.
         condition: service_healthy
-      celery-worker-alerts:
-        # Beat schedules the alert delivery tick, so a beat that starts while no
-        # delivery worker can run is a scheduler quietly queueing messages into a
-        # queue nothing is draining.
-        condition: service_healthy
       backend:
         condition: service_healthy
     logging: *default-logging
