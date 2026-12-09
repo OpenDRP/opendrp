@@ -83,7 +83,11 @@ DOMAIN_ASSET_TYPE = AssetType.domain.value
 #: one place that names the type rather than a string literal per call site.
 IP_ASSET_TYPE = AssetType.ip_address.value
 
-_ASSET_TYPES_WITH_VERBATIM_VALUE = (AssetType.keyword_domain.value, AssetType.keyword_title.value)
+_ASSET_TYPES_WITH_VERBATIM_VALUE = (
+    AssetType.keyword_domain.value,
+    AssetType.keyword_title.value,
+    AssetType.brand_name.value,
+)
 
 _HOSTNAME_RE = re.compile(r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$")
 

@@ -186,7 +186,8 @@ matching rule the same in ingestion, in asset search and in the SPA's filter?
 **Surface:** `backend/app/services/alert_service.py`,
 `backend/app/services/alert_message.py`, `backend/app/services/alert_policy.py`,
 `backend/app/services/alert_facts.py`, `backend/app/services/alert_content.py`,
-`backend/app/services/alert_routing.py` — 1,901 LOC.
+`backend/app/services/alert_routing.py`,
+`backend/app/services/webhook_formatter.py` — 1,901 LOC.
 **Ask:** can quiet hours or a suppression be bypassed through the digest path? Does
 a notification count the rows it prints and name them correctly? When the finding's
 owner and the asset's owner differ, whose routing wins? Does a missing fact produce
@@ -259,7 +260,8 @@ instead of burning quota? Is a probe failure distinguished from "no certificate"
 
 #### S12 — Intelligence worker
 **Surface:** `connectors/intelligence/main.py`, `connectors/intelligence/providers.py`,
-`connectors/intelligence/live_check.py` — 2,136 LOC.
+`connectors/intelligence/live_check.py`, `connectors/open_feeds/main.py`,
+`connectors/opencti/main.py`, `connectors/github_leaks/main.py` — 2,136 LOC.
 **Ask:** does every provider answer go through the shared bounded reader? Are titles
 and body text truncated before storage, and can binary content reach the database?
 Does a provider error map to the documented code rather than a generic failure? Is a
@@ -268,7 +270,7 @@ candidate's evidence stored with provenance and a timestamp?
 
 #### S13 — Shodan and dnstwist workers
 **Surface:** `connectors/shodan/main.py`, `connectors/shodan/live_check.py`,
-`connectors/dnstwist/main.py` — 2,453 LOC.
+`connectors/dnstwist/main.py`, `connectors/ctlogs/main.py` — 2,453 LOC.
 **Ask:** does the favicon fetch stay on the shared bounded reader (the documented
 exception)? Are credits counted per page, and does a retry re-bill? Is the dnstwist
 dataset pinned, and is it fetched at build time rather than per scan? Can a target
@@ -276,7 +278,11 @@ redirect the worker to an internal address?
 **Exit:** the credit arithmetic stated as numbers; the redirect path answered.
 
 #### S14 — HIBP and exposure workers
-**Surface:** `connectors/hibp/main.py`, `connectors/exposure_endpoints/main.py`,
+**Surface:** `connectors/hibp/main.py`, `connectors/hudsonrock/main.py`,
+`connectors/brand_appstore/main.py`, `connectors/brand_youtube/main.py`,
+`connectors/brand_search/main.py`, `connectors/brand_apify/main.py`,
+`connectors/telegram_intel/main.py`, `connectors/telegram_intel/auth.py`,
+`connectors/exposure_endpoints/main.py`,
 `connectors/exposure_endpoints/endpoint_providers.py`,
 `connectors/exposure_endpoints/live_check.py` — 2,871 LOC.
 **Ask:** does the breach lookup batch without exceeding the documented request
@@ -301,7 +307,18 @@ Are large listings paginated in SQL or sliced in Python?
 #### S16 — Phishing
 **Surface:** `backend/app/api/v1/routers/phishing.py`,
 `backend/app/services/phishing_score_service.py`, `backend/app/services/phishing/`,
-`backend/app/schemas/phishing.py`, `backend/app/models/phishing.py`, and
+`backend/app/services/takedown_service.py`,
+`backend/app/services/urlscan_service.py`,
+`backend/app/schemas/phishing.py`, `backend/app/models/phishing.py`,
+`backend/app/models/suppression.py`, `backend/app/schemas/suppression.py`,
+`backend/app/services/suppression_service.py`, `backend/app/api/v1/routers/suppressions.py`,
+`backend/app/api/v1/routers/api_tokens.py`,
+`backend/app/api/v1/routers/exports.py`,
+`backend/app/models/service_token.py`,
+`backend/app/services/service_token_service.py`,
+`backend/app/services/export_service.py`,
+`backend/app/services/oidc_service.py`,
+`backend/app/schemas/dns_posture.py`, `backend/app/services/domain_posture_service.py`, and
 `backend/app/tasks/phishing_tasks.py` (the maintenance pass AUD-033 in plan 011 added
 to give the rescore function a caller; it owns the score this step reads) — 1,998 LOC.
 **Ask:** is the score stable and explainable, and is the threshold the one the digest

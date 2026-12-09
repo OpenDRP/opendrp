@@ -51,7 +51,8 @@ CREATE TYPE asset_type AS ENUM (
     'ip_address',
     'email_account',
     'keyword_domain',
-    'keyword_title'
+    'keyword_title',
+    'brand_name'
 );
 
 CREATE TYPE user_role AS ENUM (
@@ -323,6 +324,18 @@ CREATE TABLE drp_phishing_domains (
     verdict_reason character varying(2000),
     verdict_by uuid,
     verdict_at timestamp with time zone,
+    takedown_requested_at timestamp with time zone,
+    takedown_resolved_at timestamp with time zone,
+    hosting_abuse_email character varying(255),
+    hosting_asn character varying(64),
+    hosting_org character varying(255),
+    urlscan_uuid character varying(128),
+    urlscan_screenshot_url character varying(1024),
+    urlscan_result_url character varying(1024),
+    urlscan_verdict character varying(64),
+    urlscan_page_title character varying(512),
+    urlscan_final_url character varying(1024),
+    urlscan_checked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -490,9 +503,14 @@ CREATE TABLE system_settings (
     smtp_security_mode character varying(16) DEFAULT 'starttls'::character varying NOT NULL,
     alert_recipient_email character varying(1024),
     telegram_bot_token character varying(1024),
+    urlscan_api_key character varying(1024),
     telegram_chat_ids json,
     email_alerts_enabled boolean DEFAULT false NOT NULL,
     telegram_alerts_enabled boolean DEFAULT false NOT NULL,
+    webhook_alerts_enabled boolean DEFAULT false NOT NULL,
+    webhook_url character varying(2048),
+    webhook_secret character varying(1024),
+    webhook_format character varying(32) DEFAULT 'generic_json'::character varying NOT NULL,
     alert_email_user_ids json,
     schedule_phishing json,
     schedule_breaches json,
@@ -965,4 +983,50 @@ ALTER TABLE ONLY tls_certificate_sightings
 
 ALTER TABLE ONLY tls_certificate_sightings
     ADD CONSTRAINT tls_certificate_sightings_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE TABLE suppression_rules (
+    id uuid NOT NULL,
+    scope character varying(32) NOT NULL,
+    match_type character varying(32) NOT NULL,
+    pattern character varying(512) NOT NULL,
+    reason character varying(500),
+    is_active boolean NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY suppression_rules
+    ADD CONSTRAINT suppression_rules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY suppression_rules
+    ADD CONSTRAINT suppression_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE INDEX ix_suppression_rules_scope ON suppression_rules USING btree (scope);
+CREATE INDEX ix_suppression_rules_match_type ON suppression_rules USING btree (match_type);
+CREATE INDEX ix_suppression_rules_is_active ON suppression_rules USING btree (is_active);
+CREATE INDEX ix_suppression_rules_scope_active ON suppression_rules USING btree (scope, is_active);
+CREATE UNIQUE INDEX uq_suppression_rules_scope_type_pattern ON suppression_rules USING btree (scope, match_type, pattern);
+
+CREATE TABLE service_api_tokens (
+    id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    token_prefix character varying(24) NOT NULL,
+    token_hash character varying(64) NOT NULL,
+    role character varying(32) NOT NULL,
+    created_by uuid,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    last_used_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL
+);
+
+ALTER TABLE ONLY service_api_tokens
+    ADD CONSTRAINT service_api_tokens_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY service_api_tokens
+    ADD CONSTRAINT service_api_tokens_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX ix_service_api_tokens_token_hash ON service_api_tokens USING btree (token_hash);
+CREATE INDEX ix_service_api_tokens_revoked_at ON service_api_tokens USING btree (revoked_at);
 

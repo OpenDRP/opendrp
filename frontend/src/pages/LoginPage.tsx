@@ -24,6 +24,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoInfo, setDemoInfo] = useState<DemoStatus | null>(null);
+  const [oidcConfig, setOidcConfig] = useState<{ enabled: boolean; provider_name: string } | null>(null);
+  const [oidcLoading, setOidcLoading] = useState(false);
   // The second factor is requested only after the API has verified the password
   // and said a code is required. Asking up front would tell anyone who types an
   // address whether that account uses MFA.
@@ -45,10 +47,60 @@ export default function LoginPage() {
       .catch(() => {
         // Silent fallback: never block regular login if demo status check fails.
       });
+    endpoints
+      .oidcConfig?.()
+      .then((cfg) => {
+        if (active && cfg?.enabled) setOidcConfig(cfg);
+      })
+      .catch(() => {
+        // Silent fallback when OIDC is not enabled.
+      });
+
+    const params = new URLSearchParams(location.search);
+    const oidcCode = params.get("code");
+    const oidcState = params.get("state");
+    if (oidcCode && oidcState && endpoints.oidcCallback) {
+      setOidcLoading(true);
+      endpoints
+        .oidcCallback(oidcCode, oidcState)
+        .then((session) => {
+          if (!active) return;
+          useAuthStore.getState().setSession(session);
+          navigate("/dashboard", { replace: true });
+        })
+        .catch((err) => {
+          if (!active) return;
+          toast({
+            variant: "destructive",
+            title: "SSO sign-in failed",
+            description: describeApiError(err, "Could not complete SSO sign-in."),
+          });
+        })
+        .finally(() => {
+          if (active) setOidcLoading(false);
+        });
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [location.search, navigate]);
+
+  const handleOidcLogin = async () => {
+    setOidcLoading(true);
+    try {
+      const data = await endpoints.oidcLogin?.();
+      if (data?.authorization_url) {
+        window.location.assign(data.authorization_url);
+      }
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "SSO unavailable",
+        description: describeApiError(err, "Could not start SSO sign-in."),
+      });
+      setOidcLoading(false);
+    }
+  };
 
   if (isHydrated && token) {
     return <Navigate to={from} replace />;
@@ -268,6 +320,20 @@ export default function LoginPage() {
               </Button>
 
             </form>
+            {oidcConfig?.enabled && (
+              <div className="mt-4 pt-4 border-t border-border/60">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full h-10"
+                  onClick={handleOidcLogin}
+                  disabled={loading || demoLoading || oidcLoading}
+                >
+                  {oidcLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  {oidcLoading ? "Signing in with SSO..." : `Sign in with ${oidcConfig.provider_name}`}
+                </Button>
+              </div>
+            )}
             {demoInfo?.enabled && (
               <div className="mt-4 pt-4 border-t border-border/60 space-y-2">
                 <Button

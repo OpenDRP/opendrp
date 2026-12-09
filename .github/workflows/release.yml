@@ -158,6 +158,36 @@ jobs:
           - image: connector-hibp
             context: .
             dockerfile: ./connectors/hibp/Dockerfile
+          - image: connector-open-feeds
+            context: .
+            dockerfile: ./connectors/open_feeds/Dockerfile
+          - image: connector-opencti
+            context: .
+            dockerfile: ./connectors/opencti/Dockerfile
+          - image: connector-ctlogs
+            context: .
+            dockerfile: ./connectors/ctlogs/Dockerfile
+          - image: connector-github-leaks
+            context: .
+            dockerfile: ./connectors/github_leaks/Dockerfile
+          - image: connector-telegram-intel
+            context: .
+            dockerfile: ./connectors/telegram_intel/Dockerfile
+          - image: connector-hudsonrock
+            context: .
+            dockerfile: ./connectors/hudsonrock/Dockerfile
+          - image: connector-brand-appstore
+            context: .
+            dockerfile: ./connectors/brand_appstore/Dockerfile
+          - image: connector-brand-youtube
+            context: .
+            dockerfile: ./connectors/brand_youtube/Dockerfile
+          - image: connector-brand-search
+            context: .
+            dockerfile: ./connectors/brand_search/Dockerfile
+          - image: connector-brand-apify
+            context: .
+            dockerfile: ./connectors/brand_apify/Dockerfile
           - image: connector-dns-security
             context: .
             dockerfile: ./connectors/dns_security/Dockerfile
@@ -284,6 +314,13 @@ jobs:
       # the matrix that is authoritative; this is the copy the job can iterate.
       RELEASE_IMAGES: >-
         backend frontend connector-dnstwist connector-shodan connector-hibp
+        connector-open-feeds
+        connector-opencti
+        connector-ctlogs
+        connector-github-leaks
+        connector-telegram-intel connector-hudsonrock
+        connector-brand-appstore connector-brand-youtube
+        connector-brand-search connector-brand-apify
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
       contents: read

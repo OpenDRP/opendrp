@@ -29,7 +29,7 @@ AssetSortField = Literal[
     "created_at", "updated_at", "asset_value", "asset_type", "criticality", "is_active"
 ]
 SortDirection = Literal["asc", "desc"]
-_AssetTypeLiteralValues = {"domain", "ip_address", "email_account", "keyword_domain", "keyword_title"}
+_AssetTypeLiteralValues = {"domain", "ip_address", "email_account", "keyword_domain", "keyword_title", "brand_name"}
 
 _HOSTNAME_RE = re.compile(
     r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$"
@@ -85,7 +85,7 @@ def validate_and_normalize_asset_value(asset_type: str, value: str) -> str:
             _EMAIL_ADAPTER.validate_python(normalized)
         except Exception as exc:
             raise ValueError("Invalid email format") from exc
-    if asset_type in ("keyword_domain", "keyword_title"):
+    if asset_type in ("keyword_domain", "keyword_title", "brand_name"):
         if not normalized:
             raise ValueError("Keyword cannot be empty")
         if len(normalized) > KEYWORD_MAX_LENGTH:

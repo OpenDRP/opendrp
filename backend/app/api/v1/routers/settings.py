@@ -15,6 +15,8 @@ from app.schemas.settings import (
     TelegramValidationResponse,
     TestTelegramRequest,
     TestTelegramResponse,
+    TestWebhookRequest,
+    TestWebhookResponse,
 )
 from app.services.alert_policy import resolve_alert_policy
 from app.services.settings_service import (
@@ -198,6 +200,40 @@ async def send_test_telegram(
         ip_address=extract_ip(request),
         user_id=user.id,
         details={"sent": result.get("sent"), "total": result.get("total")},
+    )
+    await db.commit()
+    return result
+
+
+@router.post("/test-webhook", status_code=200, response_model=TestWebhookResponse)
+async def send_test_webhook(
+    request: Request,
+    req: TestWebhookRequest,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_admin),
+):
+    from app.services.alert_service import AlertService
+
+    s = await SettingsService(db).get_singleton()
+    try:
+        result = await AlertService(
+            db, user_id=user.id, ip_address=extract_ip(request)
+        ).send_test_webhook(s, format_override=req.format)
+    except Exception as e:
+        await AuditLogger.emit(
+            db,
+            action="settings.test_webhook_failed",
+            ip_address=extract_ip(request),
+            user_id=user.id,
+            details={"format": req.format or s.webhook_format, "error": sanitize_external_error(e, limit=300)},
+        )
+        raise
+    await AuditLogger.emit(
+        db,
+        action="settings.test_webhook_sent",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={"format": result.get("format"), "signed": result.get("signed")},
     )
     await db.commit()
     return result

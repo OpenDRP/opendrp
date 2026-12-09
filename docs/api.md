@@ -32,6 +32,9 @@ the answer rather than from a short page that looks like the end of the list.
 | `POST` | `/api/v1/auth/login` | Public |
 | `GET` | `/api/v1/auth/demo-status` | Public — returns whether one-click public viewer demo login is enabled |
 | `POST` | `/api/v1/auth/demo-login` | Public (when `DEMO_MODE=true`) — issues a read-only viewer session for `DEMO_VIEWER_EMAIL` |
+| `GET` | `/api/v1/auth/oidc/config` | Public — returns whether Generic OIDC / SSO is configured and its provider label |
+| `GET` | `/api/v1/auth/oidc/login` | Public (when OIDC configured) — starts Authorization Code + PKCE (`S256`) flow and returns IdP URL |
+| `POST` | `/api/v1/auth/oidc/callback` | Public (when OIDC configured) — verifies single-use `state`, PKCE verifier, ID token signature + `nonce`, and issues a session |
 | `POST` | `/api/v1/auth/accept-invitation` | Public — spends a single-use invitation token and sets the owner's password; unknown and expired tokens answer the same way |
 | `GET` | `/api/v1/auth/me` | Authenticated |
 | `POST` | `/api/v1/auth/password` | Authenticated — replace your own password (the only way an account holder sets one) |
@@ -72,9 +75,23 @@ browser extension would be more likely to keep it.
 | `GET` | `/api/v1/phishing/threats/{threat_id}` | viewer+ |
 | `PATCH`, `DELETE` | `/api/v1/phishing/threats/{threat_id}` | analyst+ — `PATCH` also records the analyst's verdict: `{"verdict": "confirmed"}` alerts on the candidate whatever it scores, `{"verdict": "rejected", "verdict_reason": "..."}` silences the channel (digest included) and **requires** the reason, and `{"verdict": null}` takes the decision back. Every decision is one audit row (`phishing.threat.verdict`) naming the verdict it replaced |
 | `POST` | `/api/v1/phishing/threats/{threat_id}/asset` | analyst+ — take the candidate's own domain under monitoring; answers `already_exists` for a value already in the inventory and writes `phishing.asset.promoted` or `phishing.asset.already_exists` |
+| `POST` | `/api/v1/phishing/threats/bulk-verdict` | analyst+ — apply `confirm`, `reject` (reason required), or `allowlist` (`exact_domain` or `domain_suffix`) across up to 100 candidate ids in one transaction and one summary audit row (`phishing.threat.bulk_verdict`) |
+| `GET` | `/api/v1/phishing/threats/{threat_id}/takedown-kit` | viewer+ — registrar & hosting (IP RDAP) abuse contacts, RFC-2142 notice template, direct blocklist report URLs, and observed signals |
+| `GET` | `/api/v1/phishing/threats/{threat_id}/evidence-pack` | viewer+ — downloadable ZIP evidence bundle (`evidence.json`, `abuse_notice.txt`, `report_links.txt`, `README.txt` with SHA-256 hashes) |
+| `POST` | `/api/v1/phishing/threats/{threat_id}/urlscan` | analyst+ — Chromium-free visual enrichment via urlscan.io (searches existing scans or submits an unlisted scan when `urlscan_api_key` is configured in Settings, storing safe `https://urlscan.io/...` screenshot/report URLs and verdict) |
 | `POST` | `/api/v1/phishing/threats/cleanup-orphans` | admin |
+| `GET` | `/api/v1/suppressions` | viewer+ — list operator-managed allowlist / suppression rules (`?scope=`, `?match_type=`, `?is_active=`, `?search=`) |
+| `POST` | `/api/v1/suppressions` | analyst+ — create a normalized suppression rule (`exact_domain`, `domain_suffix`, `ip_cidr`, `official_handle`, `official_app_id`) and optionally apply it retroactively to unreviewed phishing candidates |
+| `PATCH`, `DELETE` | `/api/v1/suppressions/{rule_id}` | analyst+ — toggle `is_active` / update `reason`, or remove a suppression rule |
+| `GET` | `/api/v1/api-tokens` | admin — list Service API tokens (prefix and metadata only; hashes/plaintexts are never returned) |
+| `POST` | `/api/v1/api-tokens` | admin — mint a new `viewer` or `analyst`-scoped Service API token (`odrp_...`, shown once) |
+| `DELETE` | `/api/v1/api-tokens/{token_id}` | admin — revoke a Service API token immediately |
+| `GET` | `/api/v1/exports/stix` | viewer+ — export confirmed phishing and threat-feed indicators as a STIX 2.1 Bundle |
+| `GET` | `/api/v1/exports/{dataset}` | viewer+ (`audit_log` requires admin) — bounded CSV (formula-injection neutralized) or JSON export for `phishing`, `breaches`, `assets`, `dns`, `brand_abuse`, `audit_log` |
+| `POST` | `/api/v1/assets/quick-onboard` | analyst+ — 2-minute onboarding wizard registering primary domain, suggested `brand_name`, and `keyword_domain` in one call |
 | `POST` | `/api/v1/phishing/scan/dnstwist`, `/api/v1/phishing/scan/shodan` | analyst+ |
 | `GET` | `/api/v1/dns/observations` | viewer+ — paginated source observations |
+| `GET` | `/api/v1/dns/posture` | viewer+ — deterministic Email Spoofing Posture (SPF/DMARC/CAA grade A–F) and dangling-CNAME subdomain takeover evaluation over stored DNS observations (`?domain=`) |
 | `POST` | `/api/v1/dns/scan` | analyst+ — queues online enabled DNS sources; HTTP 409 when none can start |
 | `DELETE` | `/api/v1/dns/observations/{observation_id}` | analyst+ — remove an observation (resolver RRsets accept `?value=` to remove one member) |
 | `POST` | `/api/v1/dns/observations/{observation_id}/asset` | analyst+ — promote a concrete observed hostname/IP |
@@ -120,9 +137,10 @@ The DNS Security routes moved to `/api/v1/dns` when the module was renamed from
 `dns_security`. The previous prefix still answers — a connector or script written
 against it keeps working — but it is kept out of the OpenAPI document, so only the
 `dns` spelling is advertised and there is one route to maintain. The deprecated
-spelling requires exactly what its `/api/v1/dns` counterpart does, for all nine
-paths (ten operations): `GET /api/v1/dns-security/observations`,
+spelling requires exactly what its `/api/v1/dns` counterpart does, for all ten
+paths (eleven operations): `GET /api/v1/dns-security/observations`,
 `POST /api/v1/dns-security/scan`,
+`GET /api/v1/dns-security/posture`,
 `DELETE /api/v1/dns-security/observations/{observation_id}`,
 `POST /api/v1/dns-security/observations/{observation_id}/asset`,
 `POST /api/v1/dns-security/observations/cleanup-orphans`,
@@ -158,6 +176,7 @@ because the uncertain send has finished either way by then.
 | `GET` | `/api/v1/settings/alert-policy` | admin — the alert budget in force: the saved values where stated, the deployment's `ALERT_*` environment for the rest, plus which row fields were refused |
 | `POST` | `/api/v1/settings/validate-telegram` | admin — check a Telegram `chat_id` against the configured bot |
 | `POST` | `/api/v1/settings/test-email` | admin |
+| `POST` | `/api/v1/settings/test-webhook` | admin — send a signed test webhook (generic JSON, Slack, MS Teams, or Discord) with SSRF egress validation |
 | `POST` | `/api/v1/settings/test-telegram` | admin |
 | `GET`, `POST` | `/api/v1/users` | admin — each row carries `last_login_at` (`null` when the account never completed a sign-in), and `GET` accepts `signed_in=true\|false` for the access-review question ("has signed in" / "never signed in") |
 | `GET` | `/api/v1/users/brief` | admin |

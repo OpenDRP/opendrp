@@ -1,0 +1,32 @@
+# ==============================================================================
+# GENERATED FILE - do not edit by hand.
+#
+# Regenerate after changing a dependency or its pin:
+#
+#     python scripts/lock_requirements.py connectors/telegram_intel/requirements.txt
+#     python scripts/lock_requirements.py --check connectors/telegram_intel/requirements.txt
+#
+# Every direct and transitive dependency is pinned with `==` and carries the
+# `--hash=sha256:` digests of every artifact the index publishes for that version,
+# so the image is built with `pip install --require-hashes` and a substituted
+# package fails the build instead of being installed quietly. The comments below
+# each pin are the reason it is pinned; keep them when you regenerate.
+#
+# The connector SDK is deliberately absent: it is installed from the build
+# context with its own `pip install /opt/sdk` line, because hash-checking mode
+# cannot hash a directory.
+# ==============================================================================
+
+pyaes==1.6.1 \
+    --hash=sha256:02c1b1405c38d3c370b085fb952dd8bea3fadcee6411ad99f312cc129c536d8f
+
+pyasn1==0.6.5 \
+    --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587 \
+    --hash=sha256:6b11616a6bcf3a40e635f082bb232fa57b5e0dd7f517bd7ddd69ec3794508a47
+
+rsa==4.9 \
+    --hash=sha256:90260d9058e514786967344d0ef75fa8727eed8a7d2e43ce9f4bcf1b536174f7 \
+    --hash=sha256:e38464a49c6c85d7f1351b0126661487a7e0a14a50f1675ec50eb34d4f20ef21
+
+telethon==1.36.0 \
+    --hash=sha256:11db5c7ed7e37f1272d443fb7eea0f1db580d56c6949165233946fb323aaf3a7

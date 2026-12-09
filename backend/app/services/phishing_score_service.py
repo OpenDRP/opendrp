@@ -125,6 +125,7 @@ BRAND_IN_TITLE = "brand_in_title"
 REPORTED_FACT_SIGNALS: tuple[tuple[str, str], ...] = (
     (BRAND_IN_TITLE, "title_match"),
     ("mx_without_spf", "mx_without_spf"),
+    ("mx_hosts", "mail_ready"),
 )
 
 #: Every signal this module derives from stored observations. Declared once so the
@@ -268,6 +269,12 @@ SIGNAL_RULES: tuple[SignalRule, ...] = (
         15,
         _truthy,
         "accepts mail and publishes no SPF record",
+    ),
+    SignalRule(
+        "mail_ready",
+        10,
+        _truthy,
+        "publishes active MX mail servers (BEC / email spoofing risk)",
     ),
     SignalRule(
         "title_match",

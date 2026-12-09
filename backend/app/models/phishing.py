@@ -37,8 +37,8 @@ class PhishingDomain(Base, UUIDMixin, TimestampMixin):
     domain_created_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    #: Investigation state of the finding: ``active``, ``investigating`` or
-    #: ``resolved``. The platform has no takedown workflow.
+    #: Investigation and takedown lifecycle state of the finding: ``active``,
+    #: ``investigating``, ``takedown_requested``, ``taken_down`` or ``resolved``.
     status: Mapped[str] = mapped_column(
         String(50), default="active", nullable=False, index=True
     )
@@ -83,6 +83,24 @@ class PhishingDomain(Base, UUIDMixin, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     verdict_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    takedown_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    takedown_resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    hosting_abuse_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hosting_asn: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hosting_org: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    urlscan_uuid: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    urlscan_screenshot_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_result_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_verdict: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    urlscan_page_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    urlscan_final_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    urlscan_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 

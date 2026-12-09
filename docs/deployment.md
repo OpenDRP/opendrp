@@ -104,9 +104,9 @@ equal to it.
 
 | Service set | Memory (sum of caps) | CPU (sum of caps) | Recommended host |
 |---|---:|---:|---|
-| Installation, no profiles (`docker-compose.yml`) | 7.5 GiB | 8.25 | at least 10 GiB RAM, 10 CPU cores |
-| + `backup` profile | 8.0 GiB | 8.75 | as above; the backup service is short-lived |
-| + every keyed/opt-in profile (`netlas`, `shodan`, `hibp`, `virustotal`, `ctlogs`) | 11.5 GiB | 14.25 | at least 14 GiB RAM, 16 CPU cores |
+| Installation, no profiles (`docker-compose.yml`) | 8.25 GiB | 9.75 | at least 10 GiB RAM, 10 CPU cores |
+| + `backup` profile | 8.75 GiB | 10.25 | as above; the backup service is short-lived |
+| + every keyed/opt-in profile (`netlas`, `shodan`, `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify`) | 14.0 GiB | 19.25 | at least 16 GiB RAM, 20 CPU cores |
 
 The rows are checked against `docker-compose.yml` by
 `scripts/check_compose_healthchecks.py`, which also checks the sentence below:
@@ -163,7 +163,7 @@ it prints which figures belong to which service set.
 
 ## 1. Prepare the checkout and version
 
-This checkout declares version `0.2.6`; the release run on tag `v0.2.6` publishes the images below to GHCR. Set `OPENDRP_VERSION=0.2.6` and either pull those images once that run has finished or build from this tree. For a different release, check out its tag and pin the same version in `.env`:
+This checkout declares version `0.6.0`; the release run on tag `v0.6.0` publishes the images below to GHCR. Set `OPENDRP_VERSION=0.6.0` and either pull those images once that run has finished or build from this tree. For a different release, check out its tag and pin the same version in `.env`:
 
 ```text
 git clone https://github.com/OpenDRP/opendrp.git
@@ -185,7 +185,7 @@ One installation runs one release: this value is the image tag every service is 
 Run the wizard interactively:
 
 ```text
-python setup.py --public-url https://drp.example.com --version 0.2.6
+python setup.py --public-url https://drp.example.com --version 0.6.0
 ```
 
 On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT, encryption and audit-chain secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.
@@ -226,7 +226,7 @@ says that on purpose.
 For a non-interactive installation, the same values come from flags:
 
 ```text
-python setup.py --non-interactive --public-url https://drp.example.com --version 0.2.6 --connectors dnstwist,hibp --mfa
+python setup.py --non-interactive --public-url https://drp.example.com --version 0.6.0 --connectors dnstwist,hibp --mfa
 ```
 
 `--version` may be omitted: the version this checkout declares is used, and a
@@ -520,7 +520,7 @@ checkout on a connected machine, then carry the images as files:
 
 ```text
 docker compose -f docker-compose.yml build
-docker save ghcr.io/opendrp/opendrp/backend:0.2.6 ghcr.io/opendrp/opendrp/frontend:0.2.6 > opendrp-images-0.2.6.tar
+docker save ghcr.io/opendrp/opendrp/backend:0.6.0 ghcr.io/opendrp/opendrp/frontend:0.6.0 > opendrp-images-0.6.0.tar
 ```
 
 The release matrix builds eight images — `backend`, `frontend`,
@@ -532,7 +532,7 @@ intelligence and endpoint images if you enable those profiles), copy the
 tarball, and load it on the target host:
 
 ```text
-docker load < opendrp-images-0.2.6.tar
+docker load < opendrp-images-0.6.0.tar
 ```
 
 **The tag is the only ref.** A release is the tag and nothing else. Until

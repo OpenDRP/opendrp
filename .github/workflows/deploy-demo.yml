@@ -125,7 +125,7 @@ jobs:
           docker compose down -v --remove-orphans </dev/null
           docker compose pull </dev/null
           docker compose up -d --wait postgres redis backend frontend celery-worker </dev/null
-          python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp --rotate --apply </dev/null
+          python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,threat-feeds-open,phishing-ctlogs,brand-appstore,phishing-shodan,breaches-hibp --rotate --apply </dev/null
           docker compose up -d --wait </dev/null
           read_env_val() {
             grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed -E "s/^[\"']|[\"']$//g; s/^[[:space:]]+|[[:space:]]+$//g" || true
@@ -148,6 +148,55 @@ jobs:
             backend python -m scripts.seed_demo </dev/null
           curl -fsS http://127.0.0.1:3000/api/v1/ready
           echo
+          # Post-deploy smoke verification: confirm target version, zero silent
+          # connectors, healthy audit chain, and zero errored initial demo jobs.
+          TARGET_VERSION="${TARGET_VERSION}" python3 - <<'PY'
+          import json, os, sys, time, urllib.request, http.cookiejar
+
+          BASE = "http://127.0.0.1:3000"
+          target = os.environ.get("TARGET_VERSION", "")
+          cj = http.cookiejar.CookieJar()
+          op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+          def req(method, path, body=None, headers=None):
+              hdrs = {"Accept": "application/json", **(headers or {})}
+              data = None
+              if body is not None:
+                  hdrs["Content-Type"] = "application/json"
+                  data = json.dumps(body).encode()
+              r = urllib.request.Request(BASE + path, data=data, headers=hdrs, method=method)
+              with op.open(r, timeout=20) as resp:
+                  return json.loads(resp.read().decode())
+
+          health = req("GET", "/api/v1/health")
+          if target and target != "latest" and health.get("version") != target:
+              raise SystemExit(f"Version mismatch: expected {target}, got {health.get('version')}")
+
+          login = req("POST", "/api/v1/auth/demo-login", {})
+          auth = {"Authorization": f"Bearer {login['access_token']}"}
+          stats = req("GET", "/api/v1/dashboard/stats", headers=auth)
+          platform = stats.get("platform") or {}
+          if platform.get("audit_degraded"):
+              raise SystemExit("Post-deploy smoke check failed: audit_degraded is true")
+          conns = platform.get("connectors") or {}
+          if int(conns.get("silent") or 0) > 0:
+              raise SystemExit(f"Post-deploy smoke check failed: silent connectors={conns}")
+
+          # Wait briefly for initial demo jobs to settle, then ensure none errored.
+          time.sleep(10)
+          jobs = (req("GET", "/api/v1/jobs?limit=25", headers=auth) or {}).get("items", [])
+          failed = [
+              f"{j.get('job_type')} ({j.get('error_message')})"
+              for j in jobs
+              if j.get("status") == "error"
+          ]
+          if failed:
+              raise SystemExit("Post-deploy smoke check failed: errored jobs: " + ", ".join(failed))
+          print(
+              f"Demo smoke OK: version={health.get('version')}, "
+              f"enabled_connectors={conns.get('enabled')}, jobs_checked={len(jobs)}"
+          )
+          PY
           docker image prune -f
           REMOTE
 

@@ -21,7 +21,7 @@ from app.models.user import User, role_name
 
 log = structlog.get_logger()
 
-reusable_oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+reusable_oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
 # The endpoints that put a credential in order, and the only ones reachable while
 # one is out of order — whichever reason put the account there. `/auth/me` is how a
@@ -214,10 +214,28 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 async def get_current_user(
     request: Request,
-    token: str = Depends(reusable_oauth2),
+    token: str | None = Depends(reusable_oauth2),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    payload = decode_token(token)
+    api_key_header = (request.headers.get("X-API-Key") or "").strip()
+    raw_token = (token or "").strip() or api_key_header
+    if not raw_token:
+        raise UnauthorizedException("Not authenticated")
+
+    from app.services.service_token_service import (
+        SERVICE_TOKEN_PREFIX,
+        authenticate_service_token,
+    )
+
+    if raw_token.startswith(SERVICE_TOKEN_PREFIX):
+        auth_pair = await authenticate_service_token(db, raw_token)
+        if auth_pair is None:
+            raise UnauthorizedException("Invalid, expired, or revoked API token")
+        _token_row, principal = auth_pair
+        await _enforce_request_rate_limit(request, principal, db)
+        return principal
+
+    payload = decode_token(raw_token)
     if not payload:
         raise UnauthorizedException("Could not validate credentials")
     token_type = payload.get("type")

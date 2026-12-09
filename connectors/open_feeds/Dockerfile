@@ -1,0 +1,24 @@
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Shared SDK first (cached layer; provides httpx, structlog, pydantic).
+COPY connectors/base /opt/sdk
+RUN pip install --no-cache-dir /opt/sdk
+
+COPY connectors/open_feeds/main.py /app/main.py
+
+RUN useradd --system --uid 10001 connector
+USER connector
+
+ENV PYTHONUNBUFFERED=1 \
+    CONNECTOR_LIVENESS_FILE=/tmp/opendrp-connector-alive
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import os,sys,time; p=os.environ.get('CONNECTOR_LIVENESS_FILE','/tmp/opendrp-connector-alive'); sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 90 else 1)"
+
+CMD ["python", "main.py"]

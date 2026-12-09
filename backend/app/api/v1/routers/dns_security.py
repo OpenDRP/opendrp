@@ -28,6 +28,7 @@ from app.schemas.asset import (
 )
 from app.schemas.common import CleanupResponse, MAX_PAGE_SIZE, PaginatedResponse
 from app.schemas.connector import ScanStartResponse
+from app.schemas.dns_posture import DNSPostureResponse
 from app.services.asset_matching import asset_sql_key, key_variants
 from app.services.asset_service import AssetService, asset_type_value
 from app.services.connector_service import ConnectorService
@@ -651,3 +652,15 @@ async def delete_certificate_exception(
     await AuditLogger.emit(db, action="tls.exception.removed", ip_address=extract_ip(request), user_id=user.id, details=details, require_persistence=True, commit=False)
     await db.commit()
     return None
+
+
+@router.get("/posture", response_model=DNSPostureResponse)
+async def get_dns_posture(
+    domain: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_active_account),
+):
+    """Email spoofing posture (SPF/DMARC/CAA) and subdomain takeover risks for monitored domains."""
+    from app.services.domain_posture_service import compute_dns_posture
+
+    return await compute_dns_posture(db, domain_filter=domain)
