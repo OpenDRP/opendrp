@@ -411,6 +411,10 @@ export const endpoints = {
       .then((r) => r.data),
   demoStatus: () => api.get<DemoStatus>("/auth/demo-status").then((r) => r.data),
   demoLogin: () => api.post<TokenResponse>("/auth/demo-login").then((r) => r.data),
+  oidcConfig: () => api.get<{ enabled: boolean; provider_name: string }>("/auth/oidc/config").then((r) => r.data),
+  oidcLogin: () => api.get<{ authorization_url: string; state: string }>("/auth/oidc/login").then((r) => r.data),
+  oidcCallback: (code: string, state: string) =>
+    api.post<TokenResponse>("/auth/oidc/callback", { code, state }).then((r) => r.data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api
       .post<TokenResponse>(

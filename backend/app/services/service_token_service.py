@@ -1,0 +1,79 @@
+"""Generation, hashing, and verification of Service API tokens (Plan 048 / batch-13)."""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.service_token import ServiceApiToken
+from app.models.user import User, UserRole
+
+SERVICE_TOKEN_PREFIX = "odrp_"
+ALLOWED_SERVICE_ROLES = frozenset({"viewer", "analyst"})
+
+
+def hash_service_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def generate_service_token() -> tuple[str, str, str]:
+    """Return ``(plaintext_token, display_prefix, sha256_hex)``."""
+    raw = f"{SERVICE_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    return raw, raw[:14], hash_service_token(raw)
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+async def authenticate_service_token(
+    db: AsyncSession,
+    raw_token: str,
+) -> tuple[ServiceApiToken, User] | None:
+    """Validate a raw ``odrp_...`` API token and return ``(token_row, scoped_principal)``."""
+    if not raw_token or not raw_token.startswith(SERVICE_TOKEN_PREFIX):
+        return None
+
+    digest = hash_service_token(raw_token.strip())
+    token_row = (
+        await db.execute(
+            select(ServiceApiToken).where(ServiceApiToken.token_hash == digest)
+        )
+    ).scalar_one_or_none()
+    if token_row is None:
+        return None
+
+    now = datetime.now(timezone.utc)
+    if token_row.revoked_at is not None:
+        return None
+    expires_at = _as_utc(token_row.expires_at)
+    if expires_at is not None and expires_at <= now:
+        return None
+
+    role_val = token_row.role if token_row.role in ALLOWED_SERVICE_ROLES else "viewer"
+    token_row.last_used_at = now
+    await db.commit()
+
+    # Synthetic in-memory User principal scoped to the token's least-privilege role.
+    # Not added to the session; carries token.id so rate-limiting & audit logs track
+    # the specific service token.
+    principal = User(
+        id=token_row.id,
+        email=f"api-token:{token_row.token_prefix}@opendrp.local",
+        full_name=f"API Token ({token_row.name})",
+        password_hash="",
+        role=UserRole(role_val),
+        is_active=True,
+        must_change_password=False,
+        must_enrol_mfa=False,
+        totp_enabled_at=now,
+    )
+    return token_row, principal

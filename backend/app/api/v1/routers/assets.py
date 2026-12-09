@@ -8,8 +8,8 @@ from typing import Literal, cast
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
-from sqlalchemy import select
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -20,6 +20,7 @@ from app.api.deps import (
     require_active_account,
 )
 from app.core.audit import AuditLogger
+from app.models.user import User
 from app.core.exceptions import (
     BadRequestException,
     ConflictException,
@@ -978,4 +979,99 @@ async def list_asset_findings(
         page=page,
         size=size,
         pages=math.ceil(total / size) if size else 0,
+    )
+
+
+class QuickOnboardRequest(BaseModel):
+    primary_domain: str = Field(..., min_length=3, max_length=253)
+    brand_name: str | None = Field(default=None, max_length=120)
+    keyword_domain: str | None = Field(default=None, max_length=120)
+
+
+class QuickOnboardResponse(BaseModel):
+    primary_domain: str
+    suggested_brand: str
+    suggested_keyword: str
+    created_assets: list[str]
+    skipped_existing: list[str]
+
+
+def _derive_brand_suggestions(domain: str) -> tuple[str, str]:
+    clean = domain.strip().lower().rstrip(".")
+    if clean.startswith("www."):
+        clean = clean[4:]
+    label = clean.split(".")[0] if "." in clean else clean
+    keyword = "".join(ch for ch in label if ch.isalnum() or ch == "-").strip("-")
+    brand = " ".join(part.capitalize() for part in keyword.split("-") if part) or clean
+    return brand, keyword
+
+
+@router.post("/quick-onboard", response_model=QuickOnboardResponse, status_code=201)
+async def quick_onboard_assets(
+    body: QuickOnboardRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_analyse),
+) -> QuickOnboardResponse:
+    """2-Minute Guided Onboarding Wizard: register primary domain, brand, and keyword in one step."""
+    from app.models.asset import Asset, AssetType as AssetTypeModel
+
+    raw_domain = body.primary_domain.strip().lower().rstrip(".")
+    if raw_domain.startswith(("http://", "https://")):
+        from urllib.parse import urlsplit
+
+        raw_domain = (urlsplit(raw_domain).hostname or "").strip().lower().rstrip(".")
+    if raw_domain.startswith("www."):
+        raw_domain = raw_domain[4:]
+    if "." not in raw_domain or " " in raw_domain or len(raw_domain) > 253:
+        raise BadRequestException("primary_domain must be a valid domain name (e.g. example.com)")
+
+    suggested_brand, suggested_keyword = _derive_brand_suggestions(raw_domain)
+    brand_val = (body.brand_name or suggested_brand).strip()
+    kw_val = (body.keyword_domain or suggested_keyword).strip().lower()
+
+    to_create: list[tuple[AssetTypeModel, str]] = [(AssetTypeModel.domain, raw_domain)]
+    if len(brand_val) >= 2:
+        to_create.append((AssetTypeModel.brand_name, brand_val))
+    if len(kw_val) >= 4:
+        to_create.append((AssetTypeModel.keyword_domain, kw_val))
+
+    created: list[str] = []
+    skipped: list[str] = []
+    for a_type, a_val in to_create:
+        existing = (
+            await db.execute(
+                select(Asset).where(
+                    Asset.asset_type == a_type,
+                    func.lower(Asset.asset_value) == a_val.lower(),
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            skipped.append(f"{a_type.value}:{a_val}")
+            continue
+        db.add(
+            Asset(
+                asset_type=a_type,
+                asset_value=a_val,
+                criticality="high" if a_type == AssetTypeModel.domain else "medium",
+                is_active=True,
+            )
+        )
+        created.append(f"{a_type.value}:{a_val}")
+
+    await AuditLogger.emit(
+        db,
+        action="onboarding.quick_setup",
+        ip_address=extract_ip(request),
+        user_id=current_user.id,
+        details={"primary_domain": raw_domain, "created": created, "skipped": skipped},
+    )
+    await db.commit()
+    return QuickOnboardResponse(
+        primary_domain=raw_domain,
+        suggested_brand=brand_val,
+        suggested_keyword=kw_val,
+        created_assets=created,
+        skipped_existing=skipped,
     )

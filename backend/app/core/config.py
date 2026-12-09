@@ -181,6 +181,16 @@ class Settings(BaseSettings):
     # session mutations on that shared account.
     DEMO_MODE: bool = Field(default=False)
     DEMO_VIEWER_EMAIL: str = Field(default="demo@opendrp.dev")
+    # Generic OIDC / SSO (Authorization Code + PKCE). Optional; local MFA login
+    # always remains available as administrator break-glass.
+    OIDC_ISSUER_URL: str = Field(default="")
+    OIDC_CLIENT_ID: str = Field(default="")
+    OIDC_CLIENT_SECRET: str = Field(default="")
+    OIDC_REDIRECT_URI: str = Field(default="")
+    OIDC_SCOPES: str = Field(default="openid email profile")
+    OIDC_PROVIDER_NAME: str = Field(default="SSO")
+    OIDC_DEFAULT_ROLE: str = Field(default="viewer")
+    OIDC_GROUP_ROLE_MAP: str = Field(default="")
     # Keys that may still *decrypt* stored values but no longer encrypt:
     # comma-separated, newest first, and empty outside a rotation. Together with
     # `scripts/rotate_keys` they make replacing `ENCRYPTION_KEY` a procedure that

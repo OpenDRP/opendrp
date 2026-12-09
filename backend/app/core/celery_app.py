@@ -238,6 +238,12 @@ celery_app.conf.update(
             "schedule": crontab(hour=4, minute=30),
             "options": {"queue": "default"},
         },
+        # Weekly Executive Summary PDF digest every Monday at 07:00 UTC.
+        "send-weekly-executive-digest": {
+            "task": "send_weekly_executive_digest",
+            "schedule": crontab(hour=7, minute=0, day_of_week=1),
+            "options": {"queue": "reports"},
+        },
     },
     task_routes={
         # Only core-owned tasks are routed here. External data collection is not
@@ -247,6 +253,7 @@ celery_app.conf.update(
         "check_dns_expiry_alerts": {"queue": "alerts"},
         "send_phishing_digest": {"queue": "alerts"},
         "send_breach_digest": {"queue": "alerts"},
+        "send_weekly_executive_digest": {"queue": "reports"},
         "process_enrichment_events": {"queue": "default"},
         "rescore_phishing_candidates": {"queue": "default"},
         # An account notice is small and must not wait behind a batch of alert
