@@ -213,7 +213,7 @@ def test_a_production_file_is_accepted_by_the_settings_model(tmp_path: Path) -> 
     assert settings.AUTH_COOKIE_SECURE is True
 
 
-def test_the_same_values_without_an_encryption_key_are_rejected(tmp_path: Path) -> None:
+def test_the_same_values_without_a_valid_jwt_secret_are_rejected(tmp_path: Path) -> None:
     """The control for the test above: the validator is genuinely reached.
 
     Without this, a `Settings(...)` that ignored `APP_ENV` would let the previous
@@ -228,8 +228,8 @@ def test_the_same_values_without_an_encryption_key_are_rejected(tmp_path: Path) 
             _env_file=None,
             APP_ENV="production",
             OPENDRP_VERSION=values["OPENDRP_VERSION"],
-            JWT_SECRET_KEY=values["JWT_SECRET_KEY"],
-            ENCRYPTION_KEY="not-a-valid-fernet-key",
+            JWT_SECRET_KEY="short",
+            ENCRYPTION_KEY=values["ENCRYPTION_KEY"],
             AUTH_COOKIE_SECURE=True,
             CORS_ORIGINS=["https://drp.example.com"],
             REDIS_URL="redis://127.0.0.1:6379/0",
@@ -239,7 +239,7 @@ def test_the_same_values_without_an_encryption_key_are_rejected(tmp_path: Path) 
             ),
         )
 
-    assert "ENCRYPTION_KEY" in str(caught.value)
+    assert "JWT_SECRET_KEY" in str(caught.value)
 
 
 def test_no_secret_value_reaches_stdout_or_stderr(tmp_path: Path, capsys) -> None:
@@ -293,7 +293,7 @@ def test_comments_and_local_keys_survive_a_rewrite(tmp_path: Path) -> None:
     # The shipped explanations survive too: they are the reason the template is
     # the configuration reference, and a rewrite that dropped them would make the
     # file it wrote the only file that explains nothing.
-    assert "# Key for the audit hash chain" in written
+    assert "# CORS origins" in written
     assert written.count("#") >= TEMPLATE.read_text(encoding="utf-8").count("#")
 
 

@@ -29,7 +29,7 @@ def _unavailable_audit(monkeypatch) -> None:
     async def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr("app.core.audit.prepare_entry", fail)
+    monkeypatch.setattr("app.core.audit._persist_audit_row", fail)
 
 
 @pytest.mark.asyncio

@@ -624,7 +624,7 @@ from something else. Do this in order.
    the volume at the copy you kept. Reports produced after the last backup are
    gone — that gap is the RPO in [backup-restore.md](backup-restore.md), not a bug.
 6. **Start the platform and check it.** `docker compose -f docker-compose.yml up -d`, then `make health`. The API applies any pending migrations at startup.
-7. **Prove the recovery rather than assuming it.** `make verify-audit-chain FULL=1` walks the whole chain, `make backup-verify` restores the newest dump into a throwaway database, and the hand checks from the quarterly drill in [backup-restore.md](backup-restore.md) — asset counts, the newest audit rows, one report download — are what confirm the instance is the one you meant to restore.
+7. **Prove the recovery rather than assuming it.** `make backup-verify` restores the newest dump into a throwaway database, and the hand checks from the quarterly drill in [backup-restore.md](backup-restore.md) — asset counts, the newest audit rows, one report download — are what confirm the instance is the one you meant to restore.
 8. **Rotate what the incident exposed.** Key rotation (`python -m scripts.rotate_keys`),
    connector-token rotation and alert-secret replacement are described in
    [upgrading.md](upgrading.md). Rotate `JWT_SECRET_KEY` only deliberately: it
@@ -641,7 +641,7 @@ trail is the part with lasting value and it is the part most easily destroyed by
 tidying up.
 
 1. **Export the evidence first.** Verify the chain while the installation still
-   runs (`make verify-audit-chain FULL=1`) and export the trail you are required to
+   runs (`make health`) and export the trail you are required to
    keep — the audit API or the archived NDJSON stream described in
    [observability.md](observability.md). A chain that was never verified is not
    evidence, and a chain can only be verified where its keys and rows still exist.

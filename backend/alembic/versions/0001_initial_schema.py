@@ -1145,11 +1145,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("key", name="schedule_occurrences_pkey"),
         sa.ForeignKeyConstraint(["job_id"], ["jobs.id"], name="schedule_occurrences_job_id_fkey", ondelete="SET NULL"),
     )
-    # The archive position and the report queue row are drawn from a sequence the
-    # column owns, so the two are linked here exactly as a serial column would be.
-    op.execute(
-        "ALTER SEQUENCE audit_archives_first_seq_seq OWNED BY audit_archives.first_seq"
-    )
+    # The report queue row is drawn from a sequence the column owns.
     op.execute(
         "ALTER SEQUENCE report_queue_control_id_seq OWNED BY report_queue_control.id"
     )

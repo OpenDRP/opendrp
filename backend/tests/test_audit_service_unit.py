@@ -187,7 +187,7 @@ class TestAuditLoggerEmit:
         bad_db.add = MagicMock()
         bad_db.commit = AsyncMock(side_effect=RuntimeError("audit store unavailable"))
         bad_db.rollback = AsyncMock()
-        monkeypatch.setattr("app.core.audit.prepare_entry", AsyncMock(side_effect=RuntimeError("chain unavailable")))
+        monkeypatch.setattr("app.core.audit._persist_audit_row", AsyncMock(side_effect=RuntimeError("audit write unavailable")))
         monkeypatch.setattr("app.core.audit.log.error", lambda *args, **kwargs: None)
 
         with pytest.raises(AuditPersistenceError):

@@ -342,7 +342,7 @@ class TestCliAudit:
                 await db_session.execute(
                     select(AuditLog)
                     .where(AuditLog.action == action)
-                    .order_by(AuditLog.seq)
+                    .order_by(AuditLog.timestamp)
                 )
             ).scalars()
         )

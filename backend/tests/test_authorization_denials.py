@@ -37,7 +37,7 @@ async def _denials(db_session) -> list[AuditLog]:
             await db_session.execute(
                 select(AuditLog)
                 .where(AuditLog.action == "authz.denied")
-                .order_by(AuditLog.seq)
+                .order_by(AuditLog.timestamp)
             )
         ).scalars()
     )

@@ -15,7 +15,6 @@ from pathlib import Path
 from sqlalchemy import DateTime
 
 import app.models  # noqa: F401 — ensure all mapped tables register on Base.metadata
-from app.core.celery_app import celery_app
 from app.core.database import Base
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]

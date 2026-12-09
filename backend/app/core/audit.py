@@ -441,6 +441,15 @@ def _fit_details(details: dict) -> tuple[dict, bool]:
     return kept, True
 
 
+async def _persist_audit_row(db: AsyncSession, row: AuditLog, *, commit: bool) -> None:
+    """Persist an audit row inside the caller's session or commit immediately."""
+    db.add(row)
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
+
+
 class AuditPersistenceError(RuntimeError):
     """A required audit event could not be durably committed."""
 
@@ -549,14 +558,7 @@ class AuditLogger:
                 ip_address=ip,
                 details=row_details,
             )
-            db.add(row)
-            if commit:
-                await db.commit()
-            else:
-                # Part of the caller's transaction: the mutation and the event
-                # become durable together. Defer stdout until that transaction's
-                # commit so an outer rollback cannot export a false success.
-                await db.flush()
+            await _persist_audit_row(db, row, commit=commit)
             persisted = True
             # A later successful write proves the audit path recovered. Keep
             # readiness degraded only while the failure is current, rather than

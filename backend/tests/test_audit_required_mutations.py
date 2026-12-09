@@ -27,7 +27,7 @@ class TestAssetMutationsRequireAudit:
     ):
         from app.core import audit as audit_module
 
-        monkeypatch.setattr(audit_module, "prepare_entry", _fail_the_audit_write)
+        monkeypatch.setattr(audit_module, "_persist_audit_row", _fail_the_audit_write)
         refused = await client.post(
             "/api/v1/assets",
             headers=auth_headers_admin,
@@ -55,7 +55,7 @@ class TestAssetMutationsRequireAudit:
 
         from app.core import audit as audit_module
 
-        monkeypatch.setattr(audit_module, "prepare_entry", _fail_the_audit_write)
+        monkeypatch.setattr(audit_module, "_persist_audit_row", _fail_the_audit_write)
         refused = await client.patch(
             f"/api/v1/assets/{asset_id}",
             headers=auth_headers_admin,
@@ -79,7 +79,7 @@ class TestAssetMutationsRequireAudit:
 
         from app.core import audit as audit_module
 
-        monkeypatch.setattr(audit_module, "prepare_entry", _fail_the_audit_write)
+        monkeypatch.setattr(audit_module, "_persist_audit_row", _fail_the_audit_write)
         refused = await client.delete(f"/api/v1/assets/{asset_id}", headers=auth_headers_admin)
         monkeypatch.undo()
 

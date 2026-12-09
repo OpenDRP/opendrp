@@ -138,7 +138,6 @@ holds every file and each threshold below is still read from it.
 | `app/schemas/connector.py` | 91% |
 | `app/services/ingestion_service.py` | 93% |
 | `app/services/report_service.py` | 89% |
-| `app/services/tls_identity_service.py` | 96% |
 | `app/api/v1/routers/dns_security.py` | 97% |
 | `app/services/connector_credentials.py` | 80% |
 | `app/services/module_registry.py` | 97% |
@@ -156,9 +155,7 @@ holds every file and each threshold below is still read from it.
 | `app/services/scan_admission.py` | 90% |
 | `app/tasks/retention_tasks.py` | 96% |
 | `app/services/provider_quota.py` | 96% |
-| `app/services/audit_archive.py` | 92% |
 | `app/core/config.py` | 93% |
-| `app/tasks/integrity_tasks.py` | 97% |
 | `app/api/v1/routers/connectors.py` | 96% |
 | `app/api/v1/routers/phishing.py` | 97% |
 | `app/services/settings_service.py` | 95% |
@@ -167,7 +164,6 @@ holds every file and each threshold below is still read from it.
 | `app/tasks/user_tasks.py` | 97% |
 | `app/api/v1/routers/metrics.py` | 90% |
 | `app/core/metrics.py` | 85% |
-| `app/services/audit_verification.py` | 90% |
 | `app/services/dns_security_service.py` | 85% |
 | `app/services/source_observations.py` | 90% |
 | `app/services/ingestion_events.py` | 90% |
@@ -694,7 +690,7 @@ inventory below lists:
 | **No Redis broker** | 1 | 4 | `tests/conftest.py::live_redis` is the only site: it pings `REDIS_URL` and skips with the reason when nothing answers, which is what the `SET NX` dedup and the real-broker quota gate in `tests/test_celery_boundary.py` and `tests/test_source_intelligence.py` see | The tooling stack (`make up-tools`), the `redis:7-alpine` service CI's `backend` job runs, and any reachable broker execute them for real; `REQUIRE_INTEGRATION=1` turns the skip back into a failure. `tests/test_broker_suites_gate.py` pins both halves. |
 | **No PostgreSQL for the integration suites** | 5 | 5 | five module-level guards: `tests/test_alembic_migrations.py`, `tests/test_asset_involvement_postgres.py`, `tests/test_dns_expiry_postgres.py` and `tests/test_users_rbac_postgres.py` need `INTEGRATION_MIGRATION_DATABASE_URL`; `tests/test_production_integrations.py` needs `INTEGRATION_DATABASE_URL` and `INTEGRATION_REDIS_URL` | The `production-integration` CI job, or those variables pointed at a scratch database; `tests/test_postgres_only_suites_gate.py` fails the build when that job stops selecting the suites or stops forbidding skips. |
 | **SQLite cannot test row locks** | 3 | 3 | `tests/test_auth_defense_in_depth.py::test_refresh_family_row_locking_serializes_concurrent_replays` and `tests/test_tier1_security.py::test_concurrent_replay_of_one_refresh_token_never_issues_two_successors` — two refreshes rotating at once — and `tests/test_users_read_paths.py::test_concurrent_admin_membership_changes_keep_one_active_admin`, the last administrator being demoted | Any PostgreSQL run: the files keep their SQLite cases and skip only the one whose correctness *is* the lock |
-| **No symlink privilege** | 3 | 4 | `tests/test_artifact_path.py::test_a_symlink_out_of_the_store_is_refused`, `tests/test_audit_archive_edges.py::_symlink` (two cases) and `tests/test_retention_tasks.py::test_rejects_a_symlink_that_leaves_the_store` | Linux CI, where `os.symlink` needs no elevation; these are the escape and symlink-refusal cases |
+| **No symlink privilege** | 2 | 2 | `tests/test_artifact_path.py::test_a_symlink_out_of_the_store_is_refused` and `tests/test_retention_tasks.py::test_rejects_a_symlink_that_leaves_the_store` | Linux CI, where `os.symlink` needs no elevation; these are the escape and symlink-refusal cases |
 | **Partial checkout** | 40 | 0 | every other gate test in the inventory below, each of which reads a script, the workflow, the Compose file or the connector SDK before it can answer its question, plus this page's own gate when the page is not mounted | A full checkout: CI runs the suite from one, while the test container mounts the backend subtree only — so these are the skips a container run reports and a local `pytest` run does not |
 | **No `git` binary** | 3 | 0 | the three scratch-repository tests in `tests/test_tracked_sources_gate.py` | Any host with `git` on `PATH`, which is every CI runner |
 | **No POSIX shell** | 1 | 0 | `tests/test_backup_scripts.py`, which runs `scripts/backup.sh` and `scripts/verify_restore.sh` under `sh` | Any Linux host or CI runner, and Windows with Git for Windows on `PATH`; the backup paths themselves are exercised in the `production-integration` job, which runs the scripts in `postgres:17-alpine` |
@@ -734,7 +730,6 @@ why.
 | `tests/test_tier1_security.py::test_concurrent_replay_of_one_refresh_token_never_issues_two_successors` | SQLite cannot test row locks | the same replay, where only the lock decides the outcome |
 | `tests/test_users_read_paths.py::test_concurrent_admin_membership_changes_keep_one_active_admin` | SQLite cannot test row locks | demoting the last administrator needs the advisory lock |
 | `tests/test_artifact_path.py::test_a_symlink_out_of_the_store_is_refused` | No symlink privilege | `os.symlink` needs elevation on this platform |
-| `tests/test_audit_archive_edges.py::_symlink` | No symlink privilege | the helper the two archive symlink cases call |
 | `tests/test_retention_tasks.py::test_rejects_a_symlink_that_leaves_the_store` | No symlink privilege | `os.symlink` needs elevation on this platform |
 | `tests/test_audit_map_gate.py` | Partial checkout | the staged-audit plan it reads is missing |
 | `tests/test_audit_register_gate.py` | Partial checkout | the finding register or the plans directory it reads is missing |
