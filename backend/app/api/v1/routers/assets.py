@@ -4,7 +4,7 @@ import io
 import math
 import uuid
 from datetime import datetime, timezone
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -939,7 +939,7 @@ async def list_asset_findings(
 
     selected = module or RELATED_FINDING_MODULES[0]
     model = _related_model(selected)
-    rows = (
+    rows: list[Any] = list(
         (
             await db.execute(
                 select(model)

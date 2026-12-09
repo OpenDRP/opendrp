@@ -372,15 +372,17 @@ async def observation_facts(db: AsyncSession, *, candidate: PhishingDomain) -> d
     worth does not depend on how many rows say so, and the weight that *does* count
     sources is ``source_corroboration``, which has a rule of its own.
     """
-    payloads = (
-        await db.execute(
-            select(SourceObservation.payload).where(
-                SourceObservation.module == "phishing",
-                SourceObservation.candidate_id == candidate.id,
-            )
-        )
-    ).scalars()
     facts: dict[str, str] = {}
+    payloads: list[Any] = list(
+        (
+            await db.execute(
+                select(SourceObservation.payload).where(
+                    SourceObservation.module == "phishing",
+                    SourceObservation.candidate_id == candidate.id,
+                )
+            )
+        ).scalars()
+    )
     for payload in payloads:
         for name, evidence in observation_signals(payload).items():
             facts.setdefault(name, evidence)

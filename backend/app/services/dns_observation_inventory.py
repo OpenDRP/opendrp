@@ -23,7 +23,7 @@ def inventory_query(db: AsyncSession):
     # observations without this metadata still get exactly one inventory row.
     values = table.c.metadata_json["record_values"]
     member_value: ColumnElement[str]
-    if db.bind.dialect.name == "postgresql":
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
         array = case((func.json_typeof(values) == "array", values), else_=func.json_build_array(table.c.value))
         members = func.json_array_elements_text(array).table_valued("value").render_derived().lateral()
         member_value = members.c.value

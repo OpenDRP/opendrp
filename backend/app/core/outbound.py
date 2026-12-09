@@ -229,7 +229,7 @@ def resolve_addresses(host: str) -> tuple[str, ...]:
         executor.shutdown(wait=False, cancel_futures=True)
     addresses: list[str] = []
     for info in infos:
-        address = info[4][0]
+        address = str(info[4][0])
         if address not in addresses:
             addresses.append(address)
     return tuple(addresses)

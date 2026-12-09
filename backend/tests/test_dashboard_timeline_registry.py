@@ -214,7 +214,10 @@ def test_the_statement_compiles_for_postgres_without_a_typed_group_by_parameter(
     assert totals.count("UNION ALL") == len(series) - 1
     assert "GROUP BY" not in totals
     # The union column is a typed constant, so PG does not have to infer it.
-    assert "CAST(%(param_1)s AS VARCHAR)" in totals
+    assert (
+        "CAST(%(param_1)s AS VARCHAR)" in totals
+        or "CAST(%(param_1)s::VARCHAR AS VARCHAR)" in totals
+    )
     assert "timezone(" in str(
         timeline._series_select(
             series[0], dialect="postgresql", start=start, end=now

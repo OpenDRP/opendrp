@@ -40,7 +40,8 @@ from typing import Protocol
 import structlog
 from dateutil import parser as _dp
 from sqlalchemy.ext.asyncio import AsyncSession
-from whois.parser import PywhoisError, WhoisEntry
+from whois.exceptions import PywhoisError
+from whois.parser import WhoisEntry
 from whois.whois import NICClient
 
 from app.core.outbound import OutboundBlocked, ensure_allowed, validate_domain_target

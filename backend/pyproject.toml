@@ -31,6 +31,11 @@ packages = [{ include = "app" }]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
 
+[tool.ruff.lint]
+# Pin the baseline rule set explicitly so Ruff 0.17+ default-rule changes
+# do not inject unrelated style churn into dependency updates.
+select = ["E4", "E7", "E9", "F"]
+
 [tool.mypy]
 python_version = "3.12"
 

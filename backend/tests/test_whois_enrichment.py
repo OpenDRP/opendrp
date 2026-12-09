@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from whois.parser import PywhoisError
+from whois.exceptions import PywhoisError
 
 from app.services.phishing import whois_service as whois_module
 from app.services.phishing.whois_service import WhoisService

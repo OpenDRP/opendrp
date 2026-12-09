@@ -275,7 +275,7 @@ async def _email_incident_counts(db: AsyncSession, breaches: list[Breach]) -> di
             .group_by(func.lower(Breach.matched_email))
         )
     ).all()
-    return {str(email): int(count or 0) for email, count in rows if email}
+    return {str(email): int(str(count or 0)) for email, count in rows if email}
 
 
 def _breach_audit_snapshot(breach: Breach, breach_id: uuid.UUID) -> dict:
@@ -459,15 +459,17 @@ async def _data_class_labels(db: AsyncSession) -> dict[str, str]:
     source that publishes none contributes nothing — the page then renders the stored
     name, which is what it showed before labels existed.
     """
-    rows = (
-        await db.execute(
-            select(Connector.readiness).where(
-                Connector.connector_type == "breaches", Connector.status == "enabled"
-            )
-        )
-    ).scalars()
     labels: dict[str, str] = {}
-    for readiness in rows:
+    readiness_rows: list[Any] = list(
+        (
+            await db.execute(
+                select(Connector.readiness).where(
+                    Connector.connector_type == "breaches", Connector.status == "enabled"
+                )
+            )
+        ).scalars()
+    )
+    for readiness in readiness_rows:
         published = (readiness or {}).get("data_class_labels")
         if not isinstance(published, dict):
             continue
