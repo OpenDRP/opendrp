@@ -244,7 +244,7 @@ function HealthCard({ item, icon: Icon }: { item: ConnectorHealth | AlertChannel
               <Icon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <CardTitle className="text-base truncate">{isConnector ? item.name : item.label}</CardTitle>
+              <CardTitle className="text-sm font-semibold leading-snug break-words" title={isConnector ? item.name : item.label}>{isConnector ? item.name : item.label}</CardTitle>
               <CardDescription className="text-xs truncate">{isConnector ? item.connector_type : item.channel}</CardDescription>
             </div>
           </div>

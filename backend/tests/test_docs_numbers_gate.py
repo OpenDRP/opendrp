@@ -290,17 +290,10 @@ _CLAIMS: tuple[Claim, ...] = (
     # ---- Compose's shutdown budget ------------------------------------------
     Claim(
         page="docs/deployment.md",
-        promise="the report worker is given this many seconds to stop",
-        pattern=r"report worker (\d+) seconds to finish",
+        promise="the celery worker is given this many seconds to stop",
+        pattern=r"Celery worker (\d+) seconds to finish",
         source=lambda: _compose_grace_seconds("celery-worker"),
         source_name="docker-compose.yml services.celery-worker.stop_grace_period",
-    ),
-    Claim(
-        page="docs/deployment.md",
-        promise="the alert worker is given this many seconds to stop",
-        pattern=r"alert worker (\d+) seconds",
-        source=lambda: _compose_grace_seconds("celery-worker-alerts"),
-        source_name="docker-compose.yml services.celery-worker-alerts.stop_grace_period",
     ),
     # ---- the public surface the route-access gate leaves open ---------------
     # Not an appendix measurement: the page states a current guarantee about the

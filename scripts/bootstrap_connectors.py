@@ -42,37 +42,37 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
         name="threat-feeds-open",
         connector_type="threat_feeds",
         env_var="CONNECTOR_TOKEN_OPEN_FEEDS",
-        service="connector-open-feeds",
+        service="connector-core",
     ),
     ConnectorSpec(
         name="phishing-ctlogs",
         connector_type="phishing",
         env_var="CONNECTOR_TOKEN_PHISHING_CTLOGS",
-        service="connector-phishing-ctlogs",
+        service="connector-core",
     ),
     ConnectorSpec(
         name="brand-appstore",
         connector_type="brand_abuse",
         env_var="CONNECTOR_TOKEN_BRAND_APPSTORE",
-        service="connector-brand-appstore",
+        service="connector-core",
     ),
     ConnectorSpec(
         name="dns-rdap",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RDAP",
-        service="connector-dns-rdap",
+        service="connector-core",
     ),
     ConnectorSpec(
         name="dns-resolver",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RESOLVER",
-        service="connector-dns-resolver",
+        service="connector-core",
     ),
     ConnectorSpec(
         name="dns-tlsprobe",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_TLSPROBE",
-        service="connector-dns-tlsprobe",
+        service="connector-core",
     ),
 )
 

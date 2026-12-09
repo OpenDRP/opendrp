@@ -564,7 +564,7 @@ jobs:
         # at its last assertion for a reason that is not a product defect. The
         # connector containers are deliberately absent -- the smoke *is* the
         # connector, which is what keeps the run independent of any provider.
-        run: docker compose up -d --build postgres redis backend celery-worker celery-worker-alerts celery-beat frontend
+        run: docker compose up -d --build postgres redis backend celery-worker celery-beat frontend
       - name: Wait for the API and the frontend to answer
         run: |
           set -euo pipefail
@@ -576,7 +576,7 @@ jobs:
               fi
               if [ "$attempt" = 60 ]; then
                 echo "$url never answered" >&2
-                docker compose logs --no-color --tail=100 backend frontend celery-worker-alerts >&2
+                docker compose logs --no-color --tail=100 backend frontend celery-worker >&2
                 exit 1
               fi
               sleep 5

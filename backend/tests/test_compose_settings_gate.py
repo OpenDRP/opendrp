@@ -108,9 +108,8 @@ def test_the_services_that_run_the_application_are_the_ones_carrying_app_env() -
     services, _ = gate.parse_services(_COMPOSE.read_text(encoding="utf-8"))
     carrying = {service.name for service in services if service.env("APP_ENV")}
 
-    # Every long-running process of the application, not just the API: the alert
-    # delivery worker reads the same settings, so it carries the same marker.
-    assert carrying == {"backend", "celery-worker", "celery-worker-alerts", "celery-beat"}
+    # Every long-running process of the application, not just the API.
+    assert carrying == {"backend", "celery-worker", "celery-beat"}
 
 
 # ==============================================================================

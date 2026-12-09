@@ -457,8 +457,8 @@ class DNSConnector(ConnectorBase):
     CAPABILITIES = ()
     OPERATIONS = ()
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, env=None):
+        super().__init__(env=env)
         self._errors: list[str] = []
         self._client_timeout = httpx.Timeout(15.0, connect=5.0)
         #: Counters a source adds to the job summary beyond the shared ones.

@@ -158,15 +158,12 @@ jobs:
           - image: connector-hibp
             context: .
             dockerfile: ./connectors/hibp/Dockerfile
-          - image: connector-open-feeds
+          - image: connector-core
             context: .
-            dockerfile: ./connectors/open_feeds/Dockerfile
+            dockerfile: ./connectors/core/Dockerfile
           - image: connector-opencti
             context: .
             dockerfile: ./connectors/opencti/Dockerfile
-          - image: connector-ctlogs
-            context: .
-            dockerfile: ./connectors/ctlogs/Dockerfile
           - image: connector-github-leaks
             context: .
             dockerfile: ./connectors/github_leaks/Dockerfile
@@ -176,9 +173,6 @@ jobs:
           - image: connector-hudsonrock
             context: .
             dockerfile: ./connectors/hudsonrock/Dockerfile
-          - image: connector-brand-appstore
-            context: .
-            dockerfile: ./connectors/brand_appstore/Dockerfile
           - image: connector-brand-youtube
             context: .
             dockerfile: ./connectors/brand_youtube/Dockerfile
@@ -313,13 +307,11 @@ jobs:
       # added to the matrix is one edit here rather than two that can drift. It is
       # the matrix that is authoritative; this is the copy the job can iterate.
       RELEASE_IMAGES: >-
-        backend frontend connector-dnstwist connector-shodan connector-hibp
-        connector-open-feeds
+        backend frontend connector-core connector-dnstwist connector-shodan connector-hibp
         connector-opencti
-        connector-ctlogs
         connector-github-leaks
         connector-telegram-intel connector-hudsonrock
-        connector-brand-appstore connector-brand-youtube
+        connector-brand-youtube
         connector-brand-search connector-brand-apify
         connector-dns-security connector-intelligence connector-exposure-endpoints
     permissions:
@@ -432,7 +424,7 @@ jobs:
         # the images an operator starts on their first run do start.
         run: >-
           docker compose up -d --wait --wait-timeout 600
-          postgres redis backend celery-worker celery-worker-alerts celery-beat
+          postgres redis backend celery-worker celery-beat
           frontend
 
       - name: Assert the API reports the version the tag names

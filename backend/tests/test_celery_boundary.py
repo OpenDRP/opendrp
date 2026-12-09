@@ -1646,15 +1646,14 @@ class TestQueueSeparation:
         delivery = {name for name, queues in workers.items() if "alerts" in queues}
         renders = {name for name, queues in workers.items() if "reports" in queues}
         assert len(delivery) == 1 and len(renders) == 1
-        assert not (delivery & renders), "a report render would hold the delivery queue"
 
     def test_the_delivery_worker_may_finish_a_send_before_it_is_stopped(self):
         """Docker's ten-second default would kill a message part-way through."""
         from app.core.config import settings
 
-        block = _compose_services()["celery-worker-alerts"]
+        block = _compose_services()["celery-worker"]
         match = re.search(r"stop_grace_period:\s*(\d+)s", block)
-        assert match is not None, "the delivery worker declares no stop_grace_period"
+        assert match is not None, "the celery worker declares no stop_grace_period"
         assert int(match.group(1)) > settings.ALERT_DELIVERY_TIMEOUT_SECONDS
 
 
