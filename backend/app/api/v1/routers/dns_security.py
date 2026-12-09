@@ -419,3 +419,15 @@ async def promote_observation_to_asset(
     await AuditLogger.emit(db, action="dns_security.asset.promoted", ip_address=extract_ip(request), user_id=user.id, details={"observation_id": str(observation.id), "asset_id": str(asset.id), "asset_type": asset_type.value, "asset_value": asset.asset_value, "criticality": asset_type_value(asset.criticality), "subject": observation.subject, "source": observation.source, "observation_type": observation.observation_type, "promoted_from": "dns_security", "already_exists": already_exists}, require_persistence=True, commit=False)
     await db.commit()
     return {"already_exists": already_exists, "asset": asset, "source": observation.source}
+
+
+@router.get("/posture", response_model=DNSPostureResponse)
+async def get_dns_posture(
+    domain: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_active_account),
+):
+    """Email spoofing posture (SPF/DMARC/CAA) and subdomain takeover risks for monitored domains."""
+    from app.services.domain_posture_service import compute_dns_posture
+
+    return await compute_dns_posture(db, domain_filter=domain)

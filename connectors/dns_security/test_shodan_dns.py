@@ -21,8 +21,6 @@ the account's approved quota before it is sent.
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
