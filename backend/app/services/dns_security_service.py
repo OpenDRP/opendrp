@@ -119,7 +119,7 @@ async def clean_orphan_observations(db: AsyncSession) -> int:
     )))
     result = await db.execute(delete(DNSObservation).where(~linked))
     await db.commit()
-    return result.rowcount or 0
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def ingest_dns_observations(

@@ -143,7 +143,7 @@ async def list_observations(
     if observation_type:
         query = query.where(DNSObservation.observation_type == observation_type)
     total = int((await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one())
-    rows = (await db.execute(query.order_by(DNSObservation.last_seen_at.desc(), DNSObservation.id.desc(), query.selected_columns.display_value).offset((page - 1) * size).limit(size))).all()
+    rows: Any = (await db.execute(query.order_by(DNSObservation.last_seen_at.desc(), DNSObservation.id.desc(), query.selected_columns.display_value).offset((page - 1) * size).limit(size))).all()
     # One bounded asset lookup per page, including inactive configured assets.
     candidates = {row.subject for row, _, _, _ in rows}
     for row, value, _, _ in rows:
@@ -318,7 +318,7 @@ async def delete_observation(
         raise NotFoundException("DNS observation not found")
     if row.observation_type == "certificate":
         result = await db.execute(delete(DNSObservation).where(certificate_group(row)))
-        deleted = result.rowcount
+        deleted = int(getattr(result, "rowcount", 0) or 0)
     elif row.source == "resolver" and row.observation_type == "dns_record" and value is not None:
         members = rrset_members(row)
         if value not in members:

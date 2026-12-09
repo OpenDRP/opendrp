@@ -117,7 +117,7 @@ async def update_monitor(db: AsyncSession, row: DNSObservation, *, now: datetime
     if kind.startswith("tls:"):
         await _adopt_portless_tls_control(db, asset.id, kind)
     values = dict(asset_id=asset.id, kind=kind, subject=row.subject, state="unverified", checked_at=now, alerted_thresholds=[])
-    if db.bind.dialect.name == "postgresql":
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
         await db.execute(pg_insert(DNSExpiryMonitor).values(**values).on_conflict_do_nothing(index_elements=["asset_id", "kind"]))
     else:
         await db.execute(sqlite_insert(DNSExpiryMonitor).values(**values).on_conflict_do_nothing(index_elements=["asset_id", "kind"]))

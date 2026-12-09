@@ -664,7 +664,7 @@ class AssetService:
         """``DELETE`` the rows matching ``predicate``, ``FINDING_BATCH_SIZE`` at a time."""
         deleted = 0
         while True:
-            ids = list(
+            ids: list[object] = list(
                 (
                     await self.db.execute(
                         select(id_column)
@@ -677,7 +677,7 @@ class AssetService:
             if not ids:
                 return deleted
             result = await self.db.execute(delete(model).where(id_column.in_(ids)))
-            deleted += result.rowcount or 0
+            deleted += int(getattr(result, "rowcount", 0) or 0)
             if len(ids) < self.FINDING_BATCH_SIZE:
                 return deleted
 
@@ -751,7 +751,7 @@ class AssetService:
                     break
                 sample.append(str(orphan_id))
             result = await self.db.execute(delete(model).where(id_column.in_(orphan_ids)))
-            deleted += result.rowcount or 0
+            deleted += int(getattr(result, "rowcount", 0) or 0)
             await self.db.commit()
             if len(rows) < self.FINDING_BATCH_SIZE:
                 return OrphanCleanup(deleted=deleted, sample=sample)

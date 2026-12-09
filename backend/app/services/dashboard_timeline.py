@@ -216,7 +216,7 @@ async def _daily_counts(
         return {}
     counts: dict[str, dict[date, int]] = {}
     for key, day, total in (await db.execute(statement)).all():
-        counts.setdefault(str(key), {})[_as_date(day)] = int(total or 0)
+        counts.setdefault(str(key), {})[_as_date(day)] = int(str(total or 0))
     return counts
 
 
@@ -227,7 +227,7 @@ async def _window_totals(
     if statement is None:
         return {}
     return {
-        str(key): int(total or 0)
+        str(key): int(str(total or 0))
         for key, total in (await db.execute(statement)).all()
     }
 

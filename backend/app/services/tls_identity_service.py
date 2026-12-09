@@ -378,6 +378,7 @@ async def _asset_addresses(db: AsyncSession) -> set[str]:
                 )
             )
         ).all()
+        if value is not None
     }
 
 

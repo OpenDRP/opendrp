@@ -771,7 +771,7 @@ class AlertDeliveryService:
                     raise AlertDeliveryPermanentError("Provider refused message")
                 acknowledged_result = await self.db.execute(update(AlertDelivery).where(AlertDelivery.id.in_(ids), AlertDelivery.lease_token == token, AlertDelivery.status == AlertDeliveryStatus.delivering).values(acknowledged_parts=index + 1))
                 await self.db.commit()
-                if acknowledged_result.rowcount != len(ids):
+                if int(getattr(acknowledged_result, "rowcount", 0) or 0) != len(ids):
                     raise AlertDeliveryCancelledError("Stale acknowledgement rejected")
         except Exception as exc:
             await self.mark_failed(rows, exc, max_attempts=max_attempts)

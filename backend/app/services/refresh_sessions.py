@@ -61,4 +61,4 @@ async def revoke_refresh_families(
         .where(*conditions)
         .values(revoked=True, revoked_at=now, revoked_reason=reason)
     )
-    return result.rowcount or 0
+    return int(getattr(result, "rowcount", 0) or 0)
