@@ -11,6 +11,23 @@ with it.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- **Service API Tokens** (`Plan 048 / batch-13`):
+  - Added `service_api_tokens` table storing PBKDF2-HMAC-SHA256 digests, display prefixes (`odrp_...`), least-privilege scopes (`viewer` / `analyst`), optional expiry, and revocation timestamps.
+  - Added admin endpoints `GET / POST /api/v1/api-tokens` and `DELETE /api/v1/api-tokens/{token_id}` with full audit trail, and enabled `Authorization: Bearer odrp_...` and `X-API-Key: odrp_...` authentication for SIEM/SOAR/BI automation.
+- **Bounded CSV, JSON & STIX 2.1 Exports** (`Plan 048 / batch-13`):
+  - Added `GET /api/v1/exports/{dataset}?format=csv|json` for `phishing`, `breaches`, `assets`, `dns`, `brand_abuse`, and `audit_log` (admin-only) with OWASP CSV formula-injection neutralization.
+  - Added `GET /api/v1/exports/stix` exporting confirmed phishing domains and threat-feed matches as a STIX 2.1 Bundle.
+- **Scheduled Weekly Executive Summary PDF Digest** (`Plan 048 / batch-13`):
+  - Added `send_weekly_executive_digest` Celery task (Mondays `07:00 UTC`, `reports` queue) with an idempotent Redis `NX` dedup guard per ISO week.
+- **Generic OIDC / SSO with PKCE** (`Plan 048 / batch-14`):
+  - Added standard Authorization Code + PKCE (`S256`) client (`GET /api/v1/auth/oidc/config`, `GET /api/v1/auth/oidc/login`, `POST /api/v1/auth/oidc/callback`) with single-use `state` + `nonce`, JWKS verification, SSRF `ensure_allowed` guards, `OIDC_GROUP_ROLE_MAP` role mapping, and dynamic SSO login button on `LoginPage`.
+- **2-Minute Guided Onboarding Wizard** (`Plan 048 / batch-14`):
+  - Added `POST /api/v1/assets/quick-onboard` (Analyst+) deriving suggested `brand_name` and `keyword_domain` from `primary_domain` and registering assets idempotently, paired with the Quick-Start form on `OnboardingPage`.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
