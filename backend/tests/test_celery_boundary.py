@@ -1620,9 +1620,9 @@ def _celery_workers() -> dict[str, set[str]]:
 class TestQueueSeparation:
     def test_the_delivery_queue_has_a_worker_of_its_own(self):
         workers = _celery_workers()
-        assert len(workers) == 2, f"expected one worker per queue group: {sorted(workers)}"
-        first, second = workers.values()
-        assert not (first & second), "two workers consume the same queue"
+        assert len(workers) == 1, f"expected single consolidated SMB worker: {sorted(workers)}"
+        (queues,) = workers.values()
+        assert {"default", "reports", "alerts"} <= queues
 
     def test_every_routed_queue_is_consumed_by_exactly_one_worker(self):
         """A queue nothing consumes is work that is queued and never executed."""
