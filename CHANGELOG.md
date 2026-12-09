@@ -11,6 +11,20 @@ with it.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
+### Changed
+
+- **Compact SMB Default Stack (`docker-compose.yml`)**:
+  - Consolidated the 6 lightweight zero-API-key connectors (`threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`, `dns-rdap`, `dns-resolver`, `dns-tlsprobe`) into a single unified **`connector-core`** container (`mem_limit: 384m`) running all 6 workers concurrently via `asyncio`, while preserving independent per-connector registration, tokens, heartbeats, and Dashboard health cards.
+  - Merged `celery-worker-alerts` into `celery-worker` (`--queues=default,reports,alerts`), reducing the default Compose stack from **14 containers (8.25 GiB caps)** to **8 containers (5.875 GiB caps)** and trimming 2 images from every release build.
+  - Updated `docker-compose.demo.yml`, `scripts/bootstrap_connectors.py`, `docs/configuration.md`, `docs/deployment.md`, and `README.md`.
+
+### Fixed
+
+- **UI Polish (1280×800)**:
+  - Fixed connector name truncation in Dashboard `HealthCard`, filter dropdown label clipping on `AssetsPage`, and empty-state text clipping inside wide `PaginatedDataTable` views.
+
 ## [0.6.1] - 2026-12-09
 
 ### Changed
