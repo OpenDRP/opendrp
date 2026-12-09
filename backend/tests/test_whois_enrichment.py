@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from whois.parser import PywhoisError
+from whois.parser import WhoisError
 
 from app.services.phishing import whois_service as whois_module
 from app.services.phishing.whois_service import WhoisService
@@ -135,7 +135,7 @@ async def test_a_name_nobody_registered_is_an_answer_rather_than_a_failure(monke
     """python-whois raises for "No match for ..."; that is the registry answering."""
 
     def _no_match(_domain):
-        raise PywhoisError('No match for "evil.example".')
+        raise WhoisError('No match for "evil.example".')
 
     monkeypatch.setattr(whois_module, "lookup", _no_match)
     db = _db()

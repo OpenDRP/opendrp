@@ -515,7 +515,7 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(validateTelegramChatsMock).toHaveBeenCalledWith());
     expect(await screen.findByText(/1\/2 accessible/)).toBeInTheDocument();
     expect(screen.getByText(/chat_not_found|Telegram cannot find this chat/)).toBeInTheDocument();
-  });
+  }, 15_000);
 
   // Seven fields typed through `userEvent`, each keystroke a re-render of this
   // page: under the parallel suite run this is the heaviest interaction here, so

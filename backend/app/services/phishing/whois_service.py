@@ -40,7 +40,7 @@ from typing import Protocol
 import structlog
 from dateutil import parser as _dp
 from sqlalchemy.ext.asyncio import AsyncSession
-from whois.parser import PywhoisError, WhoisEntry
+from whois.parser import WhoisEntry, WhoisError
 from whois.whois import NICClient
 
 from app.core.outbound import OutboundBlocked, ensure_allowed, validate_domain_target
@@ -291,7 +291,7 @@ class WhoisService:
                 return lookup(target)
             except OutboundBlocked:
                 raise
-            except PywhoisError:
+            except WhoisError:
                 # "No match for ...", "Domain Not Found", "no WHOIS server for
                 # this kind of object": the registry answered with the absence of
                 # a record. That is an answer, and a retryable one — tomorrow the
