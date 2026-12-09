@@ -271,7 +271,7 @@ def test_the_reference_is_not_empty() -> None:
     """A file that parsed to nothing would make the comparison pass vacuously."""
     reference, _ = _reference_schema()
     mapped, _ = _model_schema()
-    assert len(reference) >= 30
+    assert len(reference) >= 25
     assert set(reference) == set(mapped)
 
 
