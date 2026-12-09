@@ -197,23 +197,17 @@ def test_dns_expiry_task_reports_the_queued_count(monkeypatch):
     )
     queue = AsyncMock(return_value=3)
     stale = AsyncMock(return_value=1)
-    certificates = AsyncMock(return_value={"identities": 1, "sightings": 2, "queued": {"R1": 1}})
     monkeypatch.setattr("app.services.dns_expiry_service.queue_expiry_alerts", queue)
     monkeypatch.setattr(
         "app.services.dns_expiry_service.queue_stale_monitor_alerts", stale
-    )
-    monkeypatch.setattr(
-        "app.services.tls_identity_service.run_certificate_sweep", certificates
     )
 
     assert check_dns_expiry_alerts_task.run() == {
         "queued": 3,
         "stale": 1,
-        "certificates": {"identities": 1, "sightings": 2, "queued": {"R1": 1}},
     }
     assert queue.await_args.args[0] is session
     assert stale.await_args.args[0] is session
-    assert certificates.await_args.args[0] is session
 
 
 def test_dns_expiry_task_reports_an_idle_sweep(monkeypatch):
@@ -230,13 +224,8 @@ def test_dns_expiry_task_reports_an_idle_sweep(monkeypatch):
         "app.services.dns_expiry_service.queue_stale_monitor_alerts",
         AsyncMock(return_value=0),
     )
-    monkeypatch.setattr(
-        "app.services.tls_identity_service.run_certificate_sweep",
-        AsyncMock(return_value={"identities": 0, "sightings": 0, "queued": {}}),
-    )
 
     assert check_dns_expiry_alerts_task.run() == {
         "queued": 0,
         "stale": 0,
-        "certificates": {"identities": 0, "sightings": 0, "queued": {}},
     }

@@ -105,10 +105,6 @@ _PAGE_ROUTE_EXCEPTIONS: Dict[str, str] = {
             "/api/v1/dns-security/observations/{}",
             "/api/v1/dns-security/observations/{}/asset",
             "/api/v1/dns-security/observations/cleanup-orphans",
-            "/api/v1/dns-security/certificates",
-            "/api/v1/dns-security/certificates/sightings/{}",
-            "/api/v1/dns-security/certificate-exceptions",
-            "/api/v1/dns-security/certificate-exceptions/{}",
         )
     },
 }

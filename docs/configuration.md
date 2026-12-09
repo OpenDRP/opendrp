@@ -397,7 +397,6 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `AUDIT_ARCHIVE_DIR` | *(empty)* | empty blocks audit retirement instead of deleting unarchived rows |
 | `AUDIT_RETENTION_HOLD` | `false` | type only |
 | `ALERT_HISTORY_RETENTION_DAYS` | `90` | `0 <= value <= 3650` |
-| `TLS_CERTIFICATE_RETENTION_DAYS` | `365` | `0 <= value <= 3650` |
 | `ALERT_AGGREGATION_DELAY_SECONDS` | `10` | `0 <= value <= 300` |
 | `ALERT_CONFIDENCE_DIRECT` | `60` | must stay above `ALERT_CONFIDENCE_DIGEST` |
 | `ALERT_CONFIDENCE_DIGEST` | `30` | must stay below `ALERT_CONFIDENCE_DIRECT` |

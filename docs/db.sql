@@ -139,17 +139,6 @@ CREATE TABLE breach_catalogue (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE certificate_scope_exceptions (
-    id uuid NOT NULL,
-    match_kind character varying(16) NOT NULL,
-    match_value character varying(255) NOT NULL,
-    reason character varying(1000),
-    created_by uuid,
-    expires_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
 CREATE TABLE dns_expiry_monitors (
     id uuid NOT NULL,
     asset_id uuid NOT NULL,
@@ -533,46 +522,6 @@ CREATE TABLE system_settings (
     CONSTRAINT ck_system_settings_smtp_security_mode CHECK (((smtp_security_mode)::text = ANY ((ARRAY['starttls'::character varying, 'ssl'::character varying, 'plain'::character varying])::text[])))
 );
 
-CREATE TABLE tls_certificate_identities (
-    id uuid NOT NULL,
-    fingerprint_sha256 character varying(64) NOT NULL,
-    fingerprint_sha1 character varying(40),
-    spki_sha256 character varying(64),
-    serial_hex character varying(128),
-    subject_dn character varying(1000),
-    issuer_dn character varying(1000),
-    not_before timestamp with time zone,
-    not_after timestamp with time zone,
-    san_dns json DEFAULT '[]'::json NOT NULL,
-    key_algo character varying(64),
-    origin character varying(32) NOT NULL,
-    first_seen_at timestamp with time zone NOT NULL,
-    last_seen_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-CREATE TABLE tls_certificate_sightings (
-    id uuid NOT NULL,
-    identity_id uuid NOT NULL,
-    subject character varying(253),
-    ip character varying(64),
-    port integer,
-    source character varying(32) NOT NULL,
-    observed_at timestamp with time zone NOT NULL,
-    first_seen_at timestamp with time zone NOT NULL,
-    last_seen_at timestamp with time zone NOT NULL,
-    is_ours boolean DEFAULT false NOT NULL,
-    confidence smallint DEFAULT '0'::smallint NOT NULL,
-    signals json DEFAULT '{}'::json NOT NULL,
-    verdict character varying(32) DEFAULT 'candidate'::character varying NOT NULL,
-    reviewed_by uuid,
-    reviewed_at timestamp with time zone,
-    review_note character varying(2000),
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
 CREATE TABLE users (
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     email character varying(255) NOT NULL,
@@ -738,26 +687,8 @@ ALTER TABLE ONLY breach_catalogue
 ALTER TABLE ONLY breach_catalogue
     ADD CONSTRAINT uq_breach_catalogue_incident UNIQUE (source, breach_name);
 
-ALTER TABLE ONLY certificate_scope_exceptions
-    ADD CONSTRAINT certificate_scope_exceptions_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY certificate_scope_exceptions
-    ADD CONSTRAINT uq_certificate_scope_exception UNIQUE (match_kind, match_value);
-
 ALTER TABLE ONLY phishing_candidate_signals
     ADD CONSTRAINT phishing_candidate_signals_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY tls_certificate_identities
-    ADD CONSTRAINT tls_certificate_identities_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY tls_certificate_identities
-    ADD CONSTRAINT uq_tls_identity_fingerprint_sha256 UNIQUE (fingerprint_sha256);
-
-ALTER TABLE ONLY tls_certificate_sightings
-    ADD CONSTRAINT tls_certificate_sightings_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY tls_certificate_sightings
-    ADD CONSTRAINT uq_tls_sighting_identity_endpoint_source UNIQUE (identity_id, ip, port, source);
 
 
 -- ---------------------------------------------------------------------------
@@ -905,18 +836,6 @@ CREATE INDEX ix_source_observations_matched_asset_key ON source_observations USI
 
 CREATE INDEX ix_source_observations_module_seen ON source_observations USING btree (module, last_seen_at);
 
-CREATE INDEX ix_tls_exception_kind_value ON certificate_scope_exceptions USING btree (match_kind, match_value);
-
-CREATE INDEX ix_tls_identity_serial ON tls_certificate_identities USING btree (serial_hex);
-
-CREATE INDEX ix_tls_identity_spki ON tls_certificate_identities USING btree (spki_sha256);
-
-CREATE INDEX ix_tls_sighting_identity ON tls_certificate_sightings USING btree (identity_id);
-
-CREATE INDEX ix_tls_sighting_ip ON tls_certificate_sightings USING btree (ip);
-
-CREATE INDEX ix_tls_sighting_verdict ON tls_certificate_sightings USING btree (verdict);
-
 
 CREATE UNIQUE INDEX ix_users_email ON users USING btree (email);
 
@@ -930,9 +849,6 @@ CREATE UNIQUE INDEX uq_breach_domain_only ON drp_breaches USING btree (source_id
 
 ALTER TABLE ONLY alert_deliveries
     ADD CONSTRAINT alert_deliveries_job_id_fkey FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY certificate_scope_exceptions
-    ADD CONSTRAINT certificate_scope_exceptions_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
 
 
 ALTER TABLE ONLY dns_expiry_monitors
@@ -977,12 +893,6 @@ ALTER TABLE ONLY source_observations
 
 ALTER TABLE ONLY source_observations
     ADD CONSTRAINT source_observations_source_account_id_fkey FOREIGN KEY (source_account_id) REFERENCES source_accounts(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY tls_certificate_sightings
-    ADD CONSTRAINT tls_certificate_sightings_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES tls_certificate_identities(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY tls_certificate_sightings
-    ADD CONSTRAINT tls_certificate_sightings_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL;
 
 CREATE TABLE suppression_rules (
     id uuid NOT NULL,

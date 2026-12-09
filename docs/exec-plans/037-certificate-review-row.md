@@ -4,7 +4,7 @@
 
 ## Goal
 
-`GET /api/v1/dns-security/certificates` is the last entry in `UNMODELLED`: the
+The retired `dns-security/certificates` endpoint was the last entry in `UNMODELLED`: the
 triage view of Design B, one row per certificate with every place it was observed.
 It declares `PaginatedResponse[dict]`, so the sixteen fields of the certificate, the
 fourteen of each sighting inside it, and the `signals` map a rule scored on are all

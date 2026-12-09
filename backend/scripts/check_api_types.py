@@ -93,7 +93,6 @@ SCHEMA_PAIRS: Mapping[str, str] = {
     "TelegramChatValidationResponse": "TelegramValidationResponse",
     "RuntimeConfiguration": "RuntimeConfigurationResponse",
     "UserBrief": "UserBriefResponse",
-    "CertificateScopeException": "CertificateScopeExceptionResponse",
     "ScanStartResult": "ScanStartResponse",
     "PromotedAsset": "PromotedAssetResponse",
     "AssetFindingsResponse": "AssetFindingsResponse",
@@ -117,8 +116,6 @@ SCHEMA_PAIRS: Mapping[str, str] = {
     "PhishingEvidence": "PhishingEvidenceItem",
     "AuditLogRow": "AuditLogRowResponse",
     "DNSObservation": "DNSObservationResponse",
-    "TLSCertificate": "TLSCertificateResponse",
-    "TLSCertificateSighting": "TLSCertificateSightingResponse",
     "RevokedSessions": "RevokedSessionsResponse",
     "UserInvite": "UserInviteResponse",
     "UserBulkResult": "UserBulkResponse",
@@ -129,7 +126,6 @@ SCHEMA_PAIRS: Mapping[str, str] = {
     "ReportQueued": "ReportQueued",
     "InvitationAccepted": "InvitationAccepted",
     "BreachDomainVerificationStarted": "BreachDomainVerificationStarted",
-    "TLSSightingReview": "TLSSightingReview",
     "DemoStatus": "DemoStatusResponse",
 }
 

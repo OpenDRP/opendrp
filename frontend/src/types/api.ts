@@ -39,108 +39,6 @@ export interface DNSObservation {
   expiry_monitor?: { kind: string; state: string; checked_at: string; successful_at: string | null; expires_at: string | null; certificate_id: string | null; not_before: string | null; remaining_seconds: number | null } | null;
 }
 
-/**
- * What a reviewer decided about one sighting of a certificate.
- *
- * `candidate` is the state a rule produces and the only one the next sweep
- * re-queues for, so every other value is a human (or the scoring itself) saying
- * "do not ask again". The API rejects anything outside this set, which is why it
- * is a union here rather than a free string.
- */
-export type TLSSightingVerdict =
-  | "candidate"
-  | "expected"
-  | "shared_infrastructure"
-  | "confirmed_foreign"
-  | "rejected";
-
-/**
- * One place a certificate was observed.
- *
- * A sighting without an address is still a sighting: a provider can index a
- * certificate without saying where it is served. `is_ours` is the platform's own
- * answer — a probe of a monitored host, or an address belonging to one of our
- * `ip_address` assets — and never a source's opinion.
- */
-export interface TLSCertificateSighting {
-  id: string;
-  subject: string | null;
-  /** Every hostname this certificate was reported for at this endpoint. */
-  subjects?: string[];
-  ip: string | null;
-  port: number | null;
-  source: string;
-  is_ours: boolean;
-  /** 0-100, from the scoring rules that judged this sighting. */
-  confidence: number;
-  /** The provider facts a rule scored on (org, asn, rules, sources, echo, ...). */
-  signals: Record<string, unknown>;
-  verdict: TLSSightingVerdict;
-  first_seen_at: string;
-  last_seen_at: string;
-  reviewed_at: string | null;
-  review_note: string | null;
-}
-
-/**
- * One certificate, as an object that outlives any single hostname.
- *
- * The object the triage view is built on: the same certificate is legitimately
- * seen by our own probe, by Certificate Transparency and by a provider, and the
- * interesting question is asked of the certificate rather than of any one
- * observation.
- */
-export interface TLSCertificate {
-  id: string;
-  fingerprint_sha256: string;
-  fingerprint_sha1: string | null;
-  /** Subject Public Key Info digest: the identity that survives a re-issue. */
-  spki_sha256: string | null;
-  serial_hex: string | null;
-  subject_dn: string | null;
-  issuer_dn: string | null;
-  not_before: string | null;
-  not_after: string | null;
-  san_dns: string[];
-  key_algo: string | null;
-  /** Which kind of evidence created the row first: our_probe | ct | provider. */
-  origin: string;
-  first_seen_at: string;
-  last_seen_at: string;
-  sightings: TLSCertificateSighting[];
-  foreign_sightings: number;
-}
-
-export type CertificateExceptionKind = "fingerprint" | "spki" | "ip" | "asn" | "issuer";
-
-/** An identity a rule must not alert on, and why (shared hosting, a CDN, a partner). */
-export interface CertificateScopeException {
-  id: string;
-  match_kind: CertificateExceptionKind;
-  match_value: string;
-  reason: string | null;
-  created_by: string | null;
-  expires_at: string | null;
-  expired: boolean;
-  created_at: string;
-}
-
-/**
- * What `POST /dns/certificate-exceptions` answers.
- *
- * A named type rather than `Omit<CertificateScopeException, ...>`, because the
- * create route sends five fields and never sent `created_by`. The list row keeps
- * it: the column is filled by the rows this route writes and by older ones that
- * may not carry an account, and `created_by` says which.
- */
-export interface CertificateScopeExceptionCreated {
-  id: string;
-  match_kind: CertificateExceptionKind;
-  match_value: string;
-  reason: string | null;
-  expires_at: string | null;
-}
-
 export interface User {
   id: string;
   email: string;
@@ -1474,18 +1372,6 @@ export interface BreachDomainVerificationStarted {
   action: "generate" | "verify";
   job_ids: string[];
   error?: string;
-}
-
-/**
- * What recording a verdict on one certificate sighting answers.
- *
- * The decision, as stored: `verdict` is what the next sweep will see, and
- * `reviewed_at` is null when the change cleared a verdict rather than setting one.
- */
-export interface TLSSightingReview {
-  id: string;
-  verdict: TLSSightingVerdict;
-  reviewed_at: string | null;
 }
 
 export interface DemoStatus {

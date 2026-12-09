@@ -971,72 +971,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_dns_expiry_monitor_due", "dns_expiry_monitors", ["state", "expires_at"])
     op.create_table(
-        "tls_certificate_identities",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("fingerprint_sha256", sa.String(length=64), nullable=False),
-        sa.Column("fingerprint_sha1", sa.String(length=40)),
-        sa.Column("spki_sha256", sa.String(length=64)),
-        sa.Column("serial_hex", sa.String(length=128)),
-        sa.Column("subject_dn", sa.String(length=1000)),
-        sa.Column("issuer_dn", sa.String(length=1000)),
-        sa.Column("not_before", sa.DateTime(timezone=True)),
-        sa.Column("not_after", sa.DateTime(timezone=True)),
-        sa.Column("san_dns", sa.JSON(), nullable=False, server_default=sa.text("'[]'::json")),
-        sa.Column("key_algo", sa.String(length=64)),
-        sa.Column("origin", sa.String(length=32), nullable=False),
-        sa.Column("first_seen_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.PrimaryKeyConstraint("id", name="tls_certificate_identities_pkey"),
-        sa.UniqueConstraint("fingerprint_sha256", name="uq_tls_identity_fingerprint_sha256"),
-    )
-    op.create_index("ix_tls_identity_serial", "tls_certificate_identities", ["serial_hex"])
-    op.create_index("ix_tls_identity_spki", "tls_certificate_identities", ["spki_sha256"])
-    op.create_table(
-        "tls_certificate_sightings",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("identity_id", sa.Uuid(), nullable=False),
-        sa.Column("subject", sa.String(length=253)),
-        sa.Column("ip", sa.String(length=64)),
-        sa.Column("port", sa.Integer()),
-        sa.Column("source", sa.String(length=32), nullable=False),
-        sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("first_seen_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("is_ours", sa.Boolean(), nullable=False, server_default=sa.text("false")),
-        sa.Column("confidence", sa.SmallInteger(), nullable=False, server_default="0"),
-        sa.Column("signals", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
-        sa.Column("verdict", sa.String(length=32), nullable=False, server_default="candidate"),
-        sa.Column("reviewed_by", sa.Uuid()),
-        sa.Column("reviewed_at", sa.DateTime(timezone=True)),
-        sa.Column("review_note", sa.String(length=2000)),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.PrimaryKeyConstraint("id", name="tls_certificate_sightings_pkey"),
-        sa.UniqueConstraint("identity_id", "ip", "port", "source", name="uq_tls_sighting_identity_endpoint_source"),
-        sa.ForeignKeyConstraint(["identity_id"], ["tls_certificate_identities.id"], name="tls_certificate_sightings_identity_id_fkey", ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["reviewed_by"], ["users.id"], name="tls_certificate_sightings_reviewed_by_fkey", ondelete="SET NULL"),
-    )
-    op.create_index("ix_tls_sighting_identity", "tls_certificate_sightings", ["identity_id"])
-    op.create_index("ix_tls_sighting_ip", "tls_certificate_sightings", ["ip"])
-    op.create_index("ix_tls_sighting_verdict", "tls_certificate_sightings", ["verdict"])
-    op.create_table(
-        "certificate_scope_exceptions",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("match_kind", sa.String(length=16), nullable=False),
-        sa.Column("match_value", sa.String(length=255), nullable=False),
-        sa.Column("reason", sa.String(length=1000)),
-        sa.Column("created_by", sa.Uuid()),
-        sa.Column("expires_at", sa.DateTime(timezone=True)),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.PrimaryKeyConstraint("id", name="certificate_scope_exceptions_pkey"),
-        sa.UniqueConstraint("match_kind", "match_value", name="uq_certificate_scope_exception"),
-        sa.ForeignKeyConstraint(["created_by"], ["users.id"], name="certificate_scope_exceptions_created_by_fkey", ondelete="SET NULL"),
-    )
-    op.create_index("ix_tls_exception_kind_value", "certificate_scope_exceptions", ["match_kind", "match_value"])
-    op.create_table(
         "drp_connectors",
         sa.Column("id", sa.Uuid(), nullable=False, server_default=sa.text("uuid_generate_v4()")),
         sa.Column("name", sa.String(length=100), nullable=False),
@@ -1453,9 +1387,6 @@ def downgrade() -> None:
     op.drop_table("drp_findings")
     op.drop_table("drp_connectors")
     op.drop_table("dns_expiry_monitors")
-    op.drop_table("tls_certificate_sightings")
-    op.drop_table("certificate_scope_exceptions")
-    op.drop_table("tls_certificate_identities")
     op.drop_table("system_settings")
     op.drop_table("source_accounts")
     op.drop_table("report_queue_control")

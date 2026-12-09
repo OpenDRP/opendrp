@@ -114,10 +114,8 @@ async def check_dns_expiry_alerts_task(self=None) -> dict:
     """
     from app.core.database import AsyncSessionLocal
     from app.services.dns_expiry_service import queue_expiry_alerts, queue_stale_monitor_alerts
-    from app.services.tls_identity_service import run_certificate_sweep
 
     async with AsyncSessionLocal() as db:
         count = await queue_expiry_alerts(db)
         stale = await queue_stale_monitor_alerts(db)
-        certificates = await run_certificate_sweep(db)
-    return {"queued": count, "stale": stale, "certificates": certificates}
+    return {"queued": count, "stale": stale}

@@ -21,8 +21,6 @@ the account's approved quota before it is sent.
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
@@ -508,61 +506,3 @@ def test_the_asn_and_serial_parsers_refuse_what_they_cannot_read():
     assert _shodan_serial("1234")[0] == "4d2"
     assert _shodan_serial("0x1f") == (None, None)
     assert _shodan_serial("1" * 200) == (None, None)
-
-
-# ==============================================================================
-# The contract with the core, read from the core
-# ==============================================================================
-_CORE = Path(__file__).resolve().parents[2] / "backend" / "app" / "services" / "tls_identity_service.py"
-
-
-def _core_source() -> str:
-    return _CORE.read_text(encoding="utf-8")
-
-
-def test_the_signals_this_worker_writes_are_the_keys_the_rules_read():
-    """The other half of ``backend/tests/test_signal_producers.py``.
-
-    That gate checks that the declared producer *mentions* each signal; this one checks
-    that the keys the worker actually puts in an observation are the keys the scoring
-    reads, and that a fingerprint the projection recognises is among them. A rename on
-    either side is caught here instead of showing up as a rule that never fires.
-    """
-    core = _core_source()
-    declared = re.search(r"SIGNAL_KEYS = \((.*?)\)\n", core, re.S)
-    assert declared is not None, "the core's signal declaration was not found"
-    signal_keys = set(re.findall(r'"([a-z_]+)"', declared.group(1)))
-    assert signal_keys == {
-        "org", "asn", "jarm", "title", "favicon_hash", "http_title", "http_favicon_hash", "host_lookup_confirmed",
-    }
-
-    source = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
-    written = set(re.findall(r'signals\["([a-z_]+)"\]', source))
-    # The confirmation flag is not a fact read out of a provider document: it is the
-    # fact that the document was read, so it is written beside the parsed signals.
-    assert signal_keys - {"host_lookup_confirmed"} <= written, (
-        f"the worker does not write: {sorted(signal_keys - written - {'host_lookup_confirmed'})}"
-    )
-    assert '"host_lookup_confirmed": True' in source
-    assert '"fingerprint_sha256"' in source, "the projection builds an identity from this key"
-
-
-def test_the_confirmation_flag_the_rule_reads_is_the_one_this_worker_writes():
-    rule = re.search(
-        r'confirmed = any\(row\.signals\.get\("([a-z_]+)"\)', _core_source()
-    )
-    assert rule is not None, "R1's confirmation lookup was not found"
-    source = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
-    assert f'"{rule.group(1)}"' in source
-
-
-def test_a_host_lookup_is_evidence_the_core_reads_as_ours():
-    """The worker's promise and the projection's assumption, checked together.
-
-    The projection reads a ``host_lookup`` row as evidence about our own service, which
-    is only true while this worker asks about addresses the platform itself named.
-    """
-    core = _core_source()
-    assert 'observation.observation_type == "host_lookup"' in core
-    source = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
-    assert '"observation_type": "host_lookup"' in source

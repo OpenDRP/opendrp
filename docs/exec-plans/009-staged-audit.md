@@ -333,8 +333,7 @@ domain normalisation match the asset matching rule?
 `backend/app/services/dns_expiry_service.py`,
 `backend/app/services/dns_expiry_monitor_service.py`,
 `backend/app/services/dns_observation_inventory.py`,
-`backend/app/services/tls_identity_service.py`,
-`backend/app/models/tls_certificate.py`, `backend/app/models/dns_observation.py`,
+`backend/app/models/dns_observation.py`,
 `backend/app/models/dns_expiry_monitor.py` — 2,157 LOC.
 **Ask:** is expiry computed in UTC and correct for a not-yet-valid certificate? Is a
 second certificate for the same `host:port` lost on merge? Does the monitor dedupe

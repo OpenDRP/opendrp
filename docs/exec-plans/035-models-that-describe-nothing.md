@@ -17,7 +17,7 @@ that way:
 |---|---|---|
 | `GET /api/v1/audit/logs` | `PaginatedResponse[Any]` | `Paginated<AuditLogRow>`, ten fields |
 | `GET /api/v1/dns/observations` | `PaginatedResponse[dict]` | `Paginated<DNSObservation>`, seventeen fields |
-| `GET /api/v1/dns/certificates` | `PaginatedResponse[dict]` | `Paginated<TLSCertificate>` |
+| `GET .../dns/certificates` (retired) | `PaginatedResponse[dict]` | `Paginated<TLSCertificate>` |
 
 None of the three was visible for two independent reasons, and both are the same
 kind of defect: a rule that cannot fail.

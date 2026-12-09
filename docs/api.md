@@ -96,11 +96,6 @@ browser extension would be more likely to keep it.
 | `DELETE` | `/api/v1/dns/observations/{observation_id}` | analyst+ — remove an observation (resolver RRsets accept `?value=` to remove one member) |
 | `POST` | `/api/v1/dns/observations/{observation_id}/asset` | analyst+ — promote a concrete observed hostname/IP |
 | `POST` | `/api/v1/dns/observations/cleanup-orphans` | admin |
-| `GET` | `/api/v1/dns/certificates` | viewer+ — certificate identities with the places each was observed (`?verdict=`, `?foreign_only=`) |
-| `PATCH` | `/api/v1/dns/certificates/sightings/{sighting_id}` | analyst+ — record the review verdict for one sighting; the verdict suppresses the rule |
-| `GET` | `/api/v1/dns/certificate-exceptions` | viewer+ — scope exceptions the certificate rules honour |
-| `POST` | `/api/v1/dns/certificate-exceptions` | admin — allow one fingerprint, key, address, ASN or issuer out of scope |
-| `DELETE` | `/api/v1/dns/certificate-exceptions/{exception_id}` | admin |
 | `GET` | `/api/v1/breaches` | viewer+ — `?new_since_last_scan=true` keeps what the most recent finished breach scan turned up (the response reports the instant as `new_since`, or `null` when no scan has finished, in which case nothing is filtered out); `?exposure_kind=breach\|paste\|stealer_log` keeps one class of exposure — the closed set ingestion stores, so any other value is a `422` — and each item carries its own class; `?severity=critical\|high\|medium\|low\|unknown` filters on the severity the core derived from the exposed data classes (`unknown` means the platform does not recognize them, not that they are harmless), `?flag=verified\|spam\|fabricated\|sensitive` on the source's own flags, `?status=active\|investigating\|resolved` on the operator's triage state, `?source=` on the reporting source and `?domain=` on the vendor domain or an address at it; `?sort=created_at\|breach_date\|pwn_count\|severity` with `?order=asc\|desc` (severity is ordered by rank, loudest first) — any other value is a `422`; each item carries `severity` and, when it names an address, `email_incident_count`, how many incidents the platform holds about that address across all filters; every response also reports `unannounced`, the findings that have arrived and no alert channel has delivered yet |
 | `GET` | `/api/v1/breaches/provider-readiness` | viewer+ — what the most recent finished breach scan was allowed to ask: per domain `asked` / `unscanned` (with the provider's reason) / `unknown` (the scan stopped before reaching it), the account's entitlements and pace, the scan's own `partial` verdict with its reasons, and the source's own `data_class_labels` (F-04); `connector` names the source that scan ran on, and `verifications` holds the newest verification attempt per domain — `generated` with the TXT value to publish, `verified`, `not_verified` (the record is not visible yet) or `failed` with the reason |
 | `GET` | `/api/v1/breaches/{breach_id}` | viewer+ |
@@ -137,17 +132,13 @@ The DNS Security routes moved to `/api/v1/dns` when the module was renamed from
 `dns_security`. The previous prefix still answers — a connector or script written
 against it keeps working — but it is kept out of the OpenAPI document, so only the
 `dns` spelling is advertised and there is one route to maintain. The deprecated
-spelling requires exactly what its `/api/v1/dns` counterpart does, for all ten
-paths (eleven operations): `GET /api/v1/dns-security/observations`,
+spelling requires exactly what its `/api/v1/dns` counterpart does, for all six
+paths (six operations): `GET /api/v1/dns-security/observations`,
 `POST /api/v1/dns-security/scan`,
 `GET /api/v1/dns-security/posture`,
 `DELETE /api/v1/dns-security/observations/{observation_id}`,
-`POST /api/v1/dns-security/observations/{observation_id}/asset`,
-`POST /api/v1/dns-security/observations/cleanup-orphans`,
-`GET /api/v1/dns-security/certificates`,
-`PATCH /api/v1/dns-security/certificates/sightings/{sighting_id}`,
-`GET` and `POST /api/v1/dns-security/certificate-exceptions`, and
-`DELETE /api/v1/dns-security/certificate-exceptions/{exception_id}`.
+`POST /api/v1/dns-security/observations/{observation_id}/asset`, and
+`POST /api/v1/dns-security/observations/cleanup-orphans`.
 
 `GET /api/v1/alerts/queue` is the operator's view of the durable delivery queue:
 per-status counters plus the 50 newest rows, each carrying its batch, job,

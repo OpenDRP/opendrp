@@ -271,7 +271,7 @@ def test_the_reference_is_not_empty() -> None:
     """A file that parsed to nothing would make the comparison pass vacuously."""
     reference, _ = _reference_schema()
     mapped, _ = _model_schema()
-    assert len(reference) >= 30
+    assert len(reference) >= 25
     assert set(reference) == set(mapped)
 
 
@@ -283,9 +283,6 @@ def test_the_four_tables_the_audit_missed_are_described() -> None:
     """
     reference, _ = _reference_schema()
     for name in (
-        "certificate_scope_exceptions",
         "phishing_candidate_signals",
-        "tls_certificate_identities",
-        "tls_certificate_sightings",
     ):
         assert name in reference

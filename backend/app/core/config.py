@@ -238,9 +238,6 @@ class Settings(BaseSettings):
     AUDIT_RETENTION_HOLD: bool = False
     ALERT_HISTORY_RETENTION_DAYS: int = Field(default=90, ge=0, le=3650)
     #: How long a certificate identity or sighting is kept after it was last observed.
-    #: The sighting tables grow with every scan and every provider read, so they need
-    #: the same bound the alert history has; 0 disables the sweep.
-    TLS_CERTIFICATE_RETENTION_DAYS: int = Field(default=365, ge=0, le=3650)
     ALERT_AGGREGATION_DELAY_SECONDS: int = Field(default=10, ge=0, le=300)
     # The phishing module's alert budget (WI-07): a candidate's confidence score
     # decides how loudly the channel reports it. At or above the direct threshold
