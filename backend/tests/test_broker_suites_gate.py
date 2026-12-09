@@ -69,7 +69,7 @@ _FIXTURE_GATED_FILES = ("test_celery_boundary.py", "test_source_intelligence.py"
 
 #: The CI jobs that must each have a broker: the suite job (a skip here would hide
 #: the tests from the only run that executes them) and the integration job.
-_SUITE_JOB = "backend"
+_SUITE_JOB = "backend-tests"
 _INTEGRATION_JOB = "production-integration"
 
 if not _WORKFLOW.is_file():
