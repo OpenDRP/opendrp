@@ -373,14 +373,17 @@ async def observation_facts(db: AsyncSession, *, candidate: PhishingDomain) -> d
     sources is ``source_corroboration``, which has a rule of its own.
     """
     facts: dict[str, str] = {}
-    for payload in (
-        await db.execute(
-            select(SourceObservation.payload).where(
-                SourceObservation.module == "phishing",
-                SourceObservation.candidate_id == candidate.id,
+    payloads: list[Any] = list(
+        (
+            await db.execute(
+                select(SourceObservation.payload).where(
+                    SourceObservation.module == "phishing",
+                    SourceObservation.candidate_id == candidate.id,
+                )
             )
-        )
-    ).scalars():
+        ).scalars()
+    )
+    for payload in payloads:
         for name, evidence in observation_signals(payload).items():
             facts.setdefault(name, evidence)
     return facts

@@ -460,13 +460,16 @@ async def _data_class_labels(db: AsyncSession) -> dict[str, str]:
     name, which is what it showed before labels existed.
     """
     labels: dict[str, str] = {}
-    for readiness in (
-        await db.execute(
-            select(Connector.readiness).where(
-                Connector.connector_type == "breaches", Connector.status == "enabled"
+    readiness_rows: list[Any] = list(
+        (
+            await db.execute(
+                select(Connector.readiness).where(
+                    Connector.connector_type == "breaches", Connector.status == "enabled"
+                )
             )
-        )
-    ).scalars():
+        ).scalars()
+    )
+    for readiness in readiness_rows:
         published = (readiness or {}).get("data_class_labels")
         if not isinstance(published, dict):
             continue
