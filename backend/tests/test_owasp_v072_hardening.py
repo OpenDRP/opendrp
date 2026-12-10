@@ -271,4 +271,4 @@ def test_outbound_ssrf_cgnat_ula_strict_and_pinned_url():
     )
     assert pinned_url == "https://93.184.216.34:8443/notify?a=1"
     assert headers == {"Host": "hooks.example.com:8443"}
-    assert extensions == {"sni_hostname": "hooks.example.com"}
+    assert extensions == {"sni_hostname": b"hooks.example.com"}
