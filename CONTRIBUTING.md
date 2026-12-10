@@ -149,7 +149,6 @@ way, on `INTEGRATION_DATABASE_URL`.
 | `make backup` | One pass: `pg_dump` plus the report store, into `./backups` | no |
 | `make backup-verify` | Restore the newest dump into a throwaway database and check it | no |
 | `make restore FILE=<dump>` | Restore a dump over the live database (destructive) | no |
-| `make verify-audit-chain` | Verify the audit hash chain (`FULL=1` for a full pass, `FILE=<ndjson>` to check an exported stream) | no |
 | `make verify-replicas` | Start two API replicas and prove they share state | no |
 | `make clean` | Remove `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `htmlcov`, `.coverage`, `coverage-critical.json`, `*.pyc`, `*.pyo`, `*.tsbuildinfo` and stale `celerybeat-schedule*` files | no |
 | `make tools-check` | Internal prerequisite of the targets below: fail if the tooling stack is not running | — |

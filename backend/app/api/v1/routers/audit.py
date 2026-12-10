@@ -11,8 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_admin
 from app.core.audit import AUDIT_ALLOWED_ACTIONS, AuditLogger
-from app.core.config import settings
-from app.models.audit import AuditArchive, AuditLog
+from app.models.audit import AuditLog
 from app.models.user import User
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse
 
@@ -97,10 +96,6 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "user.unlocked": "User lockout released / account activated",
     "audit.log.view": "Audit log viewed",
     "audit.retention.purged": "Expired audit history purged",
-    "audit.chain.verified": "Audit hash chain verified",
-    "audit.chain.progress": "Audit full-verification chunk completed",
-    "audit.chain.broken": "Audit hash chain verification failed",
-    "audit.integrity.view": "Audit integrity status viewed",
     "outbound.blocked": "Outbound destination refused",
     "settings.telegram.validate": "Telegram chats validated",
     "settings.telegram.validate_failed": "Telegram chat validation failed",
@@ -155,94 +150,12 @@ class AuditActionsCatalog(BaseModel):
     labels: dict[str, str]
 
 
-class AuditFullVerification(BaseModel):
-    """How far the full pass has walked, and what stopped it when it stopped.
-
-    `at` is the chain state's timestamp passed straight through, so an aware value
-    serializes as the rest of the API serializes instants; `last_verification.at`
-    below is text because that composer converts it itself. The asymmetry is the
-    route's, and the models keep it rather than inventing one convention.
-    """
-
-    upper_seq: int
-    cursor: int
-    in_progress: bool
-    at: datetime | None
-    failure_seq: int | None
-    failure_reason: str | None
-
-
-class AuditChainMark(BaseModel):
-    """A chain position and the hash it ends on.
-
-    Used for both ends of the chain: what it has committed, and what retention has
-    retired. One model because the two blocks are one idea — the highest position, and
-    the hash the next entry links back to — and two declarations of it would drift.
-    """
-
-    through_seq: int
-    tip_hash: str | None
-
-
-class AuditArchiveState(BaseModel):
-    """What the archive is configured to do, and the last segment it holds."""
-
-    configured: bool
-    #: When set, retention stops instead of deleting rows it could not archive.
-    hold: bool
-    last_seq: int | None
-    retired: bool
-
-
-class AuditRetainedRange(BaseModel):
-    """The retained history's size and position, counted before this view is logged."""
-
-    rows: int
-    first_seq: int
-    last_seq: int
-
-
-class AuditLastVerification(BaseModel):
-    """The last successful verification, as the ISO text the composer publishes."""
-
-    through_seq: int
-    at: str | None
-
-
-class AuditKeyState(BaseModel):
-    """How many signing keys this process holds — a count, never the material."""
-
-    configured: int
-
-
-class AuditIntegrity(BaseModel):
-    """Where the audit hash chain stands, and when it was last verified.
-
-    Nulls are answers here: an empty chain has no tip hash, a healthy one has no
-    failure sequence, and an archive that never ran has no last segment. The route
-    therefore declares this model without `exclude_none`.
-    """
-
-    full_verification: AuditFullVerification
-    committed: AuditChainMark
-    archive: AuditArchiveState
-    retained: AuditRetainedRange
-    retired: AuditChainMark
-    last_verification: AuditLastVerification
-    keys: AuditKeyState
-
-
 class AuditLogRowResponse(BaseModel):
     """One entry of the trail, as the audit page reads it.
 
     `user_email` is nullable because it is a snapshot: the writer records
     `details.actor_email` when it knows who acted, the listing falls back to a
     lookup in `users`, and a row written by a writer that had neither sends `null`.
-
-    `key_id` is declared although the page does not read it. The payload sends it,
-    the column is non-nullable, and a model that omitted it would answer a narrower
-    row than the route's own SELECT — rule 2 is one-way by design, so a client may
-    model the half it uses but a model may not silently drop a field.
     """
 
     id: str
@@ -252,9 +165,6 @@ class AuditLogRowResponse(BaseModel):
     #: `snapshot` when the row carries the actor's email, `current_user_lookup`
     #: when it was resolved against the account table at read time.
     actor_identity_source: str
-    seq: int
-    entry_hash: str
-    key_id: int
     action: str
     ip_address: str
     details: dict[str, Any]
@@ -289,80 +199,10 @@ async def list_audit_actions(
     )
 
 
-@router.get("/integrity", response_model=AuditIntegrity)
-async def audit_integrity(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    """Where the audit hash chain stands, and when it was last verified.
-
-    Deliberately a *status* endpoint rather than a verification trigger: a full
-    pass over a year of audit history has no place in a request that a browser
-    can repeat, and the scheduled task is what performs the check. An operator
-    who needs a pass right now runs `python -m scripts.verify_audit_chain`.
-    """
-    from app.core.audit_chain import chain_state
-
-    state = await chain_state(db)
-    aggregate = (
-        await db.execute(
-            select(
-                func.count(AuditLog.id),
-                func.min(AuditLog.seq),
-                func.max(AuditLog.seq),
-            )
-        )
-    ).one()
-    retained_rows = int(aggregate[0] or 0)
-
-    retained = {
-        "rows": retained_rows,
-        "first_seq": int(aggregate[1] or 0),
-        "last_seq": int(aggregate[2] or 0),
-    }
-    # Kept as a named local rather than nested inline: the audit record below
-    # quotes the same two numbers the response carries, so it must read them
-    # from the same place instead of repeating the expressions.
-    retired = {
-        "through_seq": int(state.retired_through_seq or 0),
-        "tip_hash": state.retired_tip_hash,
-    }
-
-    archive = (await db.execute(select(AuditArchive).order_by(AuditArchive.last_seq.desc()).limit(1))).scalar_one_or_none()
-    return AuditIntegrity(
-        full_verification=AuditFullVerification(
-            upper_seq=state.full_verify_upper_seq,
-            cursor=state.full_verify_cursor,
-            in_progress=bool(state.full_verify_upper_hash),
-            at=state.last_full_verified_at,
-            failure_seq=state.last_failure_seq,
-            failure_reason=state.last_failure_reason,
-        ),
-        committed=AuditChainMark(
-            through_seq=state.committed_seq, tip_hash=state.committed_tip_hash
-        ),
-        archive=AuditArchiveState(
-            configured=bool(settings.AUDIT_ARCHIVE_DIR),
-            hold=settings.AUDIT_RETENTION_HOLD,
-            last_seq=archive.last_seq if archive else None,
-            retired=bool(archive and archive.retired_at),
-        ),
-        retained=AuditRetainedRange(**retained),
-        retired=AuditChainMark.model_validate(retired),
-        last_verification=AuditLastVerification(
-            through_seq=int(state.last_verified_seq or 0),
-            at=state.last_verified_at.isoformat() if state.last_verified_at else None,
-        ),
-        keys=AuditKeyState(configured=len(settings.audit_chain_keys)),
-    )
-
-
 @router.get("/logs", response_model=AuditLogPageResponse)
 async def list_audit_logs(
     request: Request,
     action: str | None = Query(None, max_length=120),
-    after_seq: int | None = Query(None, ge=0),
     request_id: str | None = Query(None, max_length=128),
     job_id: uuid.UUID | None = None,
     outcome: str | None = Query(None, pattern="^(success|failure)$"),
@@ -379,14 +219,12 @@ async def list_audit_logs(
     skip = (page - 1) * size
     conditions: list[ColumnElement[bool]] = []
 
-    if after_seq is not None:
-        conditions.append(AuditLog.seq > after_seq)
     if request_id:
         conditions.append(AuditLog.details["request_id"].as_string() == request_id)
     if job_id:
         conditions.append(AuditLog.details["job_id"].as_string() == str(job_id))
     if outcome:
-        failure = or_(AuditLog.action.like("%.failed"), AuditLog.action.like("%.failure"), AuditLog.action == "audit.chain.broken")
+        failure = or_(AuditLog.action.like("%.failed"), AuditLog.action.like("%.failure"))
         conditions.append(failure if outcome == "failure" else ~failure)
     if action:
         allowed = [a for a in AUDIT_ALLOWED_ACTIONS if a.lower() == action.lower()]
@@ -449,7 +287,7 @@ async def list_audit_logs(
         select(AuditLog, User.email.label("user_email"))
         .outerjoin(User, AuditLog.user_id == User.id)
         .where(where_clause)
-        .order_by(AuditLog.seq.asc() if after_seq is not None else AuditLog.timestamp.desc(), AuditLog.id.desc())
+        .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
         .offset(skip)
         .limit(size)
     )
@@ -467,9 +305,6 @@ async def list_audit_logs(
                     if (log_row.details or {}).get("actor_email")
                     else "current_user_lookup"
                 ),
-                seq=log_row.seq,
-                entry_hash=log_row.entry_hash,
-                key_id=log_row.key_id,
                 action=log_row.action,
                 ip_address=log_row.ip_address,
                 details=log_row.details or {},

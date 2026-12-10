@@ -4,7 +4,7 @@ from app.models.source_account import SourceAccount
 from app.models.asset import Asset, AssetType
 from app.models.breach import Breach, BreachCatalogue
 from app.models.connector import Connector, ConnectorStatus
-from app.models.audit import AuditArchive, AuditChain, AuditLog
+from app.models.audit import AuditLog
 from app.models.finding import Finding
 from app.models.dns_observation import DNSObservation
 from app.models.dns_expiry_monitor import DNSExpiryMonitor
@@ -53,8 +53,6 @@ __all__ = [
     "ServiceApiToken",
     "SuppressionRule",
     "AuditLog",
-    "AuditChain",
-    "AuditArchive",
     "ScheduleOccurrence",
     "RefreshTokenFamily",
 ]

@@ -108,7 +108,7 @@ is bounded by `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` rather than by the factor.
 **Every important event is auditable, and the audit trail is tamper-evident.** Audit
 rows are written as JSON with the five fields the SIEM contract names (`timestamp`,
 `user_id`, `action`, `ip_address`, `details`) to both stdout and `drp_audit_logs`, and
-each row is chained with HMAC keys from `AUDIT_CHAIN_KEYS`. `make verify-audit-chain`
+each row is persisted to `drp_audit_logs` and streamed as structured JSON to stdout for external SIEM / log-collector ingestion.
 re-verifies the chain, and the chain is *detect-only*: it makes tampering evident, it
 does not prevent it — see the accepted risks below.
 
@@ -220,8 +220,8 @@ host around it. Check these before considering an installation production-ready.
 5. **One connector token per connector and module** (`make connector-token NAME=… TYPE=…`).
    A token pasted into the wrong `CONNECTOR_TOKEN_*` variable looks exactly like a
    connector that is not running.
-6. **`make verify-audit-chain`, with stdout shipped to the SIEM.** The SIEM's copy of
-   that stream is the independent witness: `verify_audit_chain --ndjson FILE=` re-checks
+6. **Ship audit stdout to an external SIEM / log collector.** The SIEM's copy of
+   that stream is the independent witness outside the host that holds the database.
    an exported stream against the chain, which is why the two belong in different
    accounts ([README.md](../README.md#operations)).
 7. **Backups: run, verify, copy off the host, and encrypt them at rest.** Encryption is
@@ -243,7 +243,7 @@ host around it. Check these before considering an installation production-ready.
 |---|---|
 | Rate limits fail open when Redis is unavailable. | The nginx edge limits in `docker/nginx/` do not depend on Redis, and every block is recorded in the audit trail (the first rejection of each window, so the audit write cannot itself become the amplification). |
 | Secrets are visible to anything that can run `docker inspect`. Docker secrets are deliberately not used. | The host `.env` file and access to the Docker socket *are* the trust boundary; the residual is stated rather than hidden, and the Compose comments say so where the secret is declared. |
-| The audit chain is detect-only. | Verification (`make verify-audit-chain`) plus the SIEM's copy of the stdout stream in a different account. It makes an insider with database access pay for tampering; it does not stop one. |
+| The local audit table is mutable by a host/DB root. | Ship the structured JSON audit stdout stream to an external SIEM or log store in a separate account. |
 | One Redis holds the broker, the counters and the scan leases, and persistence is deliberately disabled. | A restart loses in-flight tasks and counters rather than restoring a half-written queue; findings are durable in PostgreSQL *before* delivery, and the scheduler re-creates the periodic work, so the backlog is delivered once Redis, `celery-beat` and `celery-worker-alerts` are back. |
 | `dnstwist` is a distribution package whose CLI the connector parses (JSON fields, fuzzer vocabulary, resolved-address dictionary). | The package is pinned to an exact Debian version in `connectors/dnstwist/Dockerfile`, and to the same one in `backend/Dockerfile`, so a base image whose archive serves another release fails the build. The connector also checks `dnstwist --version` at startup and exits non-zero — with both versions and the fix in the line — if it is not the release it was written against (`_EXPECTED_DNSTWIST_VERSION`; `backend/tests/test_dnstwist_cli_version.py`). A version change is therefore a deliberate edit in this repository rather than something that arrives silently and shows up as fewer findings. |
 | A send whose acceptance is unknown (a timeout or a lost response after the provider may have accepted it) is sent again when its recipient hold ends. The provider offers no idempotency key that would stop it. | The hold is `ALERT_RECIPIENT_HOLD_SECONDS` (default 900 s), so the second send comes no sooner than the window. Each ambiguous row shows in `/api/v1/alerts/health` and `opendrp_alert_deliveries{status="ambiguous"}`, and an administrator can end the hold early after reconciling it with the recipient's log (`POST /api/v1/alerts/recipients/{key}/release`). |

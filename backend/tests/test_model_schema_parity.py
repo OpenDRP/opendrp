@@ -15,7 +15,6 @@ from pathlib import Path
 from sqlalchemy import DateTime
 
 import app.models  # noqa: F401 — ensure all mapped tables register on Base.metadata
-from app.core.celery_app import celery_app
 from app.core.database import Base
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +39,3 @@ def test_baseline_migration_datetime_columns_are_timezone_aware() -> None:
         if re.search(r"\bDateTime\(", line) and "timezone=True" not in line
     ]
     assert not naive_lines, f"Baseline migration DateTime columns missing timezone=True: {naive_lines}"
-
-
-def test_celery_include_lists_integrity_tasks() -> None:
-    assert "app.tasks.integrity_tasks" in (celery_app.conf.include or [])

@@ -209,27 +209,11 @@ class TestOutput:
         # archive is still in the line. `audit_hash` cannot cover itself, so the
         # hash is computed over the details before these three are added.
         assert payload["details"]["asset_id"] == "asset-1"
-        # `audit_persisted` is the one field the exported line carries and the row
-        # does not: persistence is the outcome of the very write that creates the
-        # row, so the row cannot record its own commit — while a line that does
-        # not say whether its event reached the database cannot be reconciled
-        # with the database at all. Its value is asserted because a stream that
-        # silently stopped persisting is exactly what the field exists to show.
         assert tuple(sorted(payload["details"])) == (
             "asset_id",
-            "audit_hash",
-            "audit_key_id",
             "audit_persisted",
-            "audit_prev_hash",
         )
         assert payload["details"]["audit_persisted"] is True
-        assert len(payload["details"]["audit_hash"]) == 64
-        # A predecessor hash, which is the all-zero value only for the first
-        # entry of a chain. Asserting *that* would make this test depend on
-        # whether any other test in the run wrote an audit row first, so only
-        # the shape is pinned here.
-        assert len(payload["details"]["audit_prev_hash"]) == 64
-        assert isinstance(payload["details"]["audit_key_id"], int)
 
     def test_the_fallback_line_carries_the_five_fields_and_no_others(
         self, capsys, monkeypatch

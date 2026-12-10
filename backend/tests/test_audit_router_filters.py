@@ -127,9 +127,8 @@ class TestAuditLogsFilters:
         # the API deliberately does not expose the link as top-level fields — the
         # documented audit shape is unchanged.
         assert row["details"]["asset"] == "alpha.example.com"
-        assert set(row["details"]) == {"asset", "actor_email", "audit_hash", "audit_prev_hash", "audit_key_id"}
+        assert set(row["details"]) == {"asset", "actor_email"}
         assert row["actor_identity_source"] == "snapshot"
-        assert row["seq"] > 0
 
     @pytest.mark.asyncio
     async def test_a_row_answers_the_eleven_fields_the_page_declares(
@@ -152,18 +151,10 @@ class TestAuditLogsFilters:
             "user_id",
             "user_email",
             "actor_identity_source",
-            "seq",
-            "entry_hash",
-            "key_id",
             "action",
             "ip_address",
             "details",
         }
-        # `key_id` is declared although the page does not read it: the payload sends
-        # it, the column is not nullable, and a model may not narrow a row.
-        assert row["key_id"] >= 0
-        assert row["entry_hash"]
-        assert isinstance(row["seq"], int)
         # A row written without an actor sends `null` rather than omitting the key,
         # and says which resolution the email went through.
         anonymous = next(i for i in body["items"] if i["action"] == "asset.delete")

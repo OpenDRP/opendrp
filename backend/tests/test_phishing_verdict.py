@@ -384,7 +384,7 @@ class TestVerdictAPI:
             await db_session.execute(
                 select(AuditLog)
                 .where(AuditLog.action == "phishing.threat.verdict")
-                .order_by(AuditLog.seq)
+                .order_by(AuditLog.timestamp)
             )
         ).scalars().all()
         assert len(logs) == 2

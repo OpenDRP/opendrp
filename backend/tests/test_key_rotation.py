@@ -178,7 +178,6 @@ class TestProductionValidationOfPreviousKeys:
             # these tests pass or fail on the machine rather than on the code.
             "REDIS_URL": "redis://127.0.0.1:6379/0",
             "DATABASE_URL": "postgresql://opendrp:str0ng-db-password@db:5432/opendrp",
-            "AUDIT_CHAIN_KEYS": "chain-key-for-tests-only-" * 3,
         }
         values.update(overrides)
         return Settings(**values)  # type: ignore[call-arg]

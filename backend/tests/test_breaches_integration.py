@@ -164,7 +164,7 @@ class TestOrphanBreachCleanup:
                 await db_session.execute(
                     select(AuditLog)
                     .where(AuditLog.action == "breach.orphans.cleaned")
-                    .order_by(AuditLog.seq.desc())
+                    .order_by(AuditLog.timestamp.desc())
                 )
             ).scalars()
         )

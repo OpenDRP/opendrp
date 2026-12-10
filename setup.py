@@ -91,7 +91,6 @@ GENERATED_KEYS = (
     "REDIS_PASSWORD",
     "JWT_SECRET_KEY",
     "ENCRYPTION_KEY",
-    "AUDIT_CHAIN_KEYS",
 )
 
 #: When a key is rotated, the value it replaces must stay *verifiable*: a JWT
@@ -103,7 +102,6 @@ GENERATED_KEYS = (
 ROTATION_PREVIOUS_KEY = {
     "JWT_SECRET_KEY": "JWT_PREVIOUS_SECRET_KEYS",
     "ENCRYPTION_KEY": "ENCRYPTION_PREVIOUS_KEYS",
-    "AUDIT_CHAIN_KEYS": "AUDIT_CHAIN_PREVIOUS_KEYS",
 }
 
 #: A copy of `app.core.config._INSECURE_SECRET_MARKERS`. It cannot be imported:
@@ -384,7 +382,7 @@ def generate_secret(key: str) -> str:
         # `cryptography`, so the wizard needs no third-party package — and
         # verified to decode to exactly 32 bytes before it is returned.
         return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
-    if key in {"JWT_SECRET_KEY", "AUDIT_CHAIN_KEYS"}:
+    if key == "JWT_SECRET_KEY":
         # The application requires at least 32 characters for the JWT secret.
         return secrets.token_urlsafe(48)
     return secrets.token_urlsafe(32)
@@ -672,16 +670,6 @@ def validate_values(values: Mapping[str, str]) -> List[Finding]:
                     "the moving `latest` tag is not allowed.",
                 )
             )
-
-    if production and not values.get("AUDIT_CHAIN_KEYS", "").strip():
-        findings.append(
-            Finding(
-                "error",
-                "AUDIT_CHAIN_KEYS must be set explicitly in production: a key "
-                "derived from ENCRYPTION_KEY would stop verifying the moment "
-                "that key was rotated, which reads exactly like tampering.",
-            )
-        )
 
     parent = parse_network(values.get("OPENDRP_NETWORK_SUBNET"))
     if values.get("OPENDRP_NETWORK_SUBNET", "").strip() and parent is None:

@@ -735,24 +735,8 @@ secret or recovery code.
 ### 7.2 The chain
 
 `app/core/audit_chain.py` chains each row: `entry_hash`, `prev_hash` and `key_id`
-are stored (`AUDIT_CHAIN_KEYS` with `AUDIT_CHAIN_PREVIOUS_KEYS` keeping an older key
-verifiable through a rotation), and a few detail keys are reserved — the chain
-markers and the transport marker — so a client-supplied `details` cannot forge
-them. Verification detects a deleted suffix or a deleted set of rows and refuses
-subsequent appends; the scheduled pass defaults to a full sweep of the retained
-chain with a persisted upper checkpoint and a fenced cursor, checks a bounded
-number of entries per run and resumes after a restart. Verification never repairs
-history: a chain that does not verify stays that way until an operator accounts for
-it, and `GET /api/v1/audit/integrity` reports the state the check left behind.
-
-Retention removes only a contiguous prefix that has already been archived,
-verified and receipted: `python -m scripts.audit_archive` exports the prefix with
-its manifest, a missing archive directory, a corrupt file, a revalidation mismatch
-or `AUDIT_RETENTION_HOLD` blocks the deletion, and the database holds the receipt.
-Local signatures are tamper-evidence, not write-once storage — a database rewritten
-in full, or an archive deleted along with its manifest, is only detectable against
-a copy kept off the host that holds the database, which is why the committed tip
-belongs somewhere else.
+Retention purges rows older than `AUDIT_RETENTION_DAYS` in bounded nightly batches,
+while the structured stdout copy can be shipped to a SIEM or external log store.
 
 ## 8. Where the rest is written down
 

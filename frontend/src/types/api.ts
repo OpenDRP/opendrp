@@ -1120,8 +1120,6 @@ export interface AuditLogRow {
   action: string;
   user_email?: string;
   user_id?: string;
-  seq?: number;
-  entry_hash?: string;
   actor_identity_source?: string;
   ip_address?: string;
   details?: Record<string, unknown>;
@@ -1133,30 +1131,6 @@ export interface AuditActionsCatalog {
   total?: number;
   actions?: string[];
   labels?: Record<string, string>;
-}
-
-/**
- * Where the audit chain stands, from `GET /audit/integrity`.
- *
- * Every number an operator acts on — the verified cursor, the retained range, the
- * archive's state — is read from here rather than guessed, which is why the whole
- * payload is typed instead of the four fields the page happens to render.
- */
-export interface AuditIntegrity {
-  full_verification: {
-    upper_seq: number;
-    cursor: number;
-    in_progress: boolean;
-    at: string | null;
-    failure_seq: number | null;
-    failure_reason: string | null;
-  };
-  committed: { through_seq: number; tip_hash: string | null };
-  archive: { configured: boolean; hold: boolean; last_seq: number | null; retired: boolean };
-  retained: { rows: number; first_seq: number; last_seq: number };
-  retired: { through_seq: number; tip_hash: string | null };
-  last_verification: { through_seq: number; at: string | null };
-  keys: { configured: number };
 }
 
 /** One queued alert delivery, as `GET /alerts/queue` lists it. */

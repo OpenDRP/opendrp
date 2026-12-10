@@ -45,8 +45,6 @@ _VALIDATORS: dict[str, str] = {
     "ENCRYPTION_KEY": "must be a valid Fernet key (import-time check); production refuses a shipped value",
     "ENCRYPTION_PREVIOUS_KEYS": "comma-separated, each must be a valid Fernet key",
     "JWT_PREVIOUS_SECRET_KEYS": "comma-separated; in production each needs `len >= 32` and no placeholder",
-    "AUDIT_CHAIN_KEYS": "comma-separated; production requires an explicit value (no derived fallback)",
-    "AUDIT_CHAIN_PREVIOUS_KEYS": "comma-separated, verify-only",
     "METRICS_TOKEN": "empty disables the endpoint; production needs `len >= 32` and no placeholder",
     "JWT_ALGORITHM": "allowlist HS256/HS384/HS512, upper-cased",
     "AUTH_COOKIE_SECURE": "production refuses `false`",
@@ -72,7 +70,6 @@ _VALIDATORS: dict[str, str] = {
     "ALERT_CONFIDENCE_DIRECT": "must stay above `ALERT_CONFIDENCE_DIGEST`",
     "HSTS_MAX_AGE": "must be positive when `HSTS_ENABLED`",
     "REPORTS_STORE_DIR": "resolved with `realpath`; every artifact read is contained by it",
-    "AUDIT_ARCHIVE_DIR": "empty blocks audit retirement instead of deleting unarchived rows",
 }
 
 #: A sentence a setting's effect needs beside its bounds. The bounds are rendered

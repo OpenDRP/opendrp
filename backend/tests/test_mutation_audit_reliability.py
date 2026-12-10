@@ -14,7 +14,7 @@ async def test_phishing_triage_rolls_back_with_unavailable_audit(client, db_sess
     identity = row.id
     async def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
-    monkeypatch.setattr("app.core.audit.prepare_entry", fail)
+    monkeypatch.setattr("app.core.audit._persist_audit_row", fail)
     response = await client.patch(f"/api/v1/phishing/threats/{identity}", headers=auth_headers_analyst, json={"status": "resolved"})
     assert response.status_code == 503
     await db_session.refresh(row)
@@ -28,7 +28,7 @@ async def test_module_toggle_rolls_back_with_unavailable_audit(client, db_sessio
     assert row.enabled
     async def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
-    monkeypatch.setattr("app.core.audit.prepare_entry", fail)
+    monkeypatch.setattr("app.core.audit._persist_audit_row", fail)
     response = await client.patch("/api/v1/modules/phishing", headers=auth_headers_admin, json={"enabled": False})
     assert response.status_code == 503
     await db_session.refresh(row)
@@ -51,7 +51,7 @@ async def test_manual_scan_admission_leaves_no_job_without_its_audit(client, db_
     async def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr("app.core.audit.prepare_entry", fail)
+    monkeypatch.setattr("app.core.audit._persist_audit_row", fail)
     response = await client.post("/api/v1/modules/exposure/scan", headers=auth_headers_analyst)
     assert response.status_code == 503
     assert (await db_session.execute(select(Job))).scalars().all() == []

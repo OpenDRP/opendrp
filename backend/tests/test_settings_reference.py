@@ -39,15 +39,12 @@ _TEMPLATE_GAPS = {
     # Same idea over REDIS_PASSWORD.
     "REDIS_URL",
     # Supplied by a volume mount in the shipped Compose stack, so the template must
-    # not override it; both are documented in docs/configuration.md instead.
+    # not override it; documented in docs/configuration.md instead.
     "REPORTS_STORE_DIR",
-    "AUDIT_ARCHIVE_DIR",
     # Set per service in docker-compose.yml (the API is 1, the workers carry their
     # own), and printed by `python setup.py --check` in the pool budget.
     "UVICORN_WORKERS",
-    # Retention switches and windows: the shipped defaults are the documented ones,
-    # and `AUDIT_RETENTION_HOLD` exists for an operator who is mid-investigation.
-    "AUDIT_RETENTION_HOLD",
+    # Retention windows: the shipped defaults are the documented ones.
     "ALERT_HISTORY_RETENTION_DAYS",
     # Internal pacing and diagnostics; nobody runs the stack differently by
     # changing either.
@@ -95,7 +92,7 @@ def test_the_template_gaps_are_exactly_the_reviewed_ones() -> None:
     assert set(sr.env_example_gaps()) == _TEMPLATE_GAPS
 
 
-@pytest.mark.parametrize("name", ["REPORTS_STORE_DIR", "AUDIT_ARCHIVE_DIR"])
+@pytest.mark.parametrize("name", ["REPORTS_STORE_DIR"])
 def test_the_two_paths_are_documented_even_though_the_template_omits_them(name: str) -> None:
     """The paths are read by the renderer's own gap check, and by an operator.
 

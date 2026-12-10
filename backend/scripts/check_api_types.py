@@ -109,7 +109,6 @@ SCHEMA_PAIRS: Mapping[str, str] = {
     "AlertChannelHealth": "AlertChannelHealth",
     "AlertChannelsHealthResponse": "AlertChannelsHealthResponse",
     "AuditActionsCatalog": "AuditActionsCatalog",
-    "AuditIntegrity": "AuditIntegrity",
     "AlertQueueSummary": "AlertQueueSummary",
     "ExposureObservation": "ExposureObservationResponse",
     "ExposureTriageResult": "ExposureTriageResponse",

@@ -78,7 +78,6 @@ class TestUserCRUD:
         )
         assert rows
         assert rows[-1].details.get("target_email") == "new.user@example.com"
-        assert rows[-1].entry_hash
 
     @pytest.mark.asyncio
     async def test_create_user_weak_password_422(self, client, auth_headers_admin):
@@ -234,7 +233,7 @@ class TestAuditFailClosedUserWrites:
         async def fail_chain(*args, **kwargs):
             raise RuntimeError("audit chain unavailable")
 
-        monkeypatch.setattr(audit_module, "prepare_entry", fail_chain)
+        monkeypatch.setattr(audit_module, "_persist_audit_row", fail_chain)
         response = await _create_user(client, auth_headers_admin, "audit-down@example.com")
         assert response.status_code == 503, response.text
         assert response.json()["code"] == "audit_unavailable"
@@ -254,7 +253,7 @@ class TestAuditFailClosedUserWrites:
         async def fail_chain(*args, **kwargs):
             raise RuntimeError("audit chain unavailable")
 
-        monkeypatch.setattr(audit_module, "prepare_entry", fail_chain)
+        monkeypatch.setattr(audit_module, "_persist_audit_row", fail_chain)
         refused = await client.delete(f"/api/v1/users/{target_id}", headers=auth_headers_admin)
         assert refused.status_code == 503, refused.text
         assert refused.json()["code"] == "audit_unavailable"
@@ -330,7 +329,6 @@ class TestPasswordResetSemantics:
         )
         assert rows
         assert rows[-1].details.get("refresh_families_revoked") == 1
-        assert rows[-1].entry_hash
 
     @pytest.mark.asyncio
     async def test_reactivation_clears_stale_lock(
@@ -401,7 +399,6 @@ class TestDeleteUser:
         )
         assert rows
         assert rows[-1].details.get("target_email") == "gone@example.com"
-        assert rows[-1].entry_hash
 
     @pytest.mark.asyncio
     async def test_delete_keeps_reports_and_sets_created_by_null(

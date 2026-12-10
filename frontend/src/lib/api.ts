@@ -5,7 +5,6 @@ import axios, {
 } from "axios";
 import type {
   AuditActionsCatalog,
-  AuditIntegrity,
   AuditLogRow,
   AlertQueueSummary,
   CleanupResult,
@@ -632,7 +631,6 @@ export const endpoints = {
   deleteUser: (id: string) => api.delete<void>(`/users/${id}`).then(() => ({})),
   listAuditLogs: (params: QueryParams) =>
     api.get<Paginated<AuditLogRow>>("/audit/logs", { params }).then((r) => r.data),
-  auditIntegrity: () => api.get<AuditIntegrity>("/audit/integrity").then((r) => r.data),
   alertQueue: () => api.get<AlertQueueSummary>("/alerts/queue").then((r) => r.data),
   listAuditActions: () => api.get<AuditActionsCatalog>("/audit/actions").then((r) => r.data),
   getSettings: () => api.get<SystemSettings>("/settings").then((r) => r.data),

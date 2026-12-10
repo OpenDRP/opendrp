@@ -314,7 +314,6 @@ class TestTheTokenIsHeldToTheSameBarAsEveryOtherSecret:
             "OPENDRP_VERSION": "0.2.0",
             "JWT_SECRET_KEY": "j" * 48,
             "ENCRYPTION_KEY": "Zm9yLXRlc3Qtb25seS1mZXJuZXQta2V5LXZhbHVlLXBhZGRlZA==",
-            "AUDIT_CHAIN_KEYS": "chain-key-for-tests-only-" * 3,
             "DATABASE_URL": "postgresql://opendrp:a-long-random-password@postgres:5432/opendrp",
             "REDIS_URL": "redis://:a-long-random-password@redis:6379/0",
             "TRUSTED_PROXY_IPS": "127.0.0.1,::1",

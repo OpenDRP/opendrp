@@ -104,24 +104,6 @@ CREATE TABLE assets (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE audit_archives (
-    first_seq bigint NOT NULL,
-    last_seq bigint NOT NULL,
-    content_hash character varying(64) NOT NULL,
-    manifest_name character varying(255) NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    retired_at timestamp with time zone
-);
-
-CREATE SEQUENCE audit_archives_first_seq_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE audit_archives_first_seq_seq OWNED BY audit_archives.first_seq;
-
 CREATE TABLE breach_catalogue (
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     source character varying(100) NOT NULL,
@@ -175,43 +157,13 @@ CREATE TABLE dns_security_observations (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE drp_audit_chain (
-    id smallint DEFAULT '1'::smallint NOT NULL,
-    retired_through_seq bigint DEFAULT '0'::bigint NOT NULL,
-    retired_tip_hash character varying(64),
-    last_verified_seq bigint DEFAULT '0'::bigint NOT NULL,
-    last_verified_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    committed_seq bigint DEFAULT '0'::bigint NOT NULL,
-    committed_tip_hash character varying(64),
-    full_verify_upper_seq bigint DEFAULT '0'::bigint NOT NULL,
-    full_verify_upper_hash character varying(64),
-    full_verify_cursor bigint DEFAULT '0'::bigint NOT NULL,
-    full_verify_cursor_hash character varying(64),
-    last_full_verified_at timestamp with time zone,
-    last_failure_seq bigint,
-    last_failure_reason character varying(64)
-);
-
-CREATE SEQUENCE drp_audit_logs_seq_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
 CREATE TABLE drp_audit_logs (
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     "timestamp" timestamp with time zone NOT NULL,
     user_id uuid,
     action character varying(120) NOT NULL,
     ip_address character varying(64) NOT NULL,
-    details json DEFAULT '{}'::json NOT NULL,
-    seq bigint DEFAULT nextval('drp_audit_logs_seq_seq'::regclass) NOT NULL,
-    entry_hash character varying(64) NOT NULL,
-    prev_hash character varying(64),
-    key_id smallint DEFAULT '0'::smallint NOT NULL
+    details json DEFAULT '{}'::json NOT NULL
 );
 
 CREATE TABLE drp_breaches (
@@ -551,8 +503,6 @@ CREATE TABLE users (
 -- Column defaults, primary keys and unique constraints
 -- ---------------------------------------------------------------------------
 
-ALTER TABLE ONLY audit_archives ALTER COLUMN first_seq SET DEFAULT nextval('audit_archives_first_seq_seq'::regclass);
-
 ALTER TABLE ONLY report_queue_control ALTER COLUMN id SET DEFAULT nextval('report_queue_control_id_seq'::regclass);
 
 ALTER TABLE ONLY alert_deliveries
@@ -561,17 +511,8 @@ ALTER TABLE ONLY alert_deliveries
 ALTER TABLE ONLY alert_recipient_state
     ADD CONSTRAINT alert_recipient_state_pkey PRIMARY KEY (key);
 
-ALTER TABLE ONLY audit_archives
-    ADD CONSTRAINT audit_archives_last_seq_key UNIQUE (last_seq);
-
-ALTER TABLE ONLY audit_archives
-    ADD CONSTRAINT audit_archives_pkey PRIMARY KEY (first_seq);
-
 ALTER TABLE ONLY dns_expiry_monitors
     ADD CONSTRAINT dns_expiry_monitors_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY drp_audit_chain
-    ADD CONSTRAINT drp_audit_chain_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY drp_findings
     ADD CONSTRAINT drp_findings_pkey PRIMARY KEY (id);
@@ -644,9 +585,6 @@ ALTER TABLE ONLY dns_expiry_monitors
 
 ALTER TABLE ONLY dns_security_observations
     ADD CONSTRAINT uq_dns_observation_source_key UNIQUE (source, observation_key);
-
-ALTER TABLE ONLY drp_audit_logs
-    ADD CONSTRAINT uq_drp_audit_logs_seq UNIQUE (seq);
 
 ALTER TABLE ONLY drp_connectors
     ADD CONSTRAINT uq_drp_connectors_name UNIQUE (name);
@@ -748,8 +686,6 @@ CREATE INDEX ix_dns_security_observations_subject_key ON dns_security_observatio
 CREATE INDEX ix_dns_security_observations_value_key ON dns_security_observations USING btree (lower(rtrim(TRIM(BOTH FROM value), '.'::text)));
 
 CREATE INDEX ix_drp_audit_logs_action ON drp_audit_logs USING btree (action);
-
-CREATE INDEX ix_drp_audit_logs_entry_hash ON drp_audit_logs USING btree (entry_hash);
 
 CREATE INDEX ix_drp_audit_logs_timestamp ON drp_audit_logs USING btree ("timestamp");
 

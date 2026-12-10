@@ -393,7 +393,6 @@ class TestAdministratorReset:
         assert rows[-1].details["target_user_id"] == str(other.id)
         assert rows[-1].details["was_enabled"] is True
         assert rows[-1].details["onboarding_required"] == ["mfa"]
-        assert rows[-1].entry_hash
         assert other.mfa_recovery_codes is None
         assert other.mfa_failed_attempts == 0
         assert other.mfa_locked_until is None

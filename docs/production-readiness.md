@@ -138,7 +138,6 @@ holds every file and each threshold below is still read from it.
 | `app/schemas/connector.py` | 91% |
 | `app/services/ingestion_service.py` | 93% |
 | `app/services/report_service.py` | 89% |
-| `app/services/tls_identity_service.py` | 96% |
 | `app/api/v1/routers/dns_security.py` | 97% |
 | `app/services/connector_credentials.py` | 80% |
 | `app/services/module_registry.py` | 97% |
@@ -156,9 +155,7 @@ holds every file and each threshold below is still read from it.
 | `app/services/scan_admission.py` | 90% |
 | `app/tasks/retention_tasks.py` | 96% |
 | `app/services/provider_quota.py` | 96% |
-| `app/services/audit_archive.py` | 92% |
 | `app/core/config.py` | 93% |
-| `app/tasks/integrity_tasks.py` | 97% |
 | `app/api/v1/routers/connectors.py` | 96% |
 | `app/api/v1/routers/phishing.py` | 97% |
 | `app/services/settings_service.py` | 95% |
@@ -167,7 +164,6 @@ holds every file and each threshold below is still read from it.
 | `app/tasks/user_tasks.py` | 97% |
 | `app/api/v1/routers/metrics.py` | 90% |
 | `app/core/metrics.py` | 85% |
-| `app/services/audit_verification.py` | 90% |
 | `app/services/dns_security_service.py` | 85% |
 | `app/services/source_observations.py` | 90% |
 | `app/services/ingestion_events.py` | 90% |
@@ -285,7 +281,7 @@ documented command. An item with nothing enforcing it does not belong here.
 | Gap | Closed by |
 |---|---|
 | No second factor | TOTP (`app/core/totp.py`, RFC 6238 — verified against the RFC's own test vectors in `tests/test_mfa.py`), enrolment and removal in `app/api/v1/routers/auth.py` (`/auth/mfa`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`), login enforcement with replay protection and the same lockout as a wrong password, Fernet-encrypted secrets, enrolment ending every other session in the same transaction (a refresh token minted before the factor cannot keep signing in without a code), an administrator recovery path (`POST /users/{id}/mfa/reset`, audited as `user.mfa.reset`) and a CLI path for a locked-out administrator (`manage_admin mfa-off`). The SPA asks for a code only after the API says it is required, so the endpoint is not an oracle for which accounts use MFA, and every role can enrol from **My security**. |
-| Rotating a key meant losing data or signing everyone out | `ENCRYPTION_KEY` + `ENCRYPTION_PREVIOUS_KEYS` (MultiFernet: newest encrypts, all decrypt) and `JWT_SECRET_KEY` + `JWT_PREVIOUS_SECRET_KEYS` (tokens signed with a retired secret keep verifying for as long as it is listed). `python -m scripts.rotate_keys` (`generate` with `--jwt` or `--audit-chain`, then `status`, then `rewrap`) makes the rotation a verifiable three-step procedure; `docs/upgrading.md#rotating-secrets` documents it. Tests: `tests/test_key_rotation.py`. |
+| Rotating a key meant losing data or signing everyone out | `ENCRYPTION_KEY` + `ENCRYPTION_PREVIOUS_KEYS` (MultiFernet: newest encrypts, all decrypt) and `JWT_SECRET_KEY` + `JWT_PREVIOUS_SECRET_KEYS` (tokens signed with a retired secret keep verifying for as long as it is listed). `python -m scripts.rotate_keys` (`generate` with optional `--jwt`, then `status`, then `rewrap`) makes the rotation a verifiable three-step procedure; `docs/upgrading.md#rotating-secrets` documents it. Tests: `tests/test_key_rotation.py`. |
 | Supply-chain and static analysis: dependencies audited, code never | A `bandit` gate at medium severity and confidence over `backend/app` and the `connectors/base`, `connectors/dnstwist`, `connectors/shodan` and `connectors/hibp` trees — the DNS Security, intelligence and endpoint workers are outside that scope — plus a `secrets` job that runs the gitleaks OSS binary over the **full history** (`fetch-depth: 0`) with a narrowly scoped `.gitleaks.toml`, and a CodeQL job that runs when the repository is public (`if: github.event.repository.visibility == 'public'`), because the analysis needs GitHub Advanced Security. Every action is pinned to a commit SHA, with Dependabot updating the pins. |
 | Images were only ever built locally | `release.yml` builds and pushes all eight images — the backend, the frontend, and the six connector images (`dnstwist`, `shodan`, `hibp`, `dns-security`, `intelligence`, and the one shared by both endpoint workers) — to GHCR on a `v*` tag with SBOM and provenance attestations, scans each image *before* the tags a release is known by exist — the build pushes a `<version>-candidate` tag, Trivy reads that digest, and the digest is then promoted to `<version>` and `latest`, so a failed scan leaves no tag Compose resolves — fails on an unfixed HIGH/CRITICAL finding, and verifies the tag against `app/__init__.py` before anything is published. |
 
@@ -308,7 +304,7 @@ covered almost everything:
 | One slow query could take the whole platform down | PostgreSQL-enforced `statement_timeout` (30 s), `lock_timeout` (5 s) and `idle_in_transaction_session_timeout` (60 s) set per connection, plus an asyncpg `command_timeout` deliberately *above* the server-side bound so the server is the one that cancels. The resulting `57014` is mapped to a `503` that says the database was busy rather than a `500` that says the query was wrong. Tests: `tests/test_database_limits.py`, `tests/test_config.py`. |
 | A report row was a path, and the download resolved it | `reports.file_path` holds an artifact *name*, containment is one shared implementation (`app/core/artifact_path.py`) used by the API, the sweep and the task, and a value that is not a bare name is refused and audited as `report.artifact.rejected` instead of being resolved. Tests: `tests/test_artifact_path.py`, `tests/test_reports_integration.py`. |
 | An operator-supplied destination was a free SSRF primitive | `app/core/outbound.py` refuses loopback, the cloud metadata address, multicast/link-local and this deployment's own networks for every destination the platform dials — SMTP host, Telegram, WHOIS — with an allowlist (`OUTBOUND_ALLOWED_HOSTS`) for the internal relay that is the normal case in a small company, and a `OUTBOUND_BLOCKED_CIDRS` that can only add. Refusals are audited as `outbound.blocked` with the resolved address. Tests: `tests/test_outbound_guard.py`. |
-| The audit trail was an ordinary table | Every entry carries an HMAC over its own five fields, the previous entry's hash and the fingerprint of the signing key, keyed from the environment (`AUDIT_CHAIN_KEYS`, never from the database it protects), with a unique monotonic `seq`. A nightly Celery task verifies incrementally and writes `audit.chain.verified` or `audit.chain.broken` into the trail itself, alerts the operator's own channels on a break, and never repairs what it finds. Retention records what it legitimately deleted, so housekeeping is distinguishable from a deletion. `GET /api/v1/audit/integrity` reports where the chain stands; `make verify-audit-chain` runs a pass now, `FULL=1` re-derives everything, `FILE=` checks an exported stream with no database at all. Tests: `tests/test_audit_chain.py`. |
+| Audit trail reliability | Every security-relevant action is written to the append-only `drp_audit_logs` table (bounded by `AUDIT_RETENTION_DAYS`) and simultaneously streamed as structured JSON to stdout for external SIEM / log-collector ingestion. Required mutations fail closed (`503 audit_unavailable`) when audit persistence is degraded. |
 | Enrolled MFA was not required MFA | `REQUIRE_MFA_FOR_ADMINS` (opt-in, default `false`) refuses an administrator with no enrolled factor, audited as `auth.mfa.required`. `/auth/mfa/*` stays reachable so the account can fix itself, and the SPA routes the operator to the onboarding page on that refusal rather than showing a permission error. Off by default because the recovery path is a person with host access, and a deployment must not be able to lock its own administrator out. The gate kept its own marker (`mfa_required`) and its own audit action deliberately — see the third and fourth rounds, which moved it to where it belongs without deleting either. Tests: `tests/test_mfa.py::TestEnforcementGate`, `tests/test_config.py::TestSecondFactorPolicy`, `tests/test_onboarding.py::TestTheDeploymentPolicyIsAStep`, `frontend/src/App.test.tsx`. |
 
 ### Security, third round: credentials somebody else chose
@@ -585,7 +581,7 @@ python scripts/check_docs_consistency.py
 bandit --quiet --severity-level medium --confidence-level medium -r backend/app connectors/base connectors/dnstwist connectors/shodan connectors/hibp
 
 # The audit hash chain, on a live instance (FULL=1 re-derives everything)
-make verify-audit-chain
+make health
 
 # Redis must refuse an unauthenticated client once the stack is up
 docker compose exec -T redis sh -c 'redis-cli ping'   # expects NOAUTH
@@ -694,12 +690,12 @@ inventory below lists:
 | **No Redis broker** | 1 | 4 | `tests/conftest.py::live_redis` is the only site: it pings `REDIS_URL` and skips with the reason when nothing answers, which is what the `SET NX` dedup and the real-broker quota gate in `tests/test_celery_boundary.py` and `tests/test_source_intelligence.py` see | The tooling stack (`make up-tools`), the `redis:7-alpine` service CI's `backend` job runs, and any reachable broker execute them for real; `REQUIRE_INTEGRATION=1` turns the skip back into a failure. `tests/test_broker_suites_gate.py` pins both halves. |
 | **No PostgreSQL for the integration suites** | 5 | 5 | five module-level guards: `tests/test_alembic_migrations.py`, `tests/test_asset_involvement_postgres.py`, `tests/test_dns_expiry_postgres.py` and `tests/test_users_rbac_postgres.py` need `INTEGRATION_MIGRATION_DATABASE_URL`; `tests/test_production_integrations.py` needs `INTEGRATION_DATABASE_URL` and `INTEGRATION_REDIS_URL` | The `production-integration` CI job, or those variables pointed at a scratch database; `tests/test_postgres_only_suites_gate.py` fails the build when that job stops selecting the suites or stops forbidding skips. |
 | **SQLite cannot test row locks** | 3 | 3 | `tests/test_auth_defense_in_depth.py::test_refresh_family_row_locking_serializes_concurrent_replays` and `tests/test_tier1_security.py::test_concurrent_replay_of_one_refresh_token_never_issues_two_successors` — two refreshes rotating at once — and `tests/test_users_read_paths.py::test_concurrent_admin_membership_changes_keep_one_active_admin`, the last administrator being demoted | Any PostgreSQL run: the files keep their SQLite cases and skip only the one whose correctness *is* the lock |
-| **No symlink privilege** | 3 | 4 | `tests/test_artifact_path.py::test_a_symlink_out_of_the_store_is_refused`, `tests/test_audit_archive_edges.py::_symlink` (two cases) and `tests/test_retention_tasks.py::test_rejects_a_symlink_that_leaves_the_store` | Linux CI, where `os.symlink` needs no elevation; these are the escape and symlink-refusal cases |
+| **No symlink privilege** | 2 | 2 | `tests/test_artifact_path.py::test_a_symlink_out_of_the_store_is_refused` and `tests/test_retention_tasks.py::test_rejects_a_symlink_that_leaves_the_store` | Linux CI, where `os.symlink` needs no elevation; these are the escape and symlink-refusal cases |
 | **Partial checkout** | 40 | 0 | every other gate test in the inventory below, each of which reads a script, the workflow, the Compose file or the connector SDK before it can answer its question, plus this page's own gate when the page is not mounted | A full checkout: CI runs the suite from one, while the test container mounts the backend subtree only — so these are the skips a container run reports and a local `pytest` run does not |
 | **No `git` binary** | 3 | 0 | the three scratch-repository tests in `tests/test_tracked_sources_gate.py` | Any host with `git` on `PATH`, which is every CI runner |
 | **No POSIX shell** | 1 | 0 | `tests/test_backup_scripts.py`, which runs `scripts/backup.sh` and `scripts/verify_restore.sh` under `sh` | Any Linux host or CI runner, and Windows with Git for Windows on `PATH`; the backup paths themselves are exercised in the `production-integration` job, which runs the scripts in `postgres:17-alpine` |
 | **The checkout root is the filesystem root** | 1 | 0 | `tests/test_release_image_matrix.py::test_matrix_paths_cannot_escape_the_repository`, which needs a checkout root that has a parent | A checkout below `/`: CI clones into a workspace directory, and only a mount whose root is `/` removes the parent |
-| **Total** | 57 | 16 | every site the suite can turn into a skip | — |
+| **Total** | 56 | 14 | every site the suite can turn into a skip | — |
 
 Those counts describe one host on one date, not the tree: a broker and PostgreSQL
 turn twelve of the sixteen into ordinary passes, and only the symlink group is
@@ -734,7 +730,6 @@ why.
 | `tests/test_tier1_security.py::test_concurrent_replay_of_one_refresh_token_never_issues_two_successors` | SQLite cannot test row locks | the same replay, where only the lock decides the outcome |
 | `tests/test_users_read_paths.py::test_concurrent_admin_membership_changes_keep_one_active_admin` | SQLite cannot test row locks | demoting the last administrator needs the advisory lock |
 | `tests/test_artifact_path.py::test_a_symlink_out_of_the_store_is_refused` | No symlink privilege | `os.symlink` needs elevation on this platform |
-| `tests/test_audit_archive_edges.py::_symlink` | No symlink privilege | the helper the two archive symlink cases call |
 | `tests/test_retention_tasks.py::test_rejects_a_symlink_that_leaves_the_store` | No symlink privilege | `os.symlink` needs elevation on this platform |
 | `tests/test_audit_map_gate.py` | Partial checkout | the staged-audit plan it reads is missing |
 | `tests/test_audit_register_gate.py` | Partial checkout | the finding register or the plans directory it reads is missing |

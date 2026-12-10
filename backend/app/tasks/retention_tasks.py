@@ -85,11 +85,6 @@ class PurgeResult:
     removed_artifacts: int = 0
     #: Paths outside the store directory, skipped rather than unlinked.
     outside_store_paths: list[str] = field(default_factory=list)
-    #: Highest audit-chain position this sweep deleted, and the last hash it
-    #: removed. Recorded on the chain state in the same transaction, so that the
-    #: deletion and the bookkeeping cannot disagree.
-    retired_through_seq: int = 0
-    retired_tip_hash: str | None = None
 
     @property
     def deleted_anything(self) -> bool:
@@ -122,9 +117,6 @@ async def purge_table(
     cutoff: datetime,
     batch_size: int,
     max_batches: int,
-    seq_column=None,
-    hash_column=None,
-    on_batch=None,
     key_column=None,
 ) -> PurgeResult:
     """Delete rows older than ``cutoff`` in bounded batches.
@@ -145,34 +137,7 @@ async def purge_table(
             .order_by(timestamp_column)
             .limit(batch_size)
         )
-        # The positions and hashes of the batch are read *before* the delete, so
-        # that a table which is part of the audit chain can record what it is
-        # about to retire in the same transaction that retires it. A separate
-        # transaction would be a crash window: rows deleted, watermark not moved,
-        # and the next verification reporting a breach that never happened.
-        if seq_column is not None:
-            batch_rows = (
-                await db.execute(
-                    select(seq_column, hash_column).where(primary_key.in_(subquery))
-                )
-            ).all()
-            if batch_rows:
-                result.retired_through_seq = max(
-                    [result.retired_through_seq]
-                    + [int(row[0]) for row in batch_rows if row[0] is not None]
-                )
-                signed = [
-                    (int(row[0]), str(row[1]))
-                    for row in batch_rows
-                    if row[0] is not None and row[1]
-                ]
-                if signed:
-                    highest = max(signed, key=lambda item: item[0])
-                    result.retired_tip_hash = highest[1]
-
         outcome = await db.execute(delete(model).where(primary_key.in_(subquery)))
-        if on_batch is not None and seq_column is not None:
-            await on_batch(db, result)
         await db.commit()
         deleted = int(outcome.rowcount or 0)
         if deleted == 0:
@@ -572,26 +537,17 @@ async def run_retention_sweep(
             table="drp_audit_logs", truncated=False
         )
     else:
-        from app.services.audit_archive import archive_prefix
+        from app.models.audit import AuditLog
 
         cutoff = moment - timedelta(days=settings.AUDIT_RETENTION_DAYS)
-        audit_result = PurgeResult(table="drp_audit_logs")
-        results["drp_audit_logs"] = audit_result
-        try:
-            for _ in range(settings.RETENTION_MAX_BATCHES_PER_RUN):
-                archived = await archive_prefix(db, cutoff=cutoff, limit=settings.RETENTION_BATCH_SIZE)
-                count = archived["deleted"]
-                if not count:
-                    break
-                audit_result.deleted_rows += count
-                audit_result.batches += 1
-                audit_result.retired_through_seq = archived["through_seq"]
-                audit_result.retired_tip_hash = archived["tip_hash"]
-            else:
-                audit_result.truncated = True
-        except (ValueError, OSError) as exc:
-            await db.rollback()
-            log.error("audit_archive_retention_blocked", error=type(exc).__name__)
+        results["drp_audit_logs"] = await purge_table(
+            db,
+            model=AuditLog,
+            timestamp_column=AuditLog.timestamp,
+            cutoff=cutoff,
+            batch_size=settings.RETENTION_BATCH_SIZE,
+            max_batches=settings.RETENTION_MAX_BATCHES_PER_RUN,
+        )
 
     if settings.REPORT_RETENTION_DAYS <= 0:
         results["reports"] = PurgeResult(table="reports")
@@ -721,17 +677,6 @@ async def _emit_sweep_audit(results: dict[str, PurgeResult]) -> None:
         # Visible in the audit trail as well as in the logs, because a sweep
         # that never finishes is indistinguishable from one that keeps up.
         details["truncated"] = True
-
-    # Where the hash chain's surviving history now starts. Published to the log
-    # stream as well as kept in the database: it is the value a verifier holding
-    # only the SIEM's copy of the audit trail needs in order to know which
-    # positions were retired on purpose.
-    audit_result = results.get("drp_audit_logs")
-    if audit_result is not None and audit_result.retired_through_seq:
-        details["chain"] = {
-            "retired_through_seq": audit_result.retired_through_seq,
-            "retired_tip_hash": audit_result.retired_tip_hash,
-        }
 
     async with AsyncSessionLocal() as session:
         await AuditLogger.emit(

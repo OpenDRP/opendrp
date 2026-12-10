@@ -1,5 +1,4 @@
 import uuid
-from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -28,12 +27,3 @@ async def test_operational_notification_survives_missing_channels(db_session):
     assert await dispatch_notification_events(db_session) == 0
     row = (await db_session.execute(select(IngestionEvent))).scalar_one()
     assert row.processed_at is None and row.next_attempt_at and row.last_error == "no_delivery_channel"
-
-
-@pytest.mark.asyncio
-async def test_truncated_database_cli_is_not_success(db_session, monkeypatch):
-    from app.core.audit_chain import ChainVerification
-    from scripts import verify_audit_chain
-    monkeypatch.setattr(verify_audit_chain, "verify", AsyncMock(return_value=ChainVerification(checked=1, through_seq=1, truncated=True)))
-    code = await verify_audit_chain._verify_database(full=True, since=None, max_rows=1, as_json=True)
-    assert code == 3

@@ -14,7 +14,7 @@ async def test_settings_update_rolls_back_when_audit_fails(client, db_session, a
     original = row.smtp_host
     async def unavailable(*args, **kwargs):
         raise RuntimeError("audit unavailable")
-    monkeypatch.setattr(audit, "prepare_entry", unavailable)
+    monkeypatch.setattr(audit, "_persist_audit_row", unavailable)
     response = await client.put("/api/v1/settings", headers=auth_headers_admin, json={"smtp_host": "smtp.example.com"})
     assert response.status_code == 503
     await db_session.refresh(row)

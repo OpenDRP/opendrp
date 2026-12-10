@@ -140,13 +140,10 @@ the last-admin invariant traced through both the API and the CLI.
 ### Wave B — evidence, ingestion, assets
 
 #### S3 — Audit trail, chain, archive, retention, logging
-**Surface:** `backend/app/core/audit.py`, `backend/app/core/audit_chain.py`,
+**Surface:** `backend/app/core/audit.py`,
 `backend/app/core/authorization_audit.py`, `backend/app/core/logging_config.py`,
 `backend/app/models/audit.py`, `backend/app/api/v1/routers/audit.py`,
-`backend/app/services/audit_archive.py`,
-`backend/app/services/audit_verification.py`,
-`backend/app/tasks/retention_tasks.py`,
-`backend/scripts/verify_audit_chain.py`, `backend/scripts/audit_archive.py` — 3,278 LOC.
+`backend/app/tasks/retention_tasks.py`.
 **Ask:** can a state change commit while its audit row fails, and does anything tell
 the operator? Does verification detect truncation, a middle deletion, and a suffix
 rewritten with an older key? Do `details` ever carry a password, a token, a provider
@@ -344,7 +341,7 @@ with a timestamp?
 #### S18 — Jobs, scheduler, reports, integrity
 **Surface:** `backend/app/services/job_service.py`, `backend/app/core/celery_app.py`,
 `backend/app/tasks/scheduler_tasks.py`, `backend/app/tasks/report_tasks.py`,
-`backend/app/tasks/integrity_tasks.py`, `backend/app/services/report_service.py`,
+`backend/app/services/report_service.py`,
 `backend/app/api/v1/routers/jobs.py`, `backend/app/api/v1/routers/reports.py`,
 `backend/app/models/job.py`, `backend/app/models/report.py`,
 `backend/app/schemas/job.py`, `backend/app/schemas/report.py`,

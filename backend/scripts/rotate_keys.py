@@ -11,7 +11,6 @@ Usage:
 
     python -m scripts.rotate_keys generate            # new Fernet key + .env lines
     python -m scripts.rotate_keys generate --jwt      # new JWT secret + .env lines
-    python -m scripts.rotate_keys generate --audit-chain  # new audit chain key + .env lines
     python -m scripts.rotate_keys status              # what each key currently reads
     python -m scripts.rotate_keys rewrap              # re-encrypt with the newest key
 
@@ -73,30 +72,7 @@ class StoredSecret:
     value: str
 
 
-def _generate(*, jwt: bool, audit_chain: bool = False) -> int:
-    if audit_chain:
-        new_value = secrets.token_urlsafe(48)
-        # `settings.audit_chain_keys` is the *merged* list the chain uses, so the
-        # raw fields are read here instead: what goes into the previous field is
-        # every key that was in force before, in the order it was in.
-        current = settings.AUDIT_CHAIN_KEYS
-        previous = settings.AUDIT_CHAIN_PREVIOUS_KEYS
-        field, previous_field = "AUDIT_CHAIN_KEYS", "AUDIT_CHAIN_PREVIOUS_KEYS"
-
-        merged = ", ".join(part for part in (current, previous) if part)
-        print("# Add both lines to .env, replacing AUDIT_CHAIN_KEYS:")
-        print(f"{field}={new_value}")
-        print(f"{previous_field}={merged}")
-        print()
-        print(
-            "# New entries are signed with the first key in AUDIT_CHAIN_KEYS; the\n"
-            "# rest only verify. There is nothing to re-encrypt: each entry records\n"
-            "# which key signed it. Run `make verify-audit-chain` with both keys in\n"
-            "# place before removing the old one — an entry whose key is gone cannot\n"
-            "# be distinguished from one somebody rewrote."
-        )
-        return 0
-
+def _generate(*, jwt: bool) -> int:
     if jwt:
         new_value = secrets.token_urlsafe(48)
         current = settings.JWT_SECRET_KEY
@@ -301,12 +277,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="generate a JWT signing secret instead of a Fernet encryption key",
     )
-    target.add_argument(
-        "--audit-chain",
-        action="store_true",
-        dest="audit_chain",
-        help="generate an audit chain signing key instead of a Fernet encryption key",
-    )
     subparsers.add_parser("status", help="report which configured key reads what")
     subparsers.add_parser("rewrap", help="re-encrypt stored secrets with the newest key")
 
@@ -318,7 +288,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "generate":
-        return _generate(jwt=args.jwt, audit_chain=args.audit_chain)
+        return _generate(jwt=args.jwt)
     if args.command == "status":
         import asyncio
 

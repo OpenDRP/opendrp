@@ -71,7 +71,6 @@ _PRODUCTION: dict[str, str] = {
     "OPENDRP_VERSION": "0.2.0",
     "JWT_SECRET_KEY": "j" * 48,
     "ENCRYPTION_KEY": "Zm9yLXRlc3Qtb25seS1mZXJuZXQta2V5LXZhbHVlLXBhZGRlZA==",
-    "AUDIT_CHAIN_KEYS": "chain-key-for-tests-only-" * 3,
     "DATABASE_URL": "postgresql://opendrp:a-long-random-password@postgres:5432/opendrp",
     "REDIS_URL": "redis://:a-long-random-password@redis:6379/0",
     "TRUSTED_PROXY_IPS": "127.0.0.1,::1",
@@ -116,9 +115,9 @@ def test_the_services_that_run_the_application_are_the_ones_carrying_app_env() -
 # The defect this rule was written for
 # ==============================================================================
 def test_the_scheduler_that_alone_drains_the_alert_queue_is_reported() -> None:
-    """`celery-beat` without `AUDIT_CHAIN_KEYS`, as it shipped in 0.1.0."""
+    """`celery-beat` without `ENCRYPTION_KEY` fails to boot in production."""
     beat = {
-        key: value for key, value in _PRODUCTION.items() if key != "AUDIT_CHAIN_KEYS"
+        key: value for key, value in _PRODUCTION.items() if key != "ENCRYPTION_KEY"
     }
     findings = _findings(
         _compose(
@@ -130,7 +129,7 @@ def test_the_scheduler_that_alone_drains_the_alert_queue_is_reported() -> None:
 
     assert len(findings) == 1, findings
     assert "celery-beat" in findings[0]
-    assert "AUDIT_CHAIN_KEYS" in findings[0]
+    assert "ENCRYPTION_KEY" in findings[0]
     # The message has to name the symptom, because the container itself reports
     # nothing but a restart count.
     assert "restarts" in findings[0]
@@ -144,14 +143,14 @@ def test_two_missing_settings_are_both_named() -> None:
                 {
                     key: value
                     for key, value in _PRODUCTION.items()
-                    if key not in {"AUDIT_CHAIN_KEYS", "TRUSTED_PROXY_IPS"}
+                    if key not in {"ENCRYPTION_KEY", "TRUSTED_PROXY_IPS"}
                 },
             )
         )
     )
 
     assert len(findings) == 1
-    assert "AUDIT_CHAIN_KEYS" in findings[0]
+    assert "ENCRYPTION_KEY" in findings[0]
     assert "TRUSTED_PROXY_IPS" in findings[0]
 
 
@@ -192,7 +191,6 @@ def test_the_required_list_is_exactly_the_documented_set() -> None:
         "REDIS_URL",
         "JWT_SECRET_KEY",
         "ENCRYPTION_KEY",
-        "AUDIT_CHAIN_KEYS",
         "TRUSTED_PROXY_IPS",
     }
 
