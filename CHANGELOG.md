@@ -11,6 +11,13 @@ with it.
 
 ## [Unreleased]
 
+### Security
+
+- **Connector SDK Supply-Chain Lockfile Pinning (OWASP A06)**:
+  - Added hash-locked `connectors/base/requirements.txt` pinning all runtime dependencies (`httpx`, `structlog`, and transitive deps) and the `setuptools` build backend with SHA-256 digests matching the existing connector locks.
+  - Updated all 17 connector Dockerfiles (`connectors/*/Dockerfile`) to install `/opt/sdk-requirements.txt` with `pip install --require-hashes` and then install `/opt/sdk` with `--no-deps --no-build-isolation`, eliminating unpinned PyPI resolution during image builds.
+  - Extended `scripts/check_dependency_sources.py` and `backend/tests/test_dependency_sources_gate.py` to enforce hash-locked SDK installation across all connector Dockerfiles.
+
 ## [0.7.2] - 2026-12-10
 
 ### Security

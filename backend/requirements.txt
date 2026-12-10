@@ -12,9 +12,10 @@
 # package fails the build instead of being installed quietly. The comments below
 # each pin are the reason it is pinned; keep them when you regenerate.
 #
-# The connector SDK is deliberately absent: it is installed from the build
-# context with its own `pip install /opt/sdk` line, because hash-checking mode
-# cannot hash a directory.
+# The connector SDK directory is deliberately absent: hash-checking mode cannot
+# hash a directory. Its runtime dependencies and its build backend are locked in
+# `connectors/base/requirements.txt` instead, installed with `--require-hashes`
+# before the SDK itself goes in with `pip install --no-deps --no-build-isolation`.
 # ==============================================================================
 
 aiodns==3.6.1 \

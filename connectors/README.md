@@ -979,7 +979,9 @@ if __name__ == "__main__":
     MyConnector().main()
 ```
 
-2. Add a Dockerfile copying `connectors/base` (see existing connectors).
+2. Add a Dockerfile that installs `connectors/base/requirements.txt` with
+   `--require-hashes`, copies `connectors/base`, and installs `/opt/sdk` with
+   `--no-deps --no-build-isolation` (see existing connectors).
 3. Add a compose service with `CONNECTOR_NAME=<name>`, the matching
    `CONNECTOR_TYPE`, and the manifest variables above (`CONNECTOR_JOB_TYPE`,
    `CONNECTOR_FINDING_KIND`, `CONNECTOR_ASSET_TYPES`, `CONNECTOR_CONFIG_SCHEMA`).

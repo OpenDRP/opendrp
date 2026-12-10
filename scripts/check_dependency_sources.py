@@ -101,6 +101,41 @@ _DIRECT_REF = re.compile(r"^[A-Za-z0-9._-]+\s+@\s+file://\S+$")
 #: backslash that continues the block to the next digest.
 _HASH_LINE = re.compile(r"^--hash=sha256:[0-9a-f]{64}(?:\s*\\)?$")
 
+
+def check_connector_dockerfiles(root: Path) -> List[str]:
+    """Ensure every connector Dockerfile installs the SDK using its hash-locked requirements."""
+    failures: List[str] = []
+    connectors_dir = root / "connectors"
+    if not connectors_dir.is_dir():
+        return failures
+    for dockerfile in sorted(connectors_dir.glob("*/Dockerfile")):
+        rel = dockerfile.relative_to(root).as_posix()
+        try:
+            lines = dockerfile.read_text(encoding="utf-8").splitlines()
+        except OSError as exc:
+            failures.append(f"{rel}: cannot read ({exc})")
+            continue
+        reqs_line: int | None = None
+        sdk_line: int | None = None
+        for number, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if "pip install" not in stripped:
+                continue
+            if "/opt/sdk-requirements.txt" in stripped and "--require-hashes" in stripped:
+                reqs_line = number
+            if "/opt/sdk" in stripped and "/opt/sdk-requirements.txt" not in stripped:
+                sdk_line = number
+                if "--no-deps" not in stripped or "--no-build-isolation" not in stripped:
+                    failures.append(
+                        f"{rel}:{number}: `/opt/sdk` must be installed with "
+                        "`--no-deps --no-build-isolation` after `--require-hashes -r /opt/sdk-requirements.txt`"
+                    )
+        if sdk_line is not None and (reqs_line is None or reqs_line >= sdk_line):
+            failures.append(
+                f"{rel}:{sdk_line}: missing hash-locked `pip install --require-hashes -r /opt/sdk-requirements.txt` before `/opt/sdk`"
+            )
+    return failures
+
 def check_pyproject(source: str) -> List[str]:
     failures: List[str] = []
     for number, line in enumerate(source.splitlines(), start=1):
@@ -190,6 +225,8 @@ def check(root: Path) -> List[str]:
                 relative, source, require_hashes=require_hashes
             )
         )
+
+    failures.extend(check_connector_dockerfiles(root))
 
     return failures
 

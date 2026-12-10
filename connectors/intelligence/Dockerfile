@@ -13,8 +13,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY connectors/base/requirements.txt /opt/sdk-requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /opt/sdk-requirements.txt
 COPY connectors/base /opt/sdk
-RUN pip install --no-cache-dir /opt/sdk
+RUN pip install --no-cache-dir --no-deps --no-build-isolation /opt/sdk
 COPY connectors/intelligence/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r /app/requirements.txt
 COPY connectors/intelligence/main.py connectors/intelligence/providers.py /app/
