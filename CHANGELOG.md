@@ -11,6 +11,17 @@ with it.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-10
+
+### Fixed
+
+- **UI Polish (1280×800)**:
+  - Adjusted `PhishingPage` filter bar grid (`lg:grid-cols-3 2xl:grid-cols-6`) so search placeholders and sort labels no longer clip at `1280px`.
+  - Added `minTickGap={24}` to the Dashboard 30-day timeline X-axis to prevent date label overlap, and `maxBarSize={64}` to the Phishing detection source bar chart so a single source no longer stretches across the full width.
+  - Widened the `Observed` timestamp column (`minWidth: 175`, `whitespace-nowrap`) in `AssetDetailPage` findings table to prevent rightmost digit clipping.
+- **Documentation Sync**:
+  - Updated `README.md` and `docs/*.md` (`configuration.md`, `demo-deployment.md`, `deployment.md`, `description.md`, `observability.md`, `production-readiness.md`, `project-map.md`, `security.md`, `upgrading.md`) to remove remaining prose references to the retired `celery-worker-alerts` container, cryptographic audit hash chain (`AUDIT_CHAIN_KEYS`/`verify_audit_chain`), and `TLS_CERTIFICATE_RETENTION_DAYS`/`tls_identity_service.py`.
+
 ## [0.7.0] - 2026-12-10
 
 ### Removed

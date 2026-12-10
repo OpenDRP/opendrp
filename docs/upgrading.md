@@ -43,7 +43,7 @@ compared with the release.
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.7.0
+OPENDRP_VERSION=0.7.1
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always
@@ -106,7 +106,7 @@ step that makes the migration a single, unambiguous event.
 ### 2. Set the target version
 
 ```dotenv
-OPENDRP_VERSION=0.7.0
+OPENDRP_VERSION=0.7.1
 ```
 
 ### 3. Start the new images
@@ -118,8 +118,8 @@ docker compose -f docker-compose.yml pull
 ```
 
 A source installation builds the images from the tree instead. This checkout is
-one: 0.7.0 declares its version, and the images a `pull` would fetch for it come
-from the release run on tag `v0.7.0`, so `make up` is what builds and starts the
+one: 0.7.1 declares its version, and the images a `pull` would fetch for it come
+from the release run on tag `v0.7.1`, so `make up` is what builds and starts the
 stack here.
 
 ```bash
@@ -937,9 +937,10 @@ the client's.
 
 ## The audit chain key
 
-The audit trail is hash-chained: every entry carries an HMAC over its own
-fields and the previous entry's hash, so an edit, a deletion or an insertion
-anywhere in the stored history is detectable by recomputing the chain. The key is
+The audit trail is stored in the append-only `drp_audit_logs` table (bounded by
+`AUDIT_RETENTION_DAYS`) and streamed as structured JSON to stdout for external
+SIEM ingestion. (The cryptographic hash chain and `AUDIT_CHAIN_KEYS` were
+retired in `v0.7.1`.)
 the whole point — without it, anyone who can write to the audit table can also
 recompute what they changed — so in production it comes from the environment and
 is required at startup.
@@ -1323,9 +1324,6 @@ environment by every process that connects.
    widest blast radius.
 2. `ENCRYPTION_KEY` — every stored alert secret, provider key and enrolled
    authenticator secret is readable with it.
-3. `AUDIT_CHAIN_KEYS` — an attacker holding it can rewrite history and make it
-   verify, which is the one property the trail is supposed to have; rotate it
-   before deciding the incident is over.
 4. Connector tokens, one at a time.
 5. Provider API keys, at the provider.
 6. `POSTGRES_PASSWORD`, last: it is the one that requires recreating the

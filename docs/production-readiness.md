@@ -495,8 +495,8 @@ is about what the toolchain was allowed to hide rather than about the bug itself
     rewrite history and re-sign it, and the pass will hold. What the chain makes
     expensive is the case it is meant to cover: an insider with database access
     only, a `psql` clean-up, a restore of a partial table. The independent witness
-    is the SIEM's copy of the stdout stream — `verify_audit_chain --ndjson FILE=`
-    checks it — which is why the two are worth keeping in different accounts.
+    is the SIEM's copy of the stdout stream, which is why the two are worth keeping
+    in different accounts.
 14. **The chain key is not recoverable, and dropping it is silent.** Retiring a
     key from `AUDIT_CHAIN_PREVIOUS_KEYS` while entries it signed are still
     retained makes those entries unverifiable, which is reported as
@@ -580,7 +580,7 @@ python scripts/check_version_consistency.py
 python scripts/check_docs_consistency.py
 bandit --quiet --severity-level medium --confidence-level medium -r backend/app connectors/base connectors/dnstwist connectors/shodan connectors/hibp
 
-# The audit hash chain, on a live instance (FULL=1 re-derives everything)
+# Check stack health on a live instance
 make health
 
 # Redis must refuse an unauthenticated client once the stack is up
@@ -637,7 +637,7 @@ docker compose exec -T backend python -m scripts.manage_admin onboarding-off -e 
 # 2. The alert dispatcher runs on the `alerts` queue, so that worker has to be up
 #    for the last assertion: a stack without one queues notifications nothing
 #    drains.
-docker compose up -d celery-worker-alerts
+docker compose up -d celery-worker
 
 # 3. The run itself. `E2E_METRICS_TOKEN` is the one the stack was raised with,
 #    because the alert-queue assertion reads the queue the way an operator's

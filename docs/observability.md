@@ -20,7 +20,7 @@ Concretely, this means:
 |---|---|---|
 | `backend` (FastAPI/uvicorn) | container stdout | one JSON object per line (structlog), except uvicorn's own access/error lines, which are plain text |
 | `backend` → audit | container stdout **and** `drp_audit_logs` | JSON with exactly five fields (below) |
-| `celery-worker`, `celery-worker-alerts`, `celery-beat` | container stdout | same JSON shape via structlog; Celery's own lines are plain text |
+| `celery-worker`, `celery-beat` | container stdout | same JSON shape via structlog; Celery's own lines are plain text |
 | `connector-*` | container stdout | one JSON object per line; `CONNECTOR_LOG_LEVEL` is read by the connector SDK, but neither it nor `LOG_LEVEL` is in `.env.example` or passed to a connector container by Compose, so every connector line is `INFO` until an operator sets the variable on the service itself |
 | `frontend` (nginx) | container stdout | plain text, `log_format main` |
 
@@ -60,29 +60,15 @@ Two properties are enforced by tests rather than by convention:
 background tasks), and in that case `ip_address` carries an `internal:` prefix
 naming the producer (`internal:celery-beat`, `internal:celery`).
 
-Four keys inside `details` are reserved — a caller cannot set them, and the writer
-rewrites them after the entry is built. Three belong to the hash chain, and
-`verify_audit_chain --ndjson` checks a stream using them:
-
-| Key | What it is |
-|---|---|
-| `audit_hash` | the HMAC over this entry's five fields and `audit_prev_hash`, keyed by `AUDIT_CHAIN_KEYS` |
-| `audit_prev_hash` | the hash of the previous signed entry — the link |
-| `audit_key_id` | the fingerprint of the key that signed this entry, so a stream that spans a key rotation stays verifiable |
-
-They are added *after* the entry is hashed and are excluded when the verifier
-recomputes it, which is why they can live in `details` without breaking the five
-fields. The database row carries the same values in columns (`entry_hash`,
-`prev_hash`, `key_id`), so the two copies of one event can be compared without
-guessing which key was in force at the time.
-
-The fourth reserved key is `audit_persisted`: the transport marker that says
-whether the database copy of this event was written. The stdout line always
-carries it and the database row never does — it is stripped from the canonical
-payload so a caller cannot forge it — so a line reading `"audit_persisted":
-false` is the signature of an audit write that failed, which is exactly the case
-the trail must not lose. One further key is added for the writer's own use on an
-event a person caused: `actor_email` snapshots the actor's address as it stood
+One key inside `details` is reserved — a caller cannot set it, and the writer
+rewrites it after the entry is built: `audit_persisted`, the transport marker
+that says whether the database copy of this event was written. The stdout line
+always carries it and the database row never does — it is stripped from the
+stored payload so a caller cannot forge it — so a line reading
+`"audit_persisted": false` is the signature of an audit write that failed, which
+is exactly the case the trail must not lose. One further key is added for the
+writer's own use on an event a person caused: `actor_email` snapshots the actor's
+address as it stood
 at the time, and the audit API reports `actor_identity_source: "snapshot"` for a
 row that carries it, which is what keeps a trail readable after an account is
 renamed or deleted.
@@ -429,7 +415,7 @@ recent history without a round trip to the SIEM.
 | `GET /api/v1/health` | the API process is up; deliberately dependency-free |
 | `GET /api/v1/ready` | PostgreSQL and Redis are reachable |
 | `GET /api/v1/connectors/health` | connector liveness; `CONNECTOR_HEALTH_STALE_AFTER_SECONDS` (default 120) bounds silence. `online` and the `degraded`/`unknown` health states use the same UTC heartbeat threshold; stored naive timestamps are interpreted as UTC. The two are not synonyms: `health` is the overall verdict and reports a provider error as `failed`, while `online` stays true if that worker still checks in — which is why the DNS page gates its Rescan on `online`, and the dashboard card prints `online` beside `last_seen_at`. The same response carries what the worker last declared about its provider credentials — `credentials_configured`, `credential_state` (`valid`/`invalid`/`unsupported`/`unknown`, a closed vocabulary) and `provider_error` (a fixed list) with `checked_at` — plus `last_success_at`/`last_success_age_seconds`, when collection last completed. The derived fields are served to every role; the raw `readiness` document is administrator-only |
-| `docker compose ps` | container healthchecks: `backend`/`frontend` by HTTP, `celery-worker` and `celery-worker-alerts` by broker round trip, `celery-beat` and the connectors by liveness file, `backup` by dump age |
+| `docker compose ps` | container healthchecks: `backend`/`frontend` by HTTP, `celery-worker` by broker round trip, `celery-beat` and the connectors by liveness file, `backup` by dump age |
 | `audit.retention.purged` with `truncated: true` | the sweep is not keeping up; raise `RETENTION_MAX_BATCHES_PER_RUN` or shorten retention |
 | `report.generate.abandoned` | a report had been `generating` for twice the generation timeout with no worker behind it, so the sweep returned it to `failed`; `details.report_ids` names the first fifty. One is a killed worker or a lost message; a row of them means the report queue or the worker pool is being lost, and until they were repaired they counted against `REPORT_QUEUE_MAX_PENDING` |
 | `GET /api/v1/audit/logs` | paginated append-only audit trail (admin-only) |
@@ -625,7 +611,7 @@ alert that does not is an alert that gets muted.
 | Alert | Expression | What it means, and what to do |
 |---|---|---|
 | A delivery nobody can call | `opendrp_alert_deliveries{status="ambiguous"} > 0` for 15m | A send whose acceptance is unknown is holding that recipient. Reconcile it against the provider's log, then release the recipient with `POST /api/v1/alerts/recipients/{key}/release` ([README.md](../README.md#alerts-settings-and-retention) is the operator's view of that queue); the hold would otherwise end by itself after `ALERT_RECIPIENT_HOLD_SECONDS` |
-| The queue is not draining | `opendrp_alert_deliveries_oldest_pending_seconds > 300` | `celery-worker-alerts` or `celery-beat` is not running: the scheduler is what enqueues the drain. `docker compose ps`, then that worker's logs |
+| The queue is not draining | `opendrp_alert_deliveries_oldest_pending_seconds > 300` | `celery-worker` or `celery-beat` is not running: the scheduler is what enqueues the drain. `docker compose ps`, then that worker's logs |
 | A recipient is held | `opendrp_alert_recipients_held > 0` | Notifications are not reaching that recipient. Same reconciliation as the row above |
 | A connector went quiet | `opendrp_connector_silence_seconds > 2 * CONNECTOR_HEALTH_STALE_AFTER_SECONDS` (240s at the default 120) | That container is not reporting: restarts, credential or network. It is excluded from scans while silent, so the coverage gap is real |
 | A job is stuck | `opendrp_jobs_oldest_running_seconds > 2 * CONNECTOR_JOB_LEASE_SECONDS` (360s at the default 180) | The lease should have been reclaimed; check `connectors/jobs` for the job and the worker's log. `opendrp_jobs{status="error"}` climbing alongside it says the retries are being exhausted |
@@ -648,7 +634,7 @@ becoming unverifiable.
 | Config drift | `settings.update`, `connector.config.updated`, `connector.token.rotated/revoked`. A `settings.update` row carries `details.changes` — each field that really changed with `from` and `to` — and `updated_fields`, which is the sorted key list of that map, not the submitted form; a credential reads `set`/`unset` instead of a value. `module.updated` carries the same `changes` map for a rename, a redescription and an enable/disable |
 | Exfiltration by readers | `audit.log.view` or `report.download` volume from one `user.id` |
 | Trail maintenance | `audit.retention.purged` outside the nightly window, or with an unexpected `deleted_rows` |
-| Audit trail rewritten | `audit.chain.broken` — the highest-severity rule in this list. The verification task runs nightly and on demand; a pass that does not hold means stored audit rows no longer hash-chain. Read `details.first_broken_seq` and `details.reason`, then compare that position against this index's copy of the stream before touching the database |
+| Audit persistence degraded | `audit_persisted: false` in the stdout stream or `opendrp_audit_persistence_degraded == 1` — audit writes are failing against PostgreSQL and required mutations are being refused (`503 audit_unavailable`). Check PostgreSQL health and backend logs. |
 | Verification stopped running | no `audit.chain.verified` for more than 25 h: the check is only worth as much as its schedule |
 | A role was asked for and refused | `authz.denied` — an authenticated account reached a route its role does not hold. `details.required` names the capability, `details.role` the account's role, `details.path`/`details.method` the route. It is written **once per account, method and route per five-minute window**, so a script looping on a `403` is one row rather than a flood: count distinct `details.path` values, not rows. A second factor refused by policy is still `auth.mfa.required` rather than this action |
 | Second factor bypassed | `auth.mfa.required` — an account whose role the deployment requires a factor from was refused a route while it had none enrolled (`REQUIRE_MFA_ROLES`, or `REQUIRE_MFA_FOR_ADMINS` for administrators; `details.reason == "require_mfa"`). Since the policy became a step of the credential gate this fires on *any* route rather than on admin routes only, so a handful of rows around one login is the normal shape of an administrator who has just signed in and is being sent to the enrolment page; a sustained run of them is a client that is not the application, or one being driven past the page. Adjacent to the login that produced it, either way, this is the shape of a stolen admin password |

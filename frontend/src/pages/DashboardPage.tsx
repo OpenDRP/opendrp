@@ -634,6 +634,7 @@ export default function DashboardPage() {
                       <XAxis
                         dataKey="date"
                         fontSize={11}
+                        minTickGap={24}
                         tickFormatter={(value: string, index: number) =>
                           index === 0 ? value : String(value).slice(5)
                         }
@@ -738,7 +739,7 @@ export default function DashboardPage() {
                     <XAxis dataKey="source" fontSize={11} tickFormatter={(value) => detectionSourceLabel(String(value))} />
                     <YAxis fontSize={11} />
                     <Tooltip labelFormatter={(value) => detectionSourceLabel(String(value))} />
-                    <Bar dataKey="count" fill="hsl(var(--primary))" name="Findings" />
+                    <Bar dataKey="count" fill="hsl(var(--primary))" name="Findings" maxBarSize={64} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

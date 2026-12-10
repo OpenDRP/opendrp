@@ -291,7 +291,6 @@ Each API process owns its own pool, and `postgres` is started with
 ```text
 API workers x (DB_POOL_SIZE + DB_MAX_OVERFLOW)   = UVICORN_WORKERS x 30
 + worker pool (celery-worker)                     = 30
-+ alerts pool (celery-worker-alerts)              = 30
 + beat pool (celery-beat)                         = 30
 + maintenance headroom                            = 20
 ```

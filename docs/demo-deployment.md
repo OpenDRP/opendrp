@@ -4,7 +4,8 @@ This guide configures a small single-node VPS (**1 vCPU, 1 GB RAM, 20 GB SSD**) 
 
 ## Why a dedicated overlay is used
 
-The default production Compose file caps 12+ containers at ~7.5 GiB aggregate limits and runs three separate Celery processes (`celery-worker`, `celery-worker-alerts`, `celery-beat`). On a 1 GB RAM VPS, `docker-compose.demo.yml` layers on top of `docker-compose.yml` to:
+The default SMB Compose file caps 8 containers at ~5.88 GiB aggregate limits and runs
+two Celery processes (`celery-worker` and `celery-beat`). On a 1 GB RAM VPS, `docker-compose.demo.yml` layers on top of `docker-compose.yml` to:
 
 - consolidate Celery Beat + `default,reports,alerts` queues into a single `celery-worker` process (saving ~205 MiB RAM);
 - tune PostgreSQL (`shared_buffers=32MB`, `max_connections=40`, `192m` cap) and Redis (`--maxmemory 48mb`, `64m` cap);
@@ -65,7 +66,7 @@ Ensure `APP_ENV=production`, `CORS_ORIGINS=["https://demo.opendrp.dev"]`, `CANON
 
 ## 3. Initial Stack Setup & Demo Viewer Account
 
-Switch to `deploy`, copy `.env.example` to `/opt/opendrp/.env`, fill in secrets (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `AUDIT_CHAIN_KEYS`, plus optional `SHODAN_API_KEY` and `HIBP_API_KEY`), and start the stack once:
+Switch to `deploy`, copy `.env.example` to `/opt/opendrp/.env`, fill in secrets (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, plus optional `SHODAN_API_KEY` and `HIBP_API_KEY`), and start the stack once:
 
 ```bash
 su - deploy

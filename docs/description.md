@@ -734,7 +734,7 @@ secret or recovery code.
 
 ### 7.2 The chain
 
-`app/core/audit_chain.py` chains each row: `entry_hash`, `prev_hash` and `key_id`
+`app/core/audit.py` writes each row to `drp_audit_logs` and streams structured JSON to stdout.
 Retention purges rows older than `AUDIT_RETENTION_DAYS` in bounded nightly batches,
 while the structured stdout copy can be shipped to a SIEM or external log store.
 
