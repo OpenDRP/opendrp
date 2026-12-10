@@ -11,6 +11,8 @@ with it.
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-10
+
 ### Security
 
 - **Connector SDK Supply-Chain Lockfile Pinning (OWASP A06)**:
