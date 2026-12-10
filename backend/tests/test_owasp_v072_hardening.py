@@ -258,12 +258,19 @@ def test_outbound_ssrf_cgnat_ula_strict_and_pinned_url():
     assert classify_address("fd00::1") == "blocked_network"
     # 6to4 embedding 127.0.0.1 -> 2002:7f00:0001::1
     assert classify_address("2002:7f00:0001::1") == "blocked_network"
+    # Teredo embedding 127.0.0.1 (XORed with 0xffffffff -> 80ff:fffe)
+    assert classify_address("2001:0000:4136:e378:8000:63bf:80ff:fffe") == "blocked_network"
 
     with pytest.raises(OutboundBlocked):
         ensure_allowed("https://100.64.1.5/hook", strict=True)
 
     with pytest.raises(OutboundBlocked):
         ensure_allowed("https://[fd12:3456:789a::1]/hook", strict=True)
+
+    with patch("app.core.outbound.resolve_addresses", return_value=()):
+        with pytest.raises(OutboundBlocked) as exc_info:
+            ensure_allowed("unresolvable.invalid", strict=True)
+        assert exc_info.value.reason == "dns_unavailable"
 
     pinned_url, headers, extensions = build_pinned_url(
         "https://hooks.example.com:8443/notify?a=1",
@@ -272,3 +279,124 @@ def test_outbound_ssrf_cgnat_ula_strict_and_pinned_url():
     assert pinned_url == "https://93.184.216.34:8443/notify?a=1"
     assert headers == {"Host": "hooks.example.com:8443"}
     assert extensions == {"sni_hostname": b"hooks.example.com"}
+
+    # Fallback branches and IPv6 + HTTP pinning
+    assert build_pinned_url("https://hooks.example.com/x", ()) == (
+        "https://hooks.example.com/x",
+        {},
+        None,
+    )
+    assert build_pinned_url("https://hooks.example.com/x", ("not-an-ip",)) == (
+        "https://hooks.example.com/x",
+        {},
+        None,
+    )
+    assert build_pinned_url("/relative/path", ("93.184.216.34",)) == (
+        "/relative/path",
+        {},
+        None,
+    )
+    v6_url, v6_headers, v6_ext = build_pinned_url(
+        "http://hooks.example.com/hook", ("2001:db8::1",)
+    )
+    assert v6_url == "http://[2001:db8::1]/hook"
+    assert v6_headers == {"Host": "hooks.example.com"}
+    assert v6_ext is None
+
+
+@pytest.mark.asyncio
+async def test_auth_public_endpoints_rate_limits_and_oidc_role_sync(
+    client, db_session, monkeypatch, test_admin, test_viewer
+):
+    from datetime import timedelta
+
+    from app.api.v1.routers.auth import _resolve_oidc_redirect_uri
+    from app.core.request_rate_limit import RequestRateLimiter
+    from app.core.security import create_access_token
+
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "OIDC_ISSUER_URL", "https://idp.example.com")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_ID", "opendrp-client")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_SECRET", "opendrp-secret")
+    monkeypatch.setattr(settings, "OIDC_REDIRECT_URI", "")
+
+    # _resolve_oidc_redirect_uri prefers public_origin(), falling back to request.base_url
+    fake_req = MagicMock()
+    fake_req.base_url = "https://fallback.example.com/"
+    with patch("app.services.invitations.public_origin", return_value="https://drp.example.com"):
+        assert _resolve_oidc_redirect_uri(fake_req) == "https://drp.example.com/login"
+    with patch("app.services.invitations.public_origin", return_value=None):
+        assert _resolve_oidc_redirect_uri(fake_req) == "https://fallback.example.com/login"
+
+    # Rate-limit 429 paths on demo_login, oidc_login_start, oidc_login_callback, accept_invitation
+    denied_verdict = MagicMock(allowed=False, retry_after=30)
+    with patch.object(RequestRateLimiter, "check", AsyncMock(return_value=denied_verdict)):
+        r_demo = await client.post("/api/v1/auth/demo-login")
+        assert r_demo.status_code == 429
+        r_oidc_start = await client.get("/api/v1/auth/oidc/login")
+        assert r_oidc_start.status_code == 429
+        r_oidc_cb = await client.post(
+            "/api/v1/auth/oidc/callback", json={"code": "c", "state": "s"}
+        )
+        assert r_oidc_cb.status_code == 429
+        r_inv = await client.post(
+            "/api/v1/auth/accept-invitation",
+            json={"token": "tok-1234567890", "new_password": "StrongPassword123!"},
+        )
+        assert r_inv.status_code == 429
+
+    # OIDC role sync preserves sole active admin via LastActiveAdminError
+    monkeypatch.setattr(settings, "OIDC_GROUP_ROLE_MAP", "secops-viewers:viewer")
+    monkeypatch.setattr(settings, "OIDC_DEFAULT_ROLE", "viewer")
+    await store_oidc_state("st-admin-sync", nonce="nn-adm", code_verifier="verif-adm")
+    with patch(
+        "app.services.oidc_service.exchange_code_and_verify_id_token",
+        AsyncMock(
+            return_value={
+                "email": test_admin.email,
+                "email_verified": True,
+                "name": "Admin",
+                "groups": ["secops-viewers"],
+                "nonce": "nn-adm",
+            }
+        ),
+    ):
+        cb_admin = await client.post(
+            "/api/v1/auth/oidc/callback",
+            json={"code": "code-adm", "state": "st-admin-sync"},
+        )
+    assert cb_admin.status_code == 200
+    assert cb_admin.json()["user"]["role"] == "admin"
+
+    # OIDC role sync promotes an existing viewer when group mapping matches
+    monkeypatch.setattr(settings, "OIDC_GROUP_ROLE_MAP", "secops-analysts:analyst")
+    await store_oidc_state("st-viewer-sync", nonce="nn-vw", code_verifier="verif-vw")
+    with patch(
+        "app.services.oidc_service.exchange_code_and_verify_id_token",
+        AsyncMock(
+            return_value={
+                "email": test_viewer.email,
+                "email_verified": True,
+                "name": "Viewer",
+                "groups": ["secops-analysts"],
+                "nonce": "nn-vw",
+            }
+        ),
+    ):
+        cb_viewer = await client.post(
+            "/api/v1/auth/oidc/callback",
+            json={"code": "code-vw", "state": "st-viewer-sync"},
+        )
+    assert cb_viewer.status_code == 200
+    assert cb_viewer.json()["user"]["role"] == "analyst"
+
+    # change_password enforces MFA lockout window
+    test_admin.mfa_locked_until = datetime.now(timezone.utc) + timedelta(minutes=10)
+    await db_session.commit()
+    token, _ = create_access_token({"sub": str(test_admin.id), "role": "admin"})
+    r_locked = await client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "WrongPassword1!", "new_password": "NewStrongPassword1!"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r_locked.status_code == 429
