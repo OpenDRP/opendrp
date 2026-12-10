@@ -78,9 +78,9 @@ connector's row (registration upserts by name).
 {
   "name": "phishing-dnstwist",
   "connector_type": "phishing",
-  "api_version": "0.6.2",
+  "api_version": "0.7.0",
   "protocol_version": 2,
-  "info": {"version": "0.6.2", "python": "3.12.11", "hostname": "…", "platform": "linux"},
+  "info": {"version": "0.7.0", "python": "3.12.11", "hostname": "…", "platform": "linux"},
   "default_job_type": "phishing.dnstwist",
   "finding_kind": "phishing",
   "asset_types": ["domain"],
