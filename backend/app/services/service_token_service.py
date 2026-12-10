@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import secrets
@@ -17,10 +18,11 @@ from app.models.user import User, UserRole
 SERVICE_TOKEN_PREFIX = "odrp_"
 ALLOWED_SERVICE_ROLES = frozenset({"viewer", "analyst"})
 _DERIVATION_LABEL = b"opendrp-service-token-v1"
+_PBKDF2_ITERATIONS = 100_000
 
 
 def _digest_keys() -> list[bytes]:
-    """HMAC keys derived from ``ENCRYPTION_KEY`` + previous keys, newest first."""
+    """Keyed PBKDF2 salts derived from ``ENCRYPTION_KEY`` + previous keys, newest first."""
     return [
         hmac.new(value.encode("utf-8"), _DERIVATION_LABEL, hashlib.sha256).digest()
         for value in configured_keys()
@@ -29,19 +31,24 @@ def _digest_keys() -> list[bytes]:
 
 
 def hash_service_token(raw_token: str) -> str:
-    """Derive a deterministic 64-hex HMAC-SHA256 digest using the current key."""
+    """Derive a deterministic 64-hex keyed PBKDF2-HMAC-SHA256 digest using the current key."""
     keys = _digest_keys()
-    return hmac.new(keys[0], raw_token.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hashlib.pbkdf2_hmac(
+        "sha256", raw_token.encode("utf-8"), keys[0], _PBKDF2_ITERATIONS
+    ).hex()
 
 
 def service_token_digests(raw_token: str) -> list[str]:
     """Candidate digests across active and previous encryption keys (for rotation)."""
     encoded = raw_token.encode("utf-8")
-    return [hmac.new(key, encoded, hashlib.sha256).hexdigest() for key in _digest_keys()]
+    return [
+        hashlib.pbkdf2_hmac("sha256", encoded, key, _PBKDF2_ITERATIONS).hex()
+        for key in _digest_keys()
+    ]
 
 
 def generate_service_token() -> tuple[str, str, str]:
-    """Return ``(plaintext_token, display_prefix, hmac_sha256_hex)``."""
+    """Return ``(plaintext_token, display_prefix, pbkdf2_sha256_hex)``."""
     raw = f"{SERVICE_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
     return raw, raw[:14], hash_service_token(raw)
 
@@ -62,7 +69,7 @@ async def authenticate_service_token(
     if not raw_token or not raw_token.startswith(SERVICE_TOKEN_PREFIX):
         return None
 
-    digests = service_token_digests(raw_token.strip())
+    digests = await asyncio.to_thread(service_token_digests, raw_token.strip())
     token_row = (
         await db.execute(
             select(ServiceApiToken).where(ServiceApiToken.token_hash.in_(digests))

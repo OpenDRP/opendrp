@@ -361,8 +361,8 @@ _JSON_SPECIAL_TYPES = (uuid.UUID, _dt.datetime, _dt.date, _dt.time, _dt.timedelt
 _SENSITIVE_DETAIL_KEY_RE = re.compile(
     r"(?i)^(?:password|new_password|current_password|passwd|pwd"
     r"|secret|webhook_secret|totp_secret|client_secret"
-    r"|token|access_token|refresh_token|id_token|api_key|apikey"
-    r"|telegram_bot_token|invitation_url|webhook_url|authorization"
+    r"|(?:[a-z0-9_-]+_)?token|api_key|apikey"
+    r"|invitation_url|webhook_url|authorization"
     r"|x-api-key|recovery_code|recovery_codes)$"
 )
 

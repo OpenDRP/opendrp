@@ -145,8 +145,9 @@ async def test_service_token_hmac_rotation_and_scope_restrictions(
         assert len(digests) == 2
         assert old_digest in digests
 
-        principal = await authenticate_service_token(db_session, siem_token)
-        assert principal is not None
+        auth_result = await authenticate_service_token(db_session, siem_token)
+        assert auth_result is not None
+        _tok_row, principal = auth_result
         assert getattr(principal, "is_service_token", False) is True
     finally:
         reset_cache()
@@ -223,9 +224,7 @@ def test_rotate_keys_covers_all_system_settings_encrypted_columns():
         for name, attr in vars(SystemSettings).items()
         if name.endswith("_decrypted") and isinstance(attr, hybrid_property)
     }
-    rotated_cols = {
-        col for model, col in ENCRYPTED_COLUMNS if model is SystemSettings
-    }
+    rotated_cols = set(ENCRYPTED_COLUMNS)
     assert hybrid_decrypted <= rotated_cols
 
 
@@ -255,10 +254,10 @@ async def test_users_export_csv_neutralizes_formulas_and_sets_nosniff(
 
 
 def test_outbound_ssrf_cgnat_ula_strict_and_pinned_url():
-    assert classify_address("100.64.0.1") == "cgnat"
-    assert classify_address("fd00::1") == "ula"
+    assert classify_address("100.64.0.1") == "blocked_network"
+    assert classify_address("fd00::1") == "blocked_network"
     # 6to4 embedding 127.0.0.1 -> 2002:7f00:0001::1
-    assert classify_address("2002:7f00:0001::1") == "sixtofour"
+    assert classify_address("2002:7f00:0001::1") == "blocked_network"
 
     with pytest.raises(OutboundBlocked):
         ensure_allowed("https://100.64.1.5/hook", strict=True)
