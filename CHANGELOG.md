@@ -11,6 +11,18 @@ with it.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Removed
+
+- **SMB Architecture Simplification (Enterprise Over-Engineering Removal — ~8,555 LOC removed, 5 DB tables dropped)**:
+  - **TLS Certificate Identity Graph (4B)**: Removed `tls_identity_service.py`, `models/tls_certificate.py`, tables `tls_certificates`, `tls_certificate_sightings`, `tls_certificate_scope_exceptions`, `/api/v1/dns/certificates*` & `/api/v1/dns/certificate-exceptions*` endpoints, `TLS_CERTIFICATE_RETENTION_DAYS`, and `CertificateTriage.tsx`. Practical TLS certificate expiry monitoring (`DNSExpiryMonitor`) and `dns-tlsprobe` remain fully intact.
+  - **Cryptographic Audit Hash Chain & Offline Archive (3B)**: Removed `audit_chain.py`, `audit_archive.py`, `audit_verification.py`, `integrity_tasks.py`, `scripts/verify_audit_chain.py`, `scripts/audit_archive.py`, `make verify-audit-chain`, `--audit-chain` in `rotate_keys.py`, tables `drp_audit_chain` & `audit_archives`, columns `seq`/`entry_hash`/`prev_hash`/`key_id` on `drp_audit_logs`, `/api/v1/audit/integrity`, `AUDIT_CHAIN_KEYS`/`AUDIT_CHAIN_PREVIOUS_KEYS`/`AUDIT_ARCHIVE_DIR`/`AUDIT_RETENTION_HOLD`, 6 `opendrp_audit_chain_*` Prometheus metrics, and the Integrity status card on `AuditPage`.
+
+### Changed
+
+- **Streamlined Append-Only Audit Trail**: `drp_audit_logs` is now a clean append-only table with standard nightly batched retention (`AUDIT_RETENTION_DAYS`), structured JSON stdout streaming for external SIEM / log collectors, and fail-closed `audit_degraded` protection on required mutations.
+
 ## [0.6.2] - 2026-12-09
 
 ### Changed
