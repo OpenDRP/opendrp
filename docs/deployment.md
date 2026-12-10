@@ -163,7 +163,7 @@ it prints which figures belong to which service set.
 
 ## 1. Prepare the checkout and version
 
-This checkout declares version `0.7.0`; the release run on tag `v0.7.0` publishes the images below to GHCR. Set `OPENDRP_VERSION=0.7.0` and either pull those images once that run has finished or build from this tree. For a different release, check out its tag and pin the same version in `.env`:
+This checkout declares version `0.7.1`; the release run on tag `v0.7.1` publishes the images below to GHCR. Set `OPENDRP_VERSION=0.7.1` and either pull those images once that run has finished or build from this tree. For a different release, check out its tag and pin the same version in `.env`:
 
 ```text
 git clone https://github.com/OpenDRP/opendrp.git
@@ -185,7 +185,7 @@ One installation runs one release: this value is the image tag every service is 
 Run the wizard interactively:
 
 ```text
-python setup.py --public-url https://drp.example.com --version 0.7.0
+python setup.py --public-url https://drp.example.com --version 0.7.1
 ```
 
 On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT, encryption and audit-chain secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.
@@ -226,7 +226,7 @@ says that on purpose.
 For a non-interactive installation, the same values come from flags:
 
 ```text
-python setup.py --non-interactive --public-url https://drp.example.com --version 0.7.0 --connectors dnstwist,hibp --mfa
+python setup.py --non-interactive --public-url https://drp.example.com --version 0.7.1 --connectors dnstwist,hibp --mfa
 ```
 
 `--version` may be omitted: the version this checkout declares is used, and a
@@ -517,7 +517,7 @@ checkout on a connected machine, then carry the images as files:
 
 ```text
 docker compose -f docker-compose.yml build
-docker save ghcr.io/opendrp/opendrp/backend:0.7.0 ghcr.io/opendrp/opendrp/frontend:0.7.0 > opendrp-images-0.7.0.tar
+docker save ghcr.io/opendrp/opendrp/backend:0.7.1 ghcr.io/opendrp/opendrp/frontend:0.7.1 > opendrp-images-0.7.1.tar
 ```
 
 The release matrix builds eight images — `backend`, `frontend`,
@@ -529,7 +529,7 @@ intelligence and endpoint images if you enable those profiles), copy the
 tarball, and load it on the target host:
 
 ```text
-docker load < opendrp-images-0.7.0.tar
+docker load < opendrp-images-0.7.1.tar
 ```
 
 **The tag is the only ref.** A release is the tag and nothing else. Until
@@ -605,10 +605,9 @@ from something else. Do this in order.
 2. **Restore the `.env`** from the out-of-band copy you keep outside this system.
    The keys in it are why this step comes before the database: `ENCRYPTION_KEY`
    decrypts the SMTP/Telegram secrets stored in PostgreSQL, `JWT_SECRET_KEY` (and
-   its `*_PREVIOUS_*` lists) keeps existing sessions verifiable, and
-   `AUDIT_CHAIN_KEYS` is what makes the audit chain verifiable at all. A dump
-   restored under a fresh `.env` comes back with unreadable settings and a trail
-   that no longer verifies. Keep `POSTGRES_USER`, `POSTGRES_DB`,
+   its `*_PREVIOUS_*` lists) keeps existing sessions verifiable. A dump
+   restored under a fresh `.env` comes back with unreadable encrypted settings.
+   Keep `POSTGRES_USER`, `POSTGRES_DB`,
    `OPENDRP_VERSION` and the `OPENDRP_*_SUBNET` values too: the network ranges must
    stay inside `OPENDRP_NETWORK_SUBNET`, which is the parent range
    `TRUSTED_PROXY_IPS` names.
@@ -645,8 +644,7 @@ tidying up.
    keep — the audit API or the archived NDJSON stream described in
    [observability.md](observability.md). A chain that was never verified is not
    evidence, and a chain can only be verified where its keys and rows still exist.
-2. **Archive the keys, deliberately.** `AUDIT_CHAIN_KEYS` is what a verifier needs
-   to re-check the exported stream, so it belongs with it in the archive.
+2. **Archive `ENCRYPTION_KEY`, deliberately.**
    `ENCRYPTION_KEY` is what makes any retained dump's encrypted settings readable,
    and `JWT_SECRET_KEY` is worth nothing after the fact — destroy that one rather
    than storing it. Decide, in writing, which of the two you keep and for how long.

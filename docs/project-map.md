@@ -71,7 +71,7 @@ The largest single modules are where a defect travels furthest:
 `routers/connectors.py` (1,424), `routers/auth.py` (1,317),
 `services/ingestion_service.py` (1,214), `routers/users.py` (1,210),
 `services/connector_service.py` (1,199), `routers/breaches.py` (1,140),
-`routers/assets.py` (1,033), `services/tls_identity_service.py` (1,026),
+`routers/assets.py` (1,033),
 `services/ingestion_events.py` (972), `core/config.py` (931).
 
 ## Layer rules
@@ -103,7 +103,7 @@ ones it touches. The claims themselves are in
 |---|---|---|
 | Session | one active refresh family per login, rotation detects replay, and enrolment ends the sessions that predate the factor (an access token lasts out its remaining minutes, not longer) | `routers/auth.py`, `services/refresh_sessions.py`, `core/mfa_policy.py` |
 | Authorisation | the role check happens on the object's owner, not only on the route; an operator sees no other tenant's row | `api/deps.py`, `core/permissions.py`, `services/admin_invariants.py` |
-| Evidence | every state change writes an audit row in the same transaction, and the chain refuses an append after a detected gap | `core/audit.py`, `core/audit_chain.py` |
+| Evidence | every required state change writes an audit row in the same transaction (`drp_audit_logs`) and streams structured JSON to stdout | `core/audit.py` |
 | Egress | a worker can reach only an allowlisted provider host, and a redirect cannot take it elsewhere | `core/outbound.py`, `connectors/base/` |
 | Credentials | provider keys are encrypted at rest, returned masked, scoped to one account, and never logged | `services/connector_credentials.py`, `core/crypto.py` |
 

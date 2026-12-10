@@ -143,10 +143,10 @@ export default function AssetDetailPage() {
     {
       key: "observed_at",
       title: "Observed",
-      width: 160,
-      minWidth: 130,
+      width: 185,
+      minWidth: 175,
       render: (row) => (
-        <span className="text-xs text-muted-foreground">{row.observed_at ? formatDateTime(row.observed_at) : "—"}</span>
+        <span className="text-xs text-muted-foreground whitespace-nowrap">{row.observed_at ? formatDateTime(row.observed_at) : "—"}</span>
       ),
     },
   ];

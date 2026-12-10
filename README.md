@@ -167,8 +167,7 @@ the inventory and scored there. Raw provider response bodies are neither retaine
 rendered, no provider dataset is mirrored, and `GET /api/v1/exposure/observations`
 serves observations rather than the vendor's records. Neither vendor publishes a
 customer-side retention limit, so how long a fact is kept is this platform's own
-setting (the `*_RETENTION_DAYS` values in [Retention](#retention), and
-`TLS_CERTIFICATE_RETENTION_DAYS` for certificates); check your own agreement before
+setting (the `*_RETENTION_DAYS` values in [Retention](#retention)); check your own agreement before
 assuming a longer one is permitted, and before enabling a capability whose plan
 entitlement you have not confirmed in the vendor's own console.
 
@@ -259,8 +258,8 @@ reads `<placeholder>` as input redirection.
    an origin), the loopback bindings this host publishes, the connectors to
    enable, administrator MFA and retention defaults —   then does the rest. There is no deployment profile to choose: the wizard
    writes one shape, the production one, and `make up` starts it. Every secret
-   (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`,
-   `AUDIT_CHAIN_KEYS`) is generated with the operating system's CSPRNG, so none
+   (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`)
+   is generated with the operating system's CSPRNG, so none
    is invented by hand; the comments in `.env.example` are carried into `.env`
    unchanged; the result is checked against the rules the application enforces at
    startup before the file is written; and the output ends with the exact commands
@@ -409,7 +408,7 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-This checkout declares version `0.7.0`, including DNS Security and passive source intelligence. For this local source installation, set `OPENDRP_VERSION=0.7.0` and build the images from the checkout; a version's registry images are published by the release run on its tag, never from a working tree, so pin `OPENDRP_VERSION` to a released version when pulling instead. The setup checks and application reject the moving `latest` tag in production.
+This checkout declares version `0.7.1`, including DNS Security and passive source intelligence. For this local source installation, set `OPENDRP_VERSION=0.7.1` and build the images from the checkout; a version's registry images are published by the release run on its tag, never from a working tree, so pin `OPENDRP_VERSION` to a released version when pulling instead. The setup checks and application reject the moving `latest` tag in production.
 
 The public health endpoint is:
 
@@ -427,8 +426,7 @@ Non-production API documentation is available at `/api/docs`, `/api/redoc`, and 
 | `backend` | — | FastAPI platform core and REST API. |
 | `postgres` | — | PostgreSQL 17 application database. |
 | `redis` | — | Celery broker, plus the counters behind login throttling, provider admission and the short-lived scheduler guards. |
-| `celery-worker` | — | Background report generation, WHOIS enrichment, retention, schedule dispatch and audit-chain verification tasks. |
-| `celery-worker-alerts` | — | The durable alert-delivery queue and the daily expiry check, one delivery group at a time, with a 45-second stop grace so a send in flight finishes. |
+| `celery-worker` | — | Background report generation, WHOIS enrichment, retention, schedule dispatch, and the durable alert-delivery queue (`default,reports,alerts`). |
 | `celery-beat` | — | One-minute scheduler for database-configured scan schedules; it enqueues the 15-second delivery drain and the daily expiry check into the `alerts` queue. |
 | `connector-core` | — | Unified zero-key SMB connector host running `threat-feeds-open` (URLhaus, OpenPhish, ransomware.live), `phishing-ctlogs` (crt.sh), `brand-appstore` (iTunes Search API), `dns-rdap`, `dns-resolver`, and `dns-tlsprobe` in one container. |
 | `connector-phishing-dnstwist` | — | Phishing connector for DNSTwist. |
@@ -681,7 +679,7 @@ they have their own administrator-only orphan cleanup.
 
 ```text
 docker compose -f docker-compose.yml ps
-docker compose -f docker-compose.yml logs --tail=200 backend celery-worker celery-worker-alerts celery-beat
+docker compose -f docker-compose.yml logs --tail=200 backend celery-worker celery-beat
 ```
 
 Confirm that the backend, the workers, beat and the enabled connectors are healthy,
@@ -746,14 +744,14 @@ identity: only the stored digest authorizes anything.
 Finding alerts are persisted before delivery, and **the queue is drained by a
 scheduled task, not by the API**: `celery-beat` enqueues
 `deliver-pending-alerts-every-15-seconds` into the `alerts` queue, and
-`celery-worker-alerts` is the container that executes it. A scheduler that is not
+`celery-worker` is the container that executes it. A scheduler that is not
 running looks exactly like a quiet installation — rows accumulate as `pending` and
-nothing is delivered — and so does a delivery worker that is down while beat keeps
+nothing is delivered — and so does a worker that is down while beat keeps
 filling its queue. Check both:
 
 ```text
-docker compose -f docker-compose.yml ps celery-beat celery-worker-alerts
-docker compose -f docker-compose.yml logs --tail=50 celery-beat celery-worker-alerts
+docker compose -f docker-compose.yml ps celery-beat celery-worker
+docker compose -f docker-compose.yml logs --tail=50 celery-beat celery-worker
 ```
 
 A scheduler that cannot start prints the `Settings` validation error that stopped
@@ -774,8 +772,8 @@ make backup-verify
 Copy verified archives off the Docker host, protect them as sensitive data and
 encrypt them at rest, and drill a restore at least quarterly or after a migration.
 [docs/backup-restore.md](docs/backup-restore.md) is the full procedure, including
-what a dump does not contain. Verify the tamper-evident audit chain periodically,
-and ship stdout to the SIEM: database retention is not SIEM retention.
+what a dump does not contain. Ship audit stdout to an external SIEM or log store:
+database retention is not SIEM retention.
 
 ```text
 make health
@@ -865,10 +863,8 @@ digest instead of replaying it finding by finding.
 Nightly, at 04:15 UTC, one sweep removes what the retention settings allow and
 records what it removed:
 
-- audit rows older than `AUDIT_RETENTION_DAYS` (365 by default), and only as a
-  contiguous prefix that has already been archived, verified and receipted — a
-  retirement cannot delete an unverified chunk, and `AUDIT_RETENTION_HOLD` blocks it
-  outright;
+- audit rows older than `AUDIT_RETENTION_DAYS` (365 by default), purged in bounded
+  nightly batches;
 - generated reports older than `REPORT_RETENTION_DAYS` (365), the row first and then
   the artefact through the configured resolver;
 - revoked refresh sessions once their tokens can no longer be presented, which is
@@ -947,7 +943,7 @@ Authenticated views are:
    declares a module.
 8. **Reports** — asynchronous PDF generation, status, download, deletion for administrators, and report jobs.
 9. **Users** — administrator-only account management, roles, activation, password reset, deletion, and last-active-admin protection.
-10. **Audit Log** — administrator-only structured audit search, with the integrity state of the hash chain and its archive.
+10. **Audit Log** — administrator-only structured audit search across the append-only `drp_audit_logs` trail.
 11. **Settings** — administrator-only connector, alert, and schedule configuration.
 
 Every signed-in account also has **My security** — `/security`: its own password
@@ -987,7 +983,7 @@ Two things are worth knowing before you open it:
 - Security headers and CORS are configured in FastAPI; Nginx adds headers for static and proxied responses.
 - Audit records are stored in `drp_audit_logs` and emitted as one-line JSON with `timestamp`, `user_id`, `action`, `ip_address`, and `details`.
 - `.env`, generated reports, databases, logs, dependency directories, caches, and local Compose overrides are excluded by `.gitignore` and `.dockerignore`. Real credentials exist only in `.env`, which is never committed.
-- Audit rows are hash-chained and signed (`AUDIT_CHAIN_KEYS`, with `AUDIT_CHAIN_PREVIOUS_KEYS` keeping an older key verifiable through a rotation), the nightly and on-demand verification detects a deleted suffix or a deleted set of rows and refuses further appends, and retirement removes only a verified, archived prefix. The chain is a tamper-evidence device, not write-once storage: an operator who needs to detect a rewrite of the whole database keeps the committed tip elsewhere. [docs/security.md](docs/security.md) lists what the operator still has to verify.
+- Audit records are stored in the append-only `drp_audit_logs` table (bounded by `AUDIT_RETENTION_DAYS`) and streamed as one-line JSON to stdout for external SIEM / log-collector ingestion. [docs/security.md](docs/security.md) lists what the operator still has to verify.
 - A state-changing account or session operation commits with its audit row or does not happen at all, answering `503` with `code: audit_unavailable` when the audit insert fails. Sign-out and connector heartbeats are deliberately best-effort, so "every mutation is recorded" is a claim about the audited set, not about every request.
 - Provider-facing error text is sanitized before it is stored: tokens, passwords, URLs and response control characters are not copied into a job's `last_error`, so a connector's error is readable without being a credential disclosure. Connector error detail is shown to administrators only.
 
