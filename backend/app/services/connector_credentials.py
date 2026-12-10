@@ -139,7 +139,7 @@ class ConnectorCredentials:
     # Operator side
     # ------------------------------------------------------------------
 
-    async def issue(self, connector: Connector) -> tuple[str, bool]:
+    async def issue(self, connector: Connector, *, commit: bool = True) -> tuple[str, bool]:
         """Issue (or rotate) a connector's token; returns (plaintext, rotated).
 
         The plaintext is returned to the caller exactly once. Rotating replaces
@@ -151,8 +151,11 @@ class ConnectorCredentials:
         connector.token_prefix = prefix
         connector.token_created_at = datetime.now(timezone.utc)
         connector.token_last_used_at = None
-        await self.db.commit()
-        await self.db.refresh(connector)
+        if commit:
+            await self.db.commit()
+            await self.db.refresh(connector)
+        else:
+            await self.db.flush()
         log.info(
             "connector_token_issued",
             connector=connector.name,
@@ -161,13 +164,16 @@ class ConnectorCredentials:
         )
         return token, rotated
 
-    async def revoke(self, connector: Connector) -> None:
+    async def revoke(self, connector: Connector, *, commit: bool = True) -> None:
         """Drop the connector's credential; it can no longer authenticate."""
         connector.token_hash = None
         connector.token_prefix = None
         connector.token_created_at = None
         connector.token_last_used_at = None
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         log.warning("connector_token_revoked", connector=connector.name)
 
     async def get(self, connector_id) -> Connector:

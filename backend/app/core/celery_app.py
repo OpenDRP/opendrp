@@ -260,18 +260,23 @@ async def _audit_task_emit(
     *, action: str, task_id: str | None, task_name: str, args: tuple, kwargs: dict, **extra
 ) -> None:
     try:
-        def _safe_json(v: Any) -> Any:
+        from app.core.safe_errors import sanitize_external_error
+
+        def _safe_extra(v: Any) -> Any:
+            if isinstance(v, str):
+                return sanitize_external_error(v, limit=200)
             try:
                 json.dumps(v, default=str)
                 return v
             except Exception:
-                return str(v)[:200]
+                return sanitize_external_error(str(v), limit=200)
+
         details: dict = {
             "task": task_name,
             "task_id": task_id,
-            "args": [_safe_json(a) for a in list(args)[:10]],
-            "kwargs": {str(k): _safe_json(v) for k, v in list(kwargs.items())[:10]},
-            **{str(k): _safe_json(v) for k, v in list(extra.items())[:20]},
+            "arg_count": len(args),
+            "kwarg_keys": sorted(str(k) for k in list(kwargs.keys())[:20]),
+            **{str(k): _safe_extra(v) for k, v in list(extra.items())[:20]},
         }
         async with AsyncSessionLocal() as session:
             await AuditLogger.emit(

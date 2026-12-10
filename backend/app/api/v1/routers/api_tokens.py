@@ -113,6 +113,8 @@ async def create_service_token(
             "role": row.role,
             "expires_at": expires_at.isoformat() if expires_at else None,
         },
+        require_persistence=True,
+        commit=False,
     )
     await db.commit()
     await db.refresh(row)
@@ -138,6 +140,8 @@ async def revoke_service_token(
             ip_address=extract_ip(request),
             user_id=current_user.id,
             details={"token_id": str(row.id), "name": row.name, "token_prefix": row.token_prefix},
+            require_persistence=True,
+            commit=False,
         )
         await db.commit()
     return ServiceTokenRevokedResponse(id=row.id, revoked_at=row.revoked_at or now)

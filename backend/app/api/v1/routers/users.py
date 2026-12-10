@@ -357,12 +357,19 @@ async def export_users(
             "created_at",
         ]
     )
+    from app.services.export_service import sanitize_csv_cell
+
     for row in rows:
-        writer.writerow(["" if value is None else value for value in row.values()])
+        writer.writerow(
+            ["" if value is None else sanitize_csv_cell(value) for value in row.values()]
+        )
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="users.csv"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="users.csv"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

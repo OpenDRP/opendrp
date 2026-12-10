@@ -35,6 +35,16 @@ import { summarizeScanJobs, waitForScanJobs } from "@/lib/scanPolling";
 const SOURCES: DetectionSource[] = ["dnstwist", "shodan_ssl", "shodan_title", "shodan_favicon", "netlas"];
 const STATUSES: PhishingThreatStatus[] = ["active", "investigating", "takedown_requested", "taken_down", "resolved"];
 
+function isSafeHttpUrl(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The orderings the list offers, as the `sort`/`order` pair the API declares.
  *
@@ -217,9 +227,9 @@ function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
                 <div className="space-y-1.5 rounded-md border p-2.5 bg-muted/30">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">Verdict: {threat.urlscan_verdict || "unknown"}</Badge>
-                    {threat.urlscan_result_url && (
+                    {isSafeHttpUrl(threat.urlscan_result_url) && (
                       <a
-                        href={threat.urlscan_result_url}
+                        href={threat.urlscan_result_url!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-primary hover:underline"
@@ -539,7 +549,7 @@ export default function PhishingPage() {
           <Button size="icon" variant="ghost" className="!h-6 !w-6 shrink-0" onClick={() => { copyToClipboard(`http://${t.phishing_domain}`); toast({ title: "URL copied" }); }} aria-label="Copy phishing URL" title="Copy URL">
             <Copy className="w-3 h-3" />
           </Button>
-          <a href={`http://${t.phishing_domain}`} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-foreground shrink-0" aria-label="Open URL in new tab" title="Open URL">
+          <a href={`http://${t.phishing_domain}`} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground shrink-0" aria-label="Open URL in new tab" title="Open URL">
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </div>

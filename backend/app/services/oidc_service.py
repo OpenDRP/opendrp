@@ -7,6 +7,7 @@ administrator break-glass.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -19,10 +20,11 @@ import httpx
 import jwt
 
 from app.core.config import settings
-from app.core.outbound import ensure_allowed
+from app.core.outbound import build_pinned_url, ensure_allowed
 from app.models.user import UserRole
 
 _OIDC_STATE_TTL_SECONDS = 600
+_LOCAL_STATE_MAX_ENTRIES = 1024
 _LOCAL_STATE_STORE: dict[str, tuple[float, dict[str, str]]] = {}
 
 
@@ -42,14 +44,18 @@ def generate_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def _validate_outbound_url(url: str) -> str:
+def _validate_outbound_url(url: str) -> tuple[str, tuple[str, ...]]:
     parsed = urlsplit(url.strip())
     if parsed.scheme not in {"https", "http"} or not parsed.hostname:
         raise ValueError("Invalid OIDC URL")
     if settings.APP_ENV == "production" and parsed.scheme != "https":
         raise ValueError("OIDC endpoints must use HTTPS in production")
-    ensure_allowed(parsed.hostname, port=parsed.port)
-    return url.strip()
+    addresses = ensure_allowed(parsed.hostname, port=parsed.port, strict=True)
+    return url.strip(), addresses
+
+
+async def _validate_outbound_url_async(url: str) -> tuple[str, tuple[str, ...]]:
+    return await asyncio.to_thread(_validate_outbound_url, url)
 
 
 async def store_oidc_state(state: str, *, nonce: str, code_verifier: str) -> None:
@@ -69,7 +75,14 @@ async def store_oidc_state(state: str, *, nonce: str, code_verifier: str) -> Non
             await redis.aclose()
     except Exception:
         pass
-    _LOCAL_STATE_STORE[state] = (time.monotonic() + _OIDC_STATE_TTL_SECONDS, payload)
+    now_mono = time.monotonic()
+    expired = [k for k, (exp, _) in _LOCAL_STATE_STORE.items() if exp <= now_mono]
+    for k in expired:
+        _LOCAL_STATE_STORE.pop(k, None)
+    while len(_LOCAL_STATE_STORE) >= _LOCAL_STATE_MAX_ENTRIES:
+        oldest_key = next(iter(_LOCAL_STATE_STORE))
+        _LOCAL_STATE_STORE.pop(oldest_key, None)
+    _LOCAL_STATE_STORE[state] = (now_mono + _OIDC_STATE_TTL_SECONDS, payload)
 
 
 async def consume_oidc_state(state: str) -> dict[str, str] | None:
@@ -82,8 +95,11 @@ async def consume_oidc_state(state: str) -> dict[str, str] | None:
         redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
         try:
             key = f"opendrp:oidc:state:{state}"
-            raw = await redis.get(key)
-            await redis.delete(key)
+            if hasattr(redis, "getdel"):
+                raw = await redis.getdel(key)
+            else:
+                raw = await redis.get(key)
+                await redis.delete(key)
             if raw:
                 parsed = json.loads(raw)
                 return parsed if isinstance(parsed, dict) else None
@@ -105,9 +121,16 @@ async def discover_oidc_metadata(issuer_url: str | None = None) -> dict[str, Any
     issuer = (issuer_url or settings.OIDC_ISSUER_URL or "").strip().rstrip("/")
     if not issuer:
         raise ValueError("OIDC_ISSUER_URL is not configured")
-    discovery_url = _validate_outbound_url(f"{issuer}/.well-known/openid-configuration")
+    discovery_url, addresses = await _validate_outbound_url_async(
+        f"{issuer}/.well-known/openid-configuration"
+    )
+    pinned_url, extra_headers, extensions = build_pinned_url(discovery_url, addresses)
+    headers = {"Accept": "application/json", **extra_headers}
     async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-        resp = await client.get(discovery_url, headers={"Accept": "application/json"})
+        req_kwargs: dict[str, Any] = {"headers": headers}
+        if extensions:
+            req_kwargs["extensions"] = extensions
+        resp = await client.get(pinned_url, **req_kwargs)
         resp.raise_for_status()
         data = resp.json()
     if not isinstance(data, dict) or not data.get("authorization_endpoint") or not data.get("token_endpoint"):
@@ -192,13 +215,21 @@ async def exchange_code_and_verify_id_token(
 ) -> dict[str, Any]:
     """Exchange authorization code with PKCE verifier and verify the OIDC ID token."""
     meta = metadata or await discover_oidc_metadata()
-    token_url = _validate_outbound_url(str(meta["token_endpoint"]))
-    jwks_url = _validate_outbound_url(str(meta["jwks_uri"])) if meta.get("jwks_uri") else ""
+    token_url, token_addrs = await _validate_outbound_url_async(str(meta["token_endpoint"]))
+    jwks_url, jwks_addrs = (
+        await _validate_outbound_url_async(str(meta["jwks_uri"]))
+        if meta.get("jwks_uri")
+        else ("", ())
+    )
+
+    pinned_token_url, token_extra_hdrs, token_ext = build_pinned_url(token_url, token_addrs)
+    pinned_jwks_url, jwks_extra_hdrs, jwks_ext = (
+        build_pinned_url(jwks_url, jwks_addrs) if jwks_url else ("", {}, None)
+    )
 
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-        token_resp = await client.post(
-            token_url,
-            data={
+        token_kwargs: dict[str, Any] = {
+            "data": {
                 "grant_type": "authorization_code",
                 "code": code,
                 "redirect_uri": redirect_uri,
@@ -206,8 +237,11 @@ async def exchange_code_and_verify_id_token(
                 "client_secret": settings.OIDC_CLIENT_SECRET.strip(),
                 "code_verifier": code_verifier,
             },
-            headers={"Accept": "application/json"},
-        )
+            "headers": {"Accept": "application/json", **token_extra_hdrs},
+        }
+        if token_ext:
+            token_kwargs["extensions"] = token_ext
+        token_resp = await client.post(pinned_token_url, **token_kwargs)
         token_resp.raise_for_status()
         token_data = token_resp.json()
         id_token = token_data.get("id_token")
@@ -216,7 +250,12 @@ async def exchange_code_and_verify_id_token(
 
         if not jwks_url:
             raise ValueError("OIDC metadata missing jwks_uri")
-        jwks_resp = await client.get(jwks_url, headers={"Accept": "application/json"})
+        jwks_kwargs: dict[str, Any] = {
+            "headers": {"Accept": "application/json", **jwks_extra_hdrs},
+        }
+        if jwks_ext:
+            jwks_kwargs["extensions"] = jwks_ext
+        jwks_resp = await client.get(pinned_jwks_url, **jwks_kwargs)
         jwks_resp.raise_for_status()
         jwks = jwks_resp.json()
 
@@ -244,6 +283,6 @@ async def exchange_code_and_verify_id_token(
         audience=settings.OIDC_CLIENT_ID.strip(),
         issuer=str(meta.get("issuer") or settings.OIDC_ISSUER_URL.strip().rstrip("/")),
     )
-    if str(claims.get("nonce") or "") != expected_nonce:
+    if not secrets.compare_digest(str(claims.get("nonce") or ""), expected_nonce):
         raise ValueError("OIDC ID token nonce mismatch")
     return claims

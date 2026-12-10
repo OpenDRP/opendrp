@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as _dt
 import decimal as _decimal
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -19,6 +20,7 @@ from app.core.logging_config import (
     get_audit_logger,
 )
 from app.core.request_context import current_request_id
+from app.core.safe_errors import sanitize_external_error
 from app.models.audit import AuditLog
 
 # Configuration lives in app/core/logging_config.py, which owns the renderer for
@@ -353,6 +355,35 @@ _PRIMITIVE_TYPES = (type(None), bool, int, float, str)
 _JSON_SPECIAL_TYPES = (uuid.UUID, _dt.datetime, _dt.date, _dt.time, _dt.timedelta, _decimal.Decimal)
 
 
+#: Detail key names that hold credential material rather than metadata.
+#: Harmless metadata keys like ``token_id``, ``token_prefix``, ``has_password``,
+#: ``password_changed``, ``api_key_hint`` are intentionally excluded.
+_SENSITIVE_DETAIL_KEY_RE = re.compile(
+    r"(?i)^(?:password|new_password|current_password|passwd|pwd"
+    r"|secret|webhook_secret|totp_secret|client_secret"
+    r"|(?:[a-z0-9_-]+_)?token|api_key|apikey"
+    r"|invitation_url|webhook_url|authorization"
+    r"|x-api-key|recovery_code|recovery_codes)$"
+)
+
+
+def _redact_detail_value(key: str | None, value: Any) -> Any:
+    if key and _SENSITIVE_DETAIL_KEY_RE.match(key):
+        return "[REDACTED]"
+    if isinstance(value, dict):
+        return {str(k): _redact_detail_value(str(k), v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_detail_value(None, item) for item in value]
+    if isinstance(value, str) and (
+        "token=" in value.lower()
+        or "secret=" in value.lower()
+        or "api_key=" in value.lower()
+        or "password=" in value.lower()
+    ):
+        return sanitize_external_error(value, limit=MAX_DETAIL_STRING)
+    return value
+
+
 def _safe_jsonable(value: Any) -> Any:
     """Convert arbitrary audit details to values accepted by JSON encoders."""
     if isinstance(value, _PRIMITIVE_TYPES):
@@ -489,7 +520,10 @@ class AuditLogger:
                 uid = None
         ip = (ip_address or "unknown").strip() or "unknown"
         normalized_action = AuditLogger._normalize_action(action)
-        det = {k: _safe_jsonable(v) for k, v in (details or {}).items()}
+        det = {
+            str(k): _safe_jsonable(_redact_detail_value(str(k), v))
+            for k, v in (details or {}).items()
+        }
         det, cut = _fit_details(det)
         if cut:
             det["details_truncated"] = True
@@ -571,7 +605,11 @@ class AuditLogger:
                 await db.rollback()
             except Exception:
                 pass
-            log.error("audit_db_write_failed", err=str(e)[:300], audit_degraded=True)
+            log.error(
+                "audit_db_write_failed",
+                err=sanitize_external_error(str(e), limit=300),
+                audit_degraded=True,
+            )
 
         event["details"]["audit_persisted"] = persisted
 

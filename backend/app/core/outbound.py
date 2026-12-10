@@ -62,6 +62,8 @@ import socket
 import concurrent.futures
 from typing import Iterable
 
+from urllib.parse import urlsplit, urlunsplit
+
 from app.core.config import settings
 
 #: The Telegram API host, as a constant. It is never built from configuration:
@@ -108,6 +110,9 @@ _DEFAULT_BLOCKED_CIDRS = (
     # metadata endpoints most often forgotten.
     "100.100.100.200/32",  # Alibaba Cloud
     "192.0.0.192/32",  # Oracle Cloud
+    # Carrier-grade NAT (RFC 6598) and IPv6 Unique Local Addresses (RFC 4193).
+    "100.64.0.0/10",
+    "fc00::/7",
     # Unspecified, broadcast and multicast.
     "0.0.0.0/8",
     "224.0.0.0/4",
@@ -238,15 +243,26 @@ def resolve_addresses(host: str) -> tuple[str, ...]:
 def classify_address(address: str) -> str | None:
     """Why this address is refused, or ``None`` when it is acceptable.
 
-    IPv4-mapped IPv6 addresses are unwrapped first: `::ffff:127.0.0.1` is
-    loopback, and a check that only looks at the v6 form would not notice.
+    IPv4-mapped, 6to4, and Teredo IPv6 addresses are unwrapped first so
+    tunnelled loopback/metadata/internal destinations cannot bypass the check.
     """
     try:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return REASON_INVALID
-    if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
-        parsed = parsed.ipv4_mapped
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            parsed = parsed.ipv4_mapped
+        else:
+            if parsed.sixtofour is not None:
+                inner_reason = classify_address(str(parsed.sixtofour))
+                if inner_reason is not None:
+                    return inner_reason
+            if parsed.teredo is not None:
+                for endpoint in parsed.teredo:
+                    inner_reason = classify_address(str(endpoint))
+                    if inner_reason is not None:
+                        return inner_reason
 
     for network in blocked_networks():
         if parsed.version == network.version and parsed in network:
@@ -272,13 +288,14 @@ def _looks_like_a_url(candidate: str) -> bool:
     return any(character.isspace() for character in candidate)
 
 
-def ensure_allowed(host: str, *, port: int | None = None) -> tuple[str, ...]:
+def ensure_allowed(
+    host: str, *, port: int | None = None, strict: bool = False
+) -> tuple[str, ...]:
     """Raise :class:`OutboundBlocked` unless ``host`` may be connected to.
 
     Returns the resolved addresses so a caller that wants to log or pin them can.
-    The check is per *address*: a host that resolves to one public and one blocked
-    address is refused, because the platform cannot choose which one the kernel
-    will pick.
+    When ``strict=True``, unresolved hostnames fail closed rather than falling
+    back to hostname dialing.
     """
     candidate = str(host or "").strip()
     if not candidate:
@@ -288,12 +305,13 @@ def ensure_allowed(host: str, *, port: int | None = None) -> tuple[str, ...]:
 
     addresses = resolve_addresses(candidate)
     if not addresses:
-        # A name with no answer is not a security verdict. The provider call
-        # remains responsible for reporting the resolver failure; callers that
-        # expose a health endpoint wrap the whole probe in a wall-clock timeout.
         try:
             ipaddress.ip_address(candidate)
         except ValueError:
+            if strict:
+                raise OutboundBlocked(
+                    candidate, reason=REASON_DNS_UNAVAILABLE, port=port
+                )
             return (candidate,)
         addresses = (candidate,)
 
@@ -307,6 +325,46 @@ def ensure_allowed(host: str, *, port: int | None = None) -> tuple[str, ...]:
             )
 
     return addresses
+
+
+def build_pinned_url(
+    url: str, addresses: Iterable[str] | None
+) -> tuple[str, dict[str, str], dict[str, bytes] | None]:
+    """Rewrite an HTTP(S) URL to pin TCP dialing to a validated numeric IP.
+
+    Returns ``(target_url, extra_headers, extensions)``. If ``addresses`` has no
+    numeric IP literal (e.g. an offline test mock), returns the URL unchanged.
+    """
+    if not addresses:
+        return url, {}, None
+    pinned_ip: str | None = None
+    for item in addresses:
+        candidate = str(item or "").strip()
+        try:
+            ipaddress.ip_address(candidate)
+            pinned_ip = candidate
+            break
+        except ValueError:
+            continue
+    if pinned_ip is None:
+        return url, {}, None
+
+    parsed = urlsplit(url)
+    if not parsed.hostname:
+        return url, {}, None
+    authority = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    if parsed.port is not None:
+        authority = f"{authority}:{parsed.port}"
+    pinned_url = urlunsplit(
+        (parsed.scheme, authority, parsed.path, parsed.query, parsed.fragment)
+    )
+    host_header = parsed.netloc.rsplit("@", 1)[-1]
+    extensions = (
+        {"sni_hostname": parsed.hostname.encode("ascii")}
+        if parsed.scheme == "https"
+        else None
+    )
+    return pinned_url, {"Host": host_header}, extensions
 
 
 def pinned_smtp_class(base, addresses, *, implicit_tls=False):

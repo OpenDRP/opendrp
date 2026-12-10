@@ -155,10 +155,12 @@ async def readiness_check(response: Response):
             await probe()
         except Exception as exc:
             checks[dependency] = "error"
+            from app.core.safe_errors import sanitize_external_error
+
             log.warning(
                 "readiness_check_failed",
                 dependency=dependency,
-                error=str(exc)[:200],
+                error=sanitize_external_error(str(exc), limit=200),
             )
         else:
             checks[dependency] = "ok"
