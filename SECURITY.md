@@ -107,11 +107,13 @@ Rotation is a documented procedure rather than an emergency, in
 Two different things are pinned here, and it is worth being precise about which.
 
 **Python and npm dependencies are pinned exactly and verified by hash.**
-`backend/requirements.txt` and the connector manifests carry `name==version` for
-every direct *and* transitive dependency, each with the `--hash=sha256:` digests
-of every artifact the index publishes for that version; the images install them
-with `pip install --require-hashes`, so a substituted package fails the build
-instead of being installed quietly. The frontend is locked by
+`backend/requirements.txt`, `connectors/base/requirements.txt` (the connector SDK's
+runtime dependencies and build backend), and the connector manifests carry
+`name==version` for every direct *and* transitive dependency, each with the
+`--hash=sha256:` digests of every artifact the index publishes for that version;
+the images install them with `pip install --require-hashes` (and install the local
+SDK directory with `--no-deps --no-build-isolation`), so a substituted package
+fails the build instead of being installed quietly. The frontend is locked by
 `frontend/package-lock.json` and built with `npm ci`. Regenerate a lock with
 `python scripts/lock_requirements.py <file>`, check one without writing it with
 `--check`. Both shipped manifests carry a digest for every pin, and two gates keep

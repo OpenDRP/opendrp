@@ -110,9 +110,10 @@ _HEADER = """\
 # package fails the build instead of being installed quietly. The comments below
 # each pin are the reason it is pinned; keep them when you regenerate.
 #
-# The connector SDK is deliberately absent: it is installed from the build
-# context with its own `pip install /opt/sdk` line, because hash-checking mode
-# cannot hash a directory.
+# The connector SDK directory is deliberately absent: hash-checking mode cannot
+# hash a directory. Its runtime dependencies and its build backend are locked in
+# `connectors/base/requirements.txt` instead, installed with `--require-hashes`
+# before the SDK itself goes in with `pip install --no-deps --no-build-isolation`.
 # ==============================================================================
 """
 
@@ -501,9 +502,10 @@ def build_lock(source: Path) -> str:
         raise Failed(f"cannot read {source}: {exc}") from exc
 
     # The connector SDK is a local directory inside the build context. pip's
-    # hash-checking mode cannot hash a directory, and the Dockerfiles install it
-    # on its own `pip install /opt/sdk` line, so it is deliberately not part of
-    # the locked set.
+    # hash-checking mode cannot hash a directory, so the Dockerfiles install its
+    # locked dependencies from `connectors/base/requirements.txt` first and the
+    # directory itself with `--no-deps --no-build-isolation`; it is deliberately
+    # not part of the locked set.
     kept = [
         line
         for line in text.splitlines()

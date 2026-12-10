@@ -189,6 +189,36 @@ def test_a_connector_pin_without_a_hash_is_reported(tmp_path: Path) -> None:
     assert any("intelligence" in failure for failure in failures), failures
 
 
+def test_connector_dockerfile_unpinned_sdk_install_is_rejected(tmp_path: Path) -> None:
+    df = tmp_path / "connectors" / "sample" / "Dockerfile"
+    df.parent.mkdir(parents=True, exist_ok=True)
+    df.write_text(
+        "FROM python:3.12-slim\nCOPY connectors/base /opt/sdk\nRUN pip install --no-cache-dir /opt/sdk\n",
+        encoding="utf-8",
+    )
+
+    failures = _gate.check_connector_dockerfiles(tmp_path)
+
+    assert len(failures) == 2
+    assert any("--no-deps --no-build-isolation" in f for f in failures)
+    assert any("/opt/sdk-requirements.txt" in f for f in failures)
+
+
+def test_connector_dockerfile_locked_sdk_install_passes(tmp_path: Path) -> None:
+    df = tmp_path / "connectors" / "sample" / "Dockerfile"
+    df.parent.mkdir(parents=True, exist_ok=True)
+    df.write_text(
+        "FROM python:3.12-slim\n"
+        "COPY connectors/base/requirements.txt /opt/sdk-requirements.txt\n"
+        "RUN pip install --no-cache-dir --require-hashes -r /opt/sdk-requirements.txt\n"
+        "COPY connectors/base /opt/sdk\n"
+        "RUN pip install --no-cache-dir --no-deps --no-build-isolation /opt/sdk\n",
+        encoding="utf-8",
+    )
+
+    assert _gate.check_connector_dockerfiles(tmp_path) == []
+
+
 # --- end-to-end over the repository -------------------------------------------
 
 

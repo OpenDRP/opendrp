@@ -7,8 +7,10 @@ RUN apt-get update \
 WORKDIR /app
 
 # Shared SDK first (cached layer; provides httpx, structlog, pydantic).
+COPY connectors/base/requirements.txt /opt/sdk-requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /opt/sdk-requirements.txt
 COPY connectors/base /opt/sdk
-RUN pip install --no-cache-dir /opt/sdk
+RUN pip install --no-cache-dir --no-deps --no-build-isolation /opt/sdk
 
 COPY connectors/hudsonrock/main.py /app/main.py
 
