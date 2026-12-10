@@ -113,12 +113,21 @@ class GuardedNICClient(NICClient):
     """
 
     def whois(self, query, hostname, flags, many_results=False, quiet=False):
+        import ipaddress
+
         host = str(hostname)
-        ensure_allowed(host, port=43)
+        addresses = ensure_allowed(host, port=43)
+        dial_host = host
+        if addresses:
+            try:
+                ipaddress.ip_address(str(addresses[0]))
+                dial_host = str(addresses[0])
+            except ValueError:
+                pass
         if isinstance(query, bytes):
             query = query.decode("idna")
         with socket.create_connection(
-            (host, 43), timeout=_SOCKET_TIMEOUT_SECONDS
+            (dial_host, 43), timeout=_SOCKET_TIMEOUT_SECONDS
         ) as connection:
             connection.sendall(f"{query}\r\n".encode("utf-8"))
             chunks: list[bytes] = []

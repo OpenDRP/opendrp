@@ -26,6 +26,7 @@ from app.core.exceptions import (
     UnauthorizedException,
 )
 from app.core.rate_limit import RateLimiter
+from app.core.request_rate_limit import RequestRateLimiter
 from app.core import recovery_codes
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
@@ -469,6 +470,13 @@ async def demo_login(
         raise NotFoundException("Demo login is not enabled")
 
     ip = extract_ip(request)
+    demo_verdict = await RequestRateLimiter.check(f"public-demo:{ip}", limit_per_minute=30)
+    if not demo_verdict.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_LOCKOUT_DETAIL,
+            headers={"Retry-After": str(demo_verdict.retry_after or 60)},
+        )
     if await _rate_limiter.is_locked(f"ip:{ip}"):
         retry_after = _rate_limiter.lock_window_seconds
         raise HTTPException(
@@ -532,8 +540,10 @@ def _resolve_oidc_redirect_uri(request: Request) -> str:
     configured = (settings.OIDC_REDIRECT_URI or "").strip()
     if configured:
         return configured
-    origin = str(request.base_url).rstrip("/")
-    return f"{origin}/login"
+    origin = invitations.public_origin()
+    if origin:
+        return f"{origin}/login"
+    return f"{str(request.base_url).rstrip('/')}/login"
 
 
 @router.get("/oidc/config", response_model=OidcConfigResponse)
@@ -558,6 +568,15 @@ async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
 
     if not is_oidc_configured():
         raise NotFoundException("OIDC SSO is not configured")
+
+    ip = extract_ip(request)
+    oidc_verdict = await RequestRateLimiter.check(f"public-oidc-login:{ip}", limit_per_minute=30)
+    if not oidc_verdict.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_LOCKOUT_DETAIL,
+            headers={"Retry-After": str(oidc_verdict.retry_after or 60)},
+        )
 
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
@@ -593,6 +612,13 @@ async def oidc_login_callback(
         raise NotFoundException("OIDC SSO is not configured")
 
     ip = extract_ip(request)
+    cb_verdict = await RequestRateLimiter.check(f"public-oidc-cb:{ip}", limit_per_minute=30)
+    if not cb_verdict.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_LOCKOUT_DETAIL,
+            headers={"Retry-After": str(cb_verdict.retry_after or 60)},
+        )
     saved = await consume_oidc_state(body.state)
     if saved is None:
         raise UnauthorizedException("Invalid or expired OIDC state")
@@ -611,7 +637,7 @@ async def oidc_login_callback(
     email = str(claims.get("email") or "").strip().lower()
     if not email or "@" not in email:
         raise UnauthorizedException("OIDC ID token did not include a valid email claim")
-    if claims.get("email_verified") is False:
+    if claims.get("email_verified") is not True:
         raise ForbiddenException("OIDC account email is not verified")
 
     resolved_role = resolve_oidc_role(claims)
@@ -637,6 +663,16 @@ async def oidc_login_callback(
     else:
         if not user.is_active:
             raise ForbiddenException("User account is inactive")
+        if (settings.OIDC_GROUP_ROLE_MAP or "").strip() and user.role != resolved_role:
+            from app.services.admin_invariants import LastActiveAdminError, ensure_active_admin_remains
+
+            try:
+                await ensure_active_admin_remains(
+                    db, user, final_role=role_name(resolved_role)
+                )
+                user.role = resolved_role
+            except LastActiveAdminError:
+                pass
 
     user.last_login_at = now
     session, refresh_fid = await _issue_session(response, user, db, now)
@@ -676,8 +712,16 @@ async def accept_invitation(
     re-invited) and writes `auth.invitation.accepted` in the same transaction as
     the new hash.
     """
+    ip = extract_ip(request)
+    inv_verdict = await RequestRateLimiter.check(f"public-invite:{ip}", limit_per_minute=20)
+    if not inv_verdict.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_LOCKOUT_DETAIL,
+            headers={"Retry-After": str(inv_verdict.retry_after or 60)},
+        )
     user = await invitations.find_by_token(db, payload.token.get_secret_value())
-    if user is None or invitations.is_expired(user):
+    if user is None or not user.is_active or invitations.is_expired(user):
         raise UnauthorizedException("This invitation is invalid or has expired")
 
     user.password_hash = await hash_password_async(
@@ -737,9 +781,17 @@ async def change_password(
     ip = extract_ip(request)
     now = datetime.now(timezone.utc)
 
+    if _mfa_is_locked(current_user, now):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_LOCKOUT_DETAIL,
+            headers={"Retry-After": str(int(_MFA_LOCK_WINDOW.total_seconds()))},
+        )
+
     if not await verify_password_async(
         payload.current_password.get_secret_value(), current_user.password_hash
     ):
+        await _record_mfa_failure(current_user, db)
         await AuditLogger.emit(
             db, action="auth.password.change_failed", ip_address=ip,
             user_id=current_user.id,
@@ -1213,7 +1265,11 @@ async def logout(
         raise UnauthorizedException("CSRF validation failed")
     if refresh_value:
         refresh_payload = decode_token(refresh_value)
-        family_id = refresh_payload.get("family_id") if refresh_payload else None
+        family_id = (
+            refresh_payload.get("family_id")
+            if refresh_payload and refresh_payload.get("type") == "refresh"
+            else None
+        )
         if family_id:
             try:
                 family = (await db.execute(select(RefreshTokenFamily).where(RefreshTokenFamily.family_id == _uuid_mod.UUID(family_id)))).scalar_one_or_none()

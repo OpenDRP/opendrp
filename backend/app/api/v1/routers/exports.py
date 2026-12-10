@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_active_account
 from app.core.audit import AuditLogger
-from app.core.exceptions import ForbiddenException
 from app.models.user import User, role_name
 from app.services.export_service import (
     EXPORT_MAX_ROWS,
@@ -68,7 +67,16 @@ async def export_dataset(
     current_user: User = Depends(require_active_account),
 ) -> Response:
     if dataset == "audit_log" and role_name(current_user.role) != "admin":
-        raise ForbiddenException("Administrator role required to export audit_log")
+        from app.api.deps import _refuse_role
+        from app.core.permissions import Capability
+
+        await _refuse_role(
+            request,
+            db,
+            current_user,
+            required=Capability.ADMINISTER.value,
+            detail="Administrator role required to export audit_log",
+        )
 
     columns, rows = await collect_export_rows(db, dataset, limit=limit)
     await AuditLogger.emit(

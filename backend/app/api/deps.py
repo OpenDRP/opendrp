@@ -228,6 +228,20 @@ async def get_current_user(
     )
 
     if raw_token.startswith(SERVICE_TOKEN_PREFIX):
+        ip_address = extract_ip(request)
+        ip_verdict = await RequestRateLimiter.check(
+            f"service-token-ip:{ip_address}",
+            limit_per_minute=settings.AUTHENTICATED_RATE_LIMIT_PER_MINUTE,
+        )
+        if not ip_verdict.allowed:
+            raise RateLimitException(
+                detail=(
+                    f"Too many API token requests from this address: the limit is "
+                    f"{settings.AUTHENTICATED_RATE_LIMIT_PER_MINUTE} per minute. "
+                    f"Retry in about {ip_verdict.retry_after} second(s)."
+                ),
+                retry_after=ip_verdict.retry_after,
+            )
         auth_pair = await authenticate_service_token(db, raw_token)
         if auth_pair is None:
             raise UnauthorizedException("Invalid, expired, or revoked API token")
@@ -536,9 +550,28 @@ def require_capability(capability: Capability):
     return _guard
 
 
-#: Managing your own account (password, second factor, sessions). Every role
-#: holds it; the endpoints are self-service rather than administration.
-require_self_service = require_capability(Capability.SELF_SERVICE)
+#: Managing your own account (password, second factor, sessions). Every human
+#: role holds it; service API tokens cannot access self-service routes.
+_base_self_service = require_capability(Capability.SELF_SERVICE)
+
+
+async def require_self_service(
+    request: Request,
+    current_user: User = Depends(_base_self_service),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    if getattr(current_user, "is_service_token", False):
+        await _refuse_role(
+            request,
+            db,
+            current_user,
+            required=Capability.SELF_SERVICE.value,
+            detail="Service API tokens cannot access account self-service endpoints",
+        )
+    return current_user
+
+
+require_self_service.__capability__ = Capability.SELF_SERVICE  # type: ignore[attr-defined]
 #: Reading the platform: every active account, which is what the old
 #: ``require_viewer_plus`` really meant (its name read like a boundary while it
 #: accepted all three roles). The name now says so, and the roles come from the

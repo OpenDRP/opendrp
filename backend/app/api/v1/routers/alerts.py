@@ -162,7 +162,10 @@ async def _telegram_probe(s: SystemSettings) -> ProbeResult:
             "invalid_telegram_token",
         )
     try:
-        async with httpx.AsyncClient(timeout=core_settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=core_settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS,
+            follow_redirects=False,
+        ) as client:
             response = await client.get(f"https://{TELEGRAM_API_HOST}/bot{token}/getMe")
         latency = int((time.perf_counter() - started) * 1000)
         if response.status_code == 200:

@@ -59,6 +59,9 @@ ENCRYPTED_COLUMNS = (
     "smtp_from_email",
     "alert_recipient_email",
     "telegram_bot_token",
+    "webhook_url",
+    "webhook_secret",
+    "urlscan_api_key",
 )
 
 

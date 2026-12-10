@@ -433,18 +433,6 @@ class Settings(BaseSettings):
     # from being edited away by a deployment that meant to add one range.
     OUTBOUND_BLOCKED_CIDRS: str = Field(default="")
 
-    # --- Audit tamper-evidence ------------------------------------------------------
-    # The audit trail is hash-chained: every row carries an HMAC over its own five
-    # fields plus the previous row's hash, so an edit, a deletion or an insertion
-    # anywhere in the history is detectable by recomputing the chain. The key is
-    # the difference between "hard to change without noticing" and "easy to
-    # recompute after changing": it lives in the environment, not in the database
-    # the chain protects.
-    #
-    # Comma-separated, newest first — the first entry signs, the rest only verify,
-    # exactly like ENCRYPTION_KEY / ENCRYPTION_PREVIOUS_KEYS. Without a key here a
-    # development deployment derives one from ENCRYPTION_KEY so that the chain is
-    # always on; production requires an explicit value (see the validator below),
     def encryption_previous_keys(self) -> List[str]:
         """The rotation-era keys, parsed once per call and stripped of blanks."""
         return [item.strip() for item in (self.ENCRYPTION_PREVIOUS_KEYS or "").split(",") if item.strip()]
@@ -788,6 +776,10 @@ class Settings(BaseSettings):
             raise ValueError("TRUSTED_PROXY_IPS must be explicit in production")
         if self.UVICORN_FORWARDED_ALLOW_IPS.strip() == "*":
             raise ValueError("UVICORN_FORWARDED_ALLOW_IPS must not be '*' in production")
+        if self.OIDC_ISSUER_URL.strip() and not self.OIDC_REDIRECT_URI.strip():
+            raise ValueError(
+                "OIDC_REDIRECT_URI must be configured explicitly in production when OIDC_ISSUER_URL is set"
+            )
         return self
 
     @field_validator("LOG_LEVEL")

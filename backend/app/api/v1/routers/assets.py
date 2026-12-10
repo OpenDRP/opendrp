@@ -547,19 +547,11 @@ def _error_detail(exc: Exception) -> str:
     return str(getattr(exc, "detail", exc))
 
 
-#: Cell prefixes a spreadsheet reads as the start of a formula.
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
 def _csv_text_cell(value: object) -> object:
-    """A text cell that a spreadsheet will show as text, not evaluate.
+    """A text cell that a spreadsheet will show as text, not evaluate."""
+    from app.services.export_service import sanitize_csv_cell
 
-    A keyword may start with ``=``, ``+``, ``-`` or ``@``; written as-is, the cell is a
-    formula for whoever opens the export. A leading apostrophe makes it text.
-    """
-    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
-        return "'" + value
-    return value
+    return sanitize_csv_cell(value)
 
 
 def _assets_as_csv(items, summaries: dict) -> str:

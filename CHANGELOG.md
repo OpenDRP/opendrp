@@ -11,6 +11,19 @@ with it.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-10
+
+### Security
+
+- **OWASP Top 10 Hardening (High & Medium Remediation)**:
+  - **Audit & Secret Redaction (A09 / A02)**: Stripped raw Celery task positional/keyword arguments from `_audit_task_emit` (`arg_count` + `kwarg_keys` recorded instead; `extra` values sanitized via `sanitize_external_error`) so invitation/reset tokens and credentials never land in audit logs. Added recursive key/URL redaction in `AuditLogger._stdout_event`, sanitized `err` strings in `AuditLogger.emit` and `/api/v1/ready` diagnostics.
+  - **Fail-Closed Audit Persistence on Token & Source Mutations (A09 / A04)**: Enforced transactional `require_persistence=True, commit=False` audit writes across `/api/v1/api-tokens` (`POST`, `DELETE`) and `/api/v1/connectors` source-account / connector-token / policy / provisioning mutations (`commit: bool = True` added to `ConnectorCredentials.issue` and `revoke`).
+  - **Keyed Service API Token Digests & Privilege Isolation (A02 / A01 / A07)**: Replaced unkeyed synchronous 100k PBKDF2 hashing in `service_token_service.py` with domain-separated HMAC-SHA256 digests (`opendrp-service-token-v1`) keyed from `ENCRYPTION_KEY` + `ENCRYPTION_PREVIOUS_KEYS` for zero-downtime key rotation and protection against offline precomputation/CPU DoS. Added per-IP pre-auth throttling on service tokens, excluded service tokens from `require_self_service` (`/api/v1/auth/me`) and `POST /api/v1/reports/generate`, restricted `audit_log` exports cleanly via `_refuse_role`, and blocked demo viewer accounts from report generation.
+  - **OIDC / Auth Hardening (A07)**: Enforced `email_verified is True` on OIDC login, synchronized mapped OIDC roles while preserving the last active admin invariant, required `OIDC_REDIRECT_URI` when `OIDC_ISSUER_URL` is configured in production, switched Redis OIDC state consumption to atomic `GETDEL` (`_LOCAL_STATE_STORE` bounded with expired-entry eviction), checked OIDC `nonce` with `secrets.compare_digest`, enforced MFA lockout tracking on `change_password`, verified `not user.is_active` in `accept_invitation`, required refresh token type on `logout`, and added IP rate limits on `demo_login`, `oidc_login_*`, and `accept_invitation`.
+  - **Fernet Rotation Completeness (A02)**: Added `webhook_url`, `webhook_secret`, and `urlscan_api_key` on `SystemSettings` to `backend/scripts/rotate_keys.py` (`ENCRYPTED_COLUMNS`).
+  - **SSRF & DNS-Rebinding Protections (A10)**: Blocked Carrier-Grade NAT (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`), and 6to4/Teredo embedded private addresses in `app/core/outbound.py`; added `strict=True` resolution enforcement and `build_pinned_url` IP+SNI/Host pinning for webhook notifications and OIDC HTTP requests; enforced HTTPS webhooks in `production`; set explicit `follow_redirects=False` on Telegram Bot API calls; pinned validated WHOIS server IP literals in `GuardedNICClient.whois`.
+  - **CSV Injection, Frontend XSS & Infrastructure Hardening (A03 / A05 / A08)**: Neutralized formula cells and added `X-Content-Type-Options: nosniff` on `/api/v1/users/export?format=csv` (also unified `assets.py` CSV sanitization with `export_service.sanitize_csv_cell`). Added `isSafeHttpUrl` protocol validation for `urlscan_result_url` and `rel="noopener noreferrer"` on external links in `PhishingPage.tsx`. Added full security response headers to static asset locations in `docker/nginx/default.conf`, added `noexec` to Celery `/tmp` tmpfs mounts in `docker-compose.yml`, and dropped unused `id-token`/`attestations` permissions from `.github/workflows/release.yml`.
+
 ## [0.7.1] - 2026-12-10
 
 ### Fixed

@@ -1239,7 +1239,15 @@ async def create_source_account(payload: SourceAccountRequest, request: Request,
     from app.services.source_accounts import provision_account
     account, created, credential_ref_updated = await provision_account(db, **payload.model_dump())
     if created or credential_ref_updated:
-        await AuditLogger.emit(db, action="source_account.provisioned" if created else "source_account.credential_ref.updated", ip_address=extract_ip(request), user_id=user.id, details={"account_id": str(account.id), "source_id": account.source_id, "credential_ref_set": bool(account.credential_ref)})
+        await AuditLogger.emit(
+            db,
+            action="source_account.provisioned" if created else "source_account.credential_ref.updated",
+            ip_address=extract_ip(request),
+            user_id=user.id,
+            details={"account_id": str(account.id), "source_id": account.source_id, "credential_ref_set": bool(account.credential_ref)},
+            require_persistence=True,
+            commit=False,
+        )
     await db.commit()
     return {"id": account.id}
 
@@ -1250,7 +1258,15 @@ async def update_account_policy(account_id: uuid.UUID, payload: SourceAccountPol
     account = await approve_policy(
         db, account_id, payload.model_dump(exclude_none=True)
     )
-    await AuditLogger.emit(db, action="source_account.policy.updated", ip_address=extract_ip(request), user_id=user.id, details={"account_id": str(account.id), "policy": account.policy})
+    await AuditLogger.emit(
+        db,
+        action="source_account.policy.updated",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={"account_id": str(account.id), "policy": account.policy},
+        require_persistence=True,
+        commit=False,
+    )
     await db.commit()
     return {"id": account.id, "policy": account.policy}
 
@@ -1272,7 +1288,15 @@ def _api_key_state(account) -> SourceAccountApiKeyState:
 async def set_source_account_api_key(account_id: uuid.UUID, payload: SourceAccountApiKeyRequest, request: Request, db: AsyncSession = Depends(get_db), user=Depends(require_admin)):
     from app.services.source_accounts import set_api_key
     account = await set_api_key(db, account_id, payload.api_key)
-    await AuditLogger.emit(db, action="source_account.api_key.updated", ip_address=extract_ip(request), user_id=user.id, details={"account_id": str(account.id), "source_id": account.source_id, "api_key_hint": account.api_key_hint})
+    await AuditLogger.emit(
+        db,
+        action="source_account.api_key.updated",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={"account_id": str(account.id), "source_id": account.source_id, "api_key_hint": account.api_key_hint},
+        require_persistence=True,
+        commit=False,
+    )
     await db.commit()
     return _api_key_state(account)
 
@@ -1281,7 +1305,15 @@ async def set_source_account_api_key(account_id: uuid.UUID, payload: SourceAccou
 async def clear_source_account_api_key(account_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_db), user=Depends(require_admin)):
     from app.services.source_accounts import clear_api_key
     account = await clear_api_key(db, account_id)
-    await AuditLogger.emit(db, action="source_account.api_key.cleared", ip_address=extract_ip(request), user_id=user.id, details={"account_id": str(account.id), "source_id": account.source_id})
+    await AuditLogger.emit(
+        db,
+        action="source_account.api_key.cleared",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={"account_id": str(account.id), "source_id": account.source_id},
+        require_persistence=True,
+        commit=False,
+    )
     await db.commit()
     return _api_key_state(account)
 
@@ -1300,7 +1332,15 @@ async def bind_source_account(connector_id: uuid.UUID, account_id: uuid.UUID, re
         conn.provider, conn.source_account_id, conn.quota_group = account.source_id, account.id, account.name
     else:
         return _connector_out(conn, await load_modules(db))
-    await AuditLogger.emit(db, action="connector.account.bound", ip_address=extract_ip(request), user_id=user.id, details={"connector_id": str(conn.id), "account_id": str(account.id)})
+    await AuditLogger.emit(
+        db,
+        action="connector.account.bound",
+        ip_address=extract_ip(request),
+        user_id=user.id,
+        details={"connector_id": str(conn.id), "account_id": str(account.id)},
+        require_persistence=True,
+        commit=False,
+    )
     await db.commit()
     return _connector_out(conn, await load_modules(db))
 
@@ -1354,14 +1394,18 @@ async def provision_connector(
         raise BadRequestException(
             f"connector '{clean}' is already registered as type '{conn.connector_type}'"
         )
-    token, rotated = await ConnectorCredentials(db).issue(conn)
+    token, rotated = await ConnectorCredentials(db).issue(conn, commit=False)
     await AuditLogger.emit(
         db,
         action="connector.token.issued",
         ip_address=extract_ip(request),
         user_id=user.id,
         details={"connector": conn.name, "token_prefix": conn.token_prefix, "rotated": rotated},
+        require_persistence=True,
+        commit=False,
     )
+    await db.commit()
+    await db.refresh(conn)
     return ConnectorTokenOut(
         connector=_connector_out(conn, await load_modules(db)), token=token, rotated=rotated
     )
@@ -1377,14 +1421,18 @@ async def issue_connector_token(
     """Issue or rotate a connector's credential (the old token stops working)."""
     credentials = ConnectorCredentials(db)
     conn = await credentials.get(connector_id)
-    token, rotated = await credentials.issue(conn)
+    token, rotated = await credentials.issue(conn, commit=False)
     await AuditLogger.emit(
         db,
         action="connector.token.rotated" if rotated else "connector.token.issued",
         ip_address=extract_ip(request),
         user_id=user.id,
         details={"connector": conn.name, "token_prefix": conn.token_prefix, "rotated": rotated},
+        require_persistence=True,
+        commit=False,
     )
+    await db.commit()
+    await db.refresh(conn)
     return ConnectorTokenOut(
         connector=_connector_out(conn, await load_modules(db)), token=token, rotated=rotated
     )
@@ -1404,12 +1452,16 @@ async def revoke_connector_token(
     """
     credentials = ConnectorCredentials(db)
     conn = await credentials.get(connector_id)
-    await credentials.revoke(conn)
+    await credentials.revoke(conn, commit=False)
     await AuditLogger.emit(
         db,
         action="connector.token.revoked",
         ip_address=extract_ip(request),
         user_id=user.id,
         details={"connector": conn.name},
+        require_persistence=True,
+        commit=False,
     )
+    await db.commit()
+    await db.refresh(conn)
     return _connector_out(conn, await load_modules(db))

@@ -51,10 +51,16 @@ async def generate_report(
     db: AsyncSession = Depends(get_db),
     u=Depends(require_active_account),
 ):
+    from app.api.v1.routers.auth import _forbid_demo_account_mutation
+    from app.core.exceptions import ForbiddenException
     from app.models import ReportQueueControl
     from app.models.job import JobType
     from app.services.job_service import JobService
     from app.tasks.report_tasks import generate_report_task
+
+    if getattr(u, "is_service_token", False):
+        raise ForbiddenException("Service API tokens cannot generate reports")
+    _forbid_demo_account_mutation(u)
 
     # Every role may generate a report, so the throttle is what keeps a single
     # account from flooding the report queue.

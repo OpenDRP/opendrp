@@ -289,7 +289,9 @@ class AlertService:
             "parse_mode": parse_mode,
             "disable_web_page_preview": True,
         }
-        async with httpx.AsyncClient(timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS, follow_redirects=False
+        ) as client:
             try:
                 r = await asyncio.wait_for(
                     client.post(url, json=payload),
@@ -389,7 +391,9 @@ class AlertService:
         await self.detach_settings(s)
         results: list[dict] = []
         deadline = asyncio.get_running_loop().time() + settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS
-        async with httpx.AsyncClient(timeout=settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS, follow_redirects=False
+        ) as client:
             for chat in chats:
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
@@ -427,7 +431,9 @@ class AlertService:
             f"Time: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')} UTC"
         )
         results: list[dict] = []
-        async with httpx.AsyncClient(timeout=settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=settings.ALERT_HEALTH_CHECK_TIMEOUT_SECONDS, follow_redirects=False
+        ) as client:
             for validation_result in validation["results"]:
                 if not validation_result["ok"]:
                     results.append(validation_result)
@@ -809,7 +815,7 @@ class AlertService:
         import time
         from urllib.parse import urlsplit
 
-        from app.core.outbound import OutboundBlocked, ensure_allowed
+        from app.core.outbound import OutboundBlocked, build_pinned_url, ensure_allowed
         from app.services.webhook_formatter import sign_webhook_body
 
         s = await self._get_settings()
@@ -819,6 +825,8 @@ class AlertService:
         parsed = urlsplit(target_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise AlertDeliveryPermanentError("Webhook URL must be a valid http(s) URL")
+        if settings.APP_ENV == "production" and parsed.scheme != "https":
+            raise AlertDeliveryPermanentError("Webhook URL must use HTTPS in production")
         signing_secret = (
             secret
             if secret is not None
@@ -826,7 +834,9 @@ class AlertService:
         ).strip()
 
         try:
-            await asyncio.to_thread(ensure_allowed, parsed.hostname, port=parsed.port)
+            addresses = await asyncio.to_thread(
+                ensure_allowed, parsed.hostname, port=parsed.port, strict=True
+            )
         except OutboundBlocked as exc:
             if audit:
                 await self._audit_alert(
@@ -836,11 +846,13 @@ class AlertService:
                 )
             raise AlertDeliveryPermanentError(f"Webhook destination refused: {exc}") from exc
 
+        pinned_url, extra_headers, extensions = build_pinned_url(target_url, addresses)
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "OpenDRP-Webhook/1.0",
             "X-OpenDRP-Timestamp": str(int(time.time())),
+            **extra_headers,
         }
         if signing_secret:
             headers["X-OpenDRP-Signature-256"] = sign_webhook_body(body, signing_secret)
@@ -850,7 +862,10 @@ class AlertService:
                 timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS,
                 follow_redirects=False,
             ) as client:
-                resp = await client.post(target_url, content=body, headers=headers)
+                post_kwargs: dict = {"content": body, "headers": headers}
+                if extensions:
+                    post_kwargs["extensions"] = extensions
+                resp = await client.post(pinned_url, **post_kwargs)
         except httpx.TimeoutException as exc:
             raise AlertDeliveryTransientError(f"Webhook timed out: {exc}") from exc
         except httpx.HTTPError as exc:
