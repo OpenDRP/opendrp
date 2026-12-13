@@ -71,9 +71,10 @@ The core performs all database writes and applies deduplication, enrichment, ale
 
 ### First-party connectors
 
-A bare `make up` starts five connector services: `connector-phishing-dnstwist`,
-`connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs` and
-`connector-dns-tlsprobe`. Every
+A bare `make up` starts two keyless connector services: `connector-core` (bundling
+six zero-key workers: `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`,
+`dns-rdap`, `dns-resolver`, and `dns-tlsprobe`) and `connector-phishing-dnstwist`.
+Issue tokens for all of them in one step with `python scripts/bootstrap_connectors.py --apply`. Every
 other connector service is behind a Compose profile — `shodan` (the phishing and
 DNS Security Shodan workers), `hibp`, `netlas`,
 `netlas-endpoints`, `shodan-endpoints`, `virustotal`, and `backup` for the
@@ -337,10 +338,11 @@ reads `<placeholder>` as input redirection.
    `connector-tokens` lists who holds a credential:
 
    ```bash
-   make connector-token NAME=dnstwist TYPE=phishing
-   make connector-token NAME=shodan TYPE=phishing
-   make connector-token NAME=hibp TYPE=breaches
-   make connector-token-rotate NAME=hibp
+   python scripts/bootstrap_connectors.py --apply
+   make connector-token NAME=phishing-dnstwist TYPE=phishing
+   make connector-token NAME=phishing-shodan TYPE=phishing
+   make connector-token NAME=breaches-hibp TYPE=breaches
+   make connector-token-rotate NAME=breaches-hibp
    make connector-tokens
    ```
 

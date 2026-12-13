@@ -736,7 +736,7 @@ services:
     mem_limit: 384m
     cpus: "0.75"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -779,7 +779,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -815,7 +815,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -852,7 +852,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -893,7 +893,7 @@ services:
     # a clear message, and `unless-stopped` would restart it forever, filling the
     # log and hiding the one real signal. After ten attempts it stays down until
     # an operator provisions it and runs `docker compose up -d connector-phishing-dnstwist`.
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -970,7 +970,7 @@ services:
       dockerfile: ./connectors/shodan/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-shodan:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-phishing-shodan
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1040,7 +1040,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -1078,7 +1078,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -1114,7 +1114,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -1153,7 +1153,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 128
-    restart: on-failure:10
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -1185,7 +1185,7 @@ services:
       dockerfile: ./connectors/hibp/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-hibp:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-breaches-hibp
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1225,7 +1225,7 @@ services:
       dockerfile: ./connectors/intelligence/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-intelligence:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-phishing-netlas
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1265,7 +1265,7 @@ services:
       dockerfile: ./connectors/intelligence/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-intelligence:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-dns-netlas
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1300,7 +1300,7 @@ services:
       dockerfile: ./connectors/intelligence/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-intelligence:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-exposure-netlas
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1338,7 +1338,7 @@ services:
       dockerfile: ./connectors/exposure_endpoints/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-exposure-endpoints:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-exposure-netlas-endpoints
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1374,7 +1374,7 @@ services:
       dockerfile: ./connectors/exposure_endpoints/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-exposure-endpoints:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-exposure-shodan-endpoints
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1413,7 +1413,7 @@ services:
       dockerfile: ./connectors/dns_security/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-dns-ctlogs
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1453,7 +1453,7 @@ services:
       dockerfile: ./connectors/dns_security/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-dns-virustotal
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1494,7 +1494,7 @@ services:
       dockerfile: ./connectors/dns_security/Dockerfile
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
     container_name: opendrp-connector-dns-shodan
-    restart: on-failure:10
+    restart: unless-stopped
     mem_limit: 512m
     cpus: "0.75"
     pids_limit: 128
@@ -1579,7 +1579,7 @@ services:
       # The same trust list the API uses. The edge rate limits are keyed on the
       # client address, so nginx has to be told which hops it may believe: an
       # address outside this list cannot make its own X-Forwarded-For entry win.
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
     ports:
       - "${FRONTEND_PORT:-127.0.0.1:3000}:80"
     depends_on:
@@ -1614,11 +1614,14 @@ services:
     image: postgres:17-alpine
     container_name: opendrp-backup
     profiles: ["backup"]
-    user: "1000:1000"
+    user: "${OPENDRP_UID:-1000}:${OPENDRP_GID:-1000}"
     restart: unless-stopped
     mem_limit: 512m
     cpus: "0.5"
     pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     security_opt:
       - no-new-privileges:true
     cap_drop:

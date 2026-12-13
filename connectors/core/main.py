@@ -142,11 +142,11 @@ def instantiate_workers(base_env: Mapping[str, str] | None = None) -> list[Conne
     active: list[ConnectorBase] = []
     for spec in CORE_WORKERS:
         token = (env.get(spec.token_env) or "").strip()
-        if not token:
+        if not token or token.upper().startswith("REPLACE_WITH_"):
             log.warning(
                 "connector_core_worker_skipped",
                 worker=spec.name,
-                reason=f"{spec.token_env} is empty",
+                reason=f"{spec.token_env} is empty or still set to a placeholder",
             )
             continue
         cls = _load_worker_class(spec)

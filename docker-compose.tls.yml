@@ -1,0 +1,53 @@
+# ==============================================================================
+# OpenDRP — Optional automatic HTTPS overlay (Caddy + Let's Encrypt)
+# ==============================================================================
+# Designed for single-host SMB deployments that do not already run a host-level
+# Nginx/Caddy reverse proxy. Set PUBLIC_DOMAIN in .env (e.g. drp.example.com)
+# and start with:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+# ==============================================================================
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: opendrp-caddy
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN in .env (e.g. drp.example.com)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - opendrp-edge
+
+volumes:
+  caddy_data:
+  caddy_config:

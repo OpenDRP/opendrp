@@ -462,7 +462,7 @@ the user impact.
 
 #### S27 — Operations: Compose, images, nginx, CI, repo gates, backups
 **Surface:** `docker-compose.yml`, `docker-compose.dev.yml`,
-`docker-compose.demo.yml`, `docker-compose.replicas.yml`, `docker/`, `backend/Dockerfile`, `frontend/Dockerfile`,
+`docker-compose.demo.yml`, `docker-compose.replicas.yml`, `docker-compose.tls.yml`, `docker/`, `backend/Dockerfile`, `frontend/Dockerfile`,
 `connectors/*/Dockerfile`, `.github/workflows/`, `Makefile`, `setup.py`,
 `backend/pyproject.toml`, `connectors/base/pyproject.toml`, `frontend/package.json`,
 `frontend/tsconfig.json`, `frontend/tsconfig.app.json`, `frontend/tsconfig.node.json`,

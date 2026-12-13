@@ -584,7 +584,7 @@ async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
     metadata = await discover_oidc_metadata()
     redirect_uri = _resolve_oidc_redirect_uri(request)
     await store_oidc_state(state, nonce=nonce, code_verifier=code_verifier)
-    auth_url = build_oidc_authorization_url(
+    auth_url = await build_oidc_authorization_url(
         metadata,
         state=state,
         nonce=nonce,

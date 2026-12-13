@@ -181,6 +181,7 @@ holds every file and each threshold below is still read from it.
 | `app/services/source_accounts.py` | 97% |
 | `app/api/v1/routers/source_inventory.py` | 97% |
 | `app/api/v1/routers/jobs.py` | 97% |
+| `app/services/oidc_service.py` | 70% |
 
 ## The staged audit (closed 2026-10-22)
 

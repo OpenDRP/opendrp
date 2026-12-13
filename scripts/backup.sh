@@ -124,6 +124,16 @@ rotate() {
             rm -f "$BACKUP_DIR/reports-${stamp%.dump}.tgz"
         fi
     done
+
+    # Also bound pre-restore safety copies so repeated restores do not fill disk.
+    safety_kept=0
+    for sfile in $(ls -1r "$BACKUP_DIR"/pre-restore-*.dump 2>/dev/null); do
+        safety_kept=$((safety_kept + 1))
+        if [ "$safety_kept" -gt 5 ]; then
+            log "pruning old safety copy ${sfile}"
+            rm -f "$sfile"
+        fi
+    done
 }
 
 if [ "${BACKUP_ONCE:-0}" = "1" ]; then

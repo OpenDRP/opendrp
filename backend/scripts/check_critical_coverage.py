@@ -213,6 +213,7 @@ THRESHOLDS: dict[str, float] = {
     "app/services/source_accounts.py": 97.0,
     "app/api/v1/routers/source_inventory.py": 97.0,
     "app/api/v1/routers/jobs.py": 97.0,
+    "app/services/oidc_service.py": 70.0,
 }
 
 
