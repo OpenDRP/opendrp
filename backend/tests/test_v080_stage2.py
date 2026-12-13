@@ -53,6 +53,25 @@ async def test_alert_service_send_system_notification_dispatches_enabled_channel
     mock_tg.assert_awaited_once()
     mock_wh.assert_awaited_once()
 
+    # Channel failures are isolated so one broken channel does not block others
+    with (
+        patch.object(svc, "send_email", AsyncMock(side_effect=RuntimeError("smtp down"))),
+        patch.object(svc, "_send_telegram", AsyncMock(side_effect=RuntimeError("tg down"))),
+        patch.object(svc, "_send_webhook", AsyncMock(side_effect=RuntimeError("wh down"))),
+    ):
+        res_err = await svc.send_system_notification(
+            subject="[OpenDRP] Failure isolation",
+            body="Testing exceptions",
+        )
+    assert res_err == {"email": False, "telegram": False, "webhook": False}
+
+    with patch.object(svc, "_get_settings", AsyncMock(return_value=None)):
+        assert await svc.send_system_notification(subject="s", body="b") == {
+            "email": False,
+            "telegram": False,
+            "webhook": False,
+        }
+
 
 @pytest.mark.asyncio
 async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_error(db_session):
