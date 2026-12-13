@@ -275,7 +275,7 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
         stuck_deliveries = (
             await db.execute(
                 select(AlertDelivery).where(
-                    AlertDelivery.status == AlertDeliveryStatus.sending,
+                    AlertDelivery.status == AlertDeliveryStatus.delivering,
                     AlertDelivery.updated_at < stuck_cutoff,
                 )
             )
@@ -284,7 +284,7 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
             issues.append(
                 (
                     "alert_delivery_stuck",
-                    f"{len(stuck_deliveries)} alert delivery item(s) have been stuck in 'sending' for over 10 minutes.",
+                    f"{len(stuck_deliveries)} alert delivery item(s) have been stuck in 'delivering' for over 10 minutes.",
                 )
             )
 

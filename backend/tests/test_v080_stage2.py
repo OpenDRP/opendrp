@@ -60,6 +60,7 @@ async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_err
     async def fake_session_cm():
         yield db_session
 
+    raw_digest = report_tasks.send_weekly_executive_digest.__wrapped__.__wrapped__
     notify_mock = AsyncMock(return_value={"email": True, "telegram": False, "webhook": False})
     with (
         patch("app.core.database.AsyncSessionLocal", fake_session_cm),
@@ -70,7 +71,7 @@ async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_err
         ),
         patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
     ):
-        out = await report_tasks.send_weekly_executive_digest.__wrapped__(force=True)
+        out = await raw_digest(force=True)
 
     assert out["status"] == "completed"
     assert out["notified_channels"]["email"] is True
@@ -85,7 +86,7 @@ async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_err
             AsyncMock(side_effect=RuntimeError("render boom")),
         ),
     ):
-        fail_out = await report_tasks.send_weekly_executive_digest.__wrapped__(force=True)
+        fail_out = await raw_digest(force=True)
 
     assert fail_out["status"] == "failed"
     failed_row = await db_session.get(Report, uuid.UUID(fail_out["report_id"]))
@@ -112,7 +113,7 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
         threat_type="phishing",
         channel="email",
         recipient_key="r1",
-        status=AlertDeliveryStatus.sending,
+        status=AlertDeliveryStatus.delivering,
         payload={},
         updated_at=now - timedelta(minutes=25),
     )
@@ -133,13 +134,14 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
 
     notify_mock = AsyncMock(return_value={"email": True, "telegram": False, "webhook": False})
     monkeypatch.setattr(settings, "SELF_MONITORING_ALERTS_ENABLED", True)
+    raw_health_task = scheduler_tasks.check_platform_health_alerts_task.__wrapped__.__wrapped__
     with (
         patch("app.core.database.AsyncSessionLocal", fake_session_cm),
         patch.object(scheduler_tasks, "_acquire_self_monitoring_cooldown", side_effect=_fake_cooldown),
         patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
     ):
-        first = await scheduler_tasks.check_platform_health_alerts_task.__wrapped__(_now=now)
-        second = await scheduler_tasks.check_platform_health_alerts_task.__wrapped__(_now=now)
+        first = await raw_health_task(_now=now)
+        second = await raw_health_task(_now=now)
 
     assert len(first["issues"]) == 3
     assert len(first["alerted"]) == 3
@@ -147,7 +149,7 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
     assert second["alerted"] == []
 
     monkeypatch.setattr(settings, "SELF_MONITORING_ALERTS_ENABLED", False)
-    disabled = await scheduler_tasks.check_platform_health_alerts_task.__wrapped__(_now=now)
+    disabled = await raw_health_task(_now=now)
     assert disabled["status"] == "disabled"
 
 
