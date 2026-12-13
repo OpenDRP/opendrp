@@ -5,7 +5,7 @@ import {
 } from "recharts";
 import {
   ListTree, ShieldAlert, AlertTriangle, Activity, RefreshCw, CheckCircle2,
-  XCircle, AlertOctagon, Settings, Mail, Send, Plug, Globe,
+  XCircle, AlertOctagon, Settings, Mail, Send, Plug, Globe, Bell,
 } from "lucide-react";
 import { endpoints } from "@/lib/api";
 import { formatNumber } from "@/lib/utils";
@@ -419,12 +419,20 @@ function HealthSection({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={type === "alert" ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
           {items.map((item, index) => (
             <HealthCard
               key={"name" in item ? `${item.connector_type}:${item.name}` : item.channel || index}
               item={item}
-              icon={type === "connector" ? Plug : "channel" in item && item.channel === "telegram" ? Send : Mail}
+              icon={
+                type === "connector"
+                  ? Plug
+                  : "channel" in item && item.channel === "telegram"
+                    ? Send
+                    : "channel" in item && item.channel === "webhook"
+                      ? Bell
+                      : Mail
+              }
             />
           ))}
         </div>

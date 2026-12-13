@@ -978,6 +978,7 @@ class QuickOnboardRequest(BaseModel):
     primary_domain: str = Field(..., min_length=3, max_length=253)
     brand_name: str | None = Field(default=None, max_length=120)
     keyword_domain: str | None = Field(default=None, max_length=120)
+    trigger_initial_scan: bool = Field(default=True)
 
 
 class QuickOnboardResponse(BaseModel):
@@ -986,6 +987,7 @@ class QuickOnboardResponse(BaseModel):
     suggested_keyword: str
     created_assets: list[str]
     skipped_existing: list[str]
+    queued_jobs: list[str] = Field(default_factory=list)
 
 
 def _derive_brand_suggestions(domain: str) -> tuple[str, str]:
@@ -1060,10 +1062,31 @@ async def quick_onboard_assets(
         details={"primary_domain": raw_domain, "created": created, "skipped": skipped},
     )
     await db.commit()
+
+    queued_jobs: list[str] = []
+    if body.trigger_initial_scan and created:
+        try:
+            from app.services.connector_service import ConnectorService
+
+            svc = ConnectorService(db)
+            for ctype in ("phishing", "dns", "breaches", "threat_feeds", "brand_abuse"):
+                res = await svc.enqueue_ready_sources(
+                    connector_type=ctype,
+                    created_by=current_user.id,
+                    title=f"Initial onboarding {ctype} scan",
+                    params={"trigger": "quick_onboard", "primary_domain": raw_domain},
+                )
+                queued_jobs.extend(str(jid) for jid in res.get("job_ids", []))
+            if queued_jobs:
+                await db.commit()
+        except Exception:
+            await db.rollback()
+
     return QuickOnboardResponse(
         primary_domain=raw_domain,
         suggested_brand=brand_val,
         suggested_keyword=kw_val,
         created_assets=created,
         skipped_existing=skipped,
+        queued_jobs=queued_jobs,
     )

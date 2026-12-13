@@ -175,11 +175,146 @@ async def _load_schedules() -> dict:
     return data
 
 
+async def _recover_stale_connector_jobs() -> int:
+    """Reap expired connector job leases even when no connector is polling."""
+    try:
+        from app.core.database import AsyncSessionLocal
+        from app.services.connector_service import ConnectorService
+
+        async with AsyncSessionLocal() as db:
+            recovered = await ConnectorService(db).recover_expired_jobs()
+            if recovered:
+                await db.commit()
+                log.warning("stale_connector_jobs_recovered", count=recovered)
+            return int(recovered or 0)
+    except Exception as exc:
+        log.warning("stale_connector_jobs_recovery_failed", err=str(exc)[:200])
+        return 0
+
+
+def _acquire_self_monitoring_cooldown(issue_key: str, ttl_seconds: int) -> bool:
+    """Per-issue Redis NX cooldown so self-monitoring alerts do not flood."""
+    import redis as redis_lib
+
+    from app.core.config import settings as core_settings
+
+    client = None
+    try:
+        client = redis_lib.Redis.from_url(
+            core_settings.REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        return bool(client.set(f"selfmon:{issue_key}", "1", nx=True, ex=max(60, int(ttl_seconds))))
+    except Exception:
+        return True
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
+@celery_app.task(name="check_platform_health_alerts", ignore_result=True)
+@async_task
+async def check_platform_health_alerts_task(self=None, _now: datetime | None = None) -> dict:
+    """Proactively alert SMB admins when the platform itself degrades."""
+    from sqlalchemy import select
+
+    from app.core.config import settings as core_settings
+    from app.core.database import AsyncSessionLocal
+    from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
+    from app.models.connector import Connector
+    from app.models.source_account import SourceAccount
+    from app.services.alert_service import AlertService
+
+    if not core_settings.SELF_MONITORING_ALERTS_ENABLED:
+        return {"status": "disabled", "issues": []}
+
+    now = _now or datetime.now(timezone.utc)
+    heartbeat_cutoff = now - timedelta(minutes=5)
+    stuck_cutoff = now - timedelta(minutes=10)
+    issues: list[tuple[str, str]] = []
+
+    async with AsyncSessionLocal() as db:
+        stale_connectors = (
+            await db.execute(
+                select(Connector).where(
+                    Connector.is_enabled.is_(True),
+                    Connector.last_heartbeat_at.is_not(None),
+                    Connector.last_heartbeat_at < heartbeat_cutoff,
+                )
+            )
+        ).scalars().all()
+        for conn in stale_connectors:
+            issues.append(
+                (
+                    f"connector_offline:{conn.name}",
+                    f"Connector '{conn.name}' ({conn.connector_type}) has not reported a heartbeat since {conn.last_heartbeat_at.isoformat()}.",
+                )
+            )
+
+        bad_accounts = (
+            await db.execute(
+                select(SourceAccount).where(
+                    SourceAccount.access_state.in_(("invalid_credentials", "credits_exhausted")),
+                )
+            )
+        ).scalars().all()
+        for acc in bad_accounts:
+            issues.append(
+                (
+                    f"source_account:{acc.source_id}:{acc.access_state}",
+                    f"Provider account '{acc.name}' ({acc.source_id}) is failing with '{acc.access_state}'.",
+                )
+            )
+
+        stuck_deliveries = (
+            await db.execute(
+                select(AlertDelivery).where(
+                    AlertDelivery.status == AlertDeliveryStatus.sending,
+                    AlertDelivery.updated_at < stuck_cutoff,
+                )
+            )
+        ).scalars().all()
+        if stuck_deliveries:
+            issues.append(
+                (
+                    "alert_delivery_stuck",
+                    f"{len(stuck_deliveries)} alert delivery item(s) have been stuck in 'sending' for over 10 minutes.",
+                )
+            )
+
+        fresh_issues: list[str] = []
+        cooldown = int(core_settings.SELF_MONITORING_COOLDOWN_SECONDS)
+        for key, message in issues:
+            if await asyncio.to_thread(_acquire_self_monitoring_cooldown, key, cooldown):
+                fresh_issues.append(message)
+
+        notified = {"email": False, "telegram": False, "webhook": False}
+        if fresh_issues:
+            body = "OpenDRP detected platform health issue(s) requiring attention:\n\n" + "\n".join(
+                f"- {msg}" for msg in fresh_issues
+            )
+            notified = await AlertService(db).send_system_notification(
+                subject=f"[OpenDRP] Platform health alert ({len(fresh_issues)} issue(s))",
+                body=body,
+                category="platform_health",
+                event="opendrp.platform_health",
+            )
+            log.warning("platform_health_alert_sent", count=len(fresh_issues), notified=notified)
+
+    return {"status": "checked", "issues": [m for _, m in issues], "alerted": fresh_issues, "notified": notified}
+
+
 @celery_app.task(name="refresh_scan_schedules", ignore_result=True)
 @async_task
 async def refresh_scan_schedules_task(self=None, _now: datetime | None = None) -> dict:
     # _now is injectable for tests; production always uses real UTC time.
     now = _now or datetime.now(timezone.utc)
+    await _recover_stale_connector_jobs()
     schedules = await _load_schedules()
     fired: list[str] = []
     scheduled_modules = list(MODULE_TASKS.items())

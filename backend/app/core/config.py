@@ -236,6 +236,11 @@ class Settings(BaseSettings):
     ALERT_RECIPIENT_HOLD_SECONDS: int = Field(default=900, ge=60, le=86400)
     ALERT_HISTORY_RETENTION_DAYS: int = Field(default=90, ge=0, le=3650)
     ALERT_AGGREGATION_DELAY_SECONDS: int = Field(default=10, ge=0, le=300)
+    # Proactive self-monitoring alerts for SMB operators: notifies configured
+    # alert channels when a connector goes silent, alert deliveries stall, or
+    # a provider credential fails, with per-issue cooldown deduplication.
+    SELF_MONITORING_ALERTS_ENABLED: bool = True
+    SELF_MONITORING_COOLDOWN_SECONDS: int = Field(default=21600, ge=300, le=604800)
     # The phishing module's alert budget (WI-07): a candidate's confidence score
     # decides how loudly the channel reports it. At or above the direct threshold
     # the candidate alerts as soon as its signals are known; between the two it
@@ -324,6 +329,8 @@ class Settings(BaseSettings):
     # pipeline is governed by the collector, not by this process.
     AUDIT_RETENTION_DAYS: int = Field(default=365, ge=0, le=3650)
     REPORT_RETENTION_DAYS: int = Field(default=365, ge=0, le=3650)
+    JOBS_RETENTION_DAYS: int = Field(default=90, ge=0, le=3650)
+    OBSERVATIONS_RETENTION_DAYS: int = Field(default=180, ge=0, le=3650)
     # Bounded work per run: the sweep deletes in batches so a multi-million-row
     # table does not hold one long transaction (which would block vacuum and
     # bloat the WAL). The caps keep a nightly run predictable in duration.

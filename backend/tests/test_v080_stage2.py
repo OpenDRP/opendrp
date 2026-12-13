@@ -1,0 +1,239 @@
+"""Regression tests for ExecPlan 049 Stage 2 (v0.8.0 Day-2 reliability & SMB value)."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+import uuid
+
+import pytest
+
+from app.core.config import settings
+from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
+from app.models.connector import Connector
+from app.models.dns_observation import DNSObservation
+from app.models.job import Job, JobStatus
+from app.models.report import Report
+from app.models.settings import SystemSettings
+from app.models.source_account import SourceAccount
+from app.models.source_observation import SourceObservation
+from app.services.alert_service import AlertService
+from app.tasks import report_tasks, retention_tasks, scheduler_tasks
+
+
+@pytest.mark.asyncio
+async def test_alert_service_send_system_notification_dispatches_enabled_channels(db_session):
+    row = SystemSettings(
+        alert_email_enabled=True,
+        alert_telegram_enabled=True,
+        webhook_enabled=True,
+        webhook_format="slack",
+    )
+    row.alert_recipient_email_decrypted = "secops@example.com"
+    row.telegram_bot_token_decrypted = "123456:ABCDEF_valid_bot_token_value"
+    row.webhook_url_decrypted = "https://hooks.slack.com/services/T00/B00/XXX"
+    db_session.add(row)
+    await db_session.commit()
+
+    svc = AlertService(db_session)
+    with (
+        patch.object(svc, "send_email", AsyncMock(return_value=True)) as mock_email,
+        patch.object(svc, "_send_telegram", AsyncMock(return_value=True)) as mock_tg,
+        patch.object(svc, "_send_webhook", AsyncMock(return_value=True)) as mock_wh,
+    ):
+        res = await svc.send_system_notification(
+            subject="[OpenDRP] Test notice",
+            body="All good",
+            category="platform_health",
+        )
+
+    assert res == {"email": True, "telegram": True, "webhook": True}
+    mock_email.assert_awaited_once()
+    mock_tg.assert_awaited_once()
+    mock_wh.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_error(db_session):
+    @asynccontextmanager
+    async def fake_session_cm():
+        yield db_session
+
+    notify_mock = AsyncMock(return_value={"email": True, "telegram": False, "webhook": False})
+    with (
+        patch("app.core.database.AsyncSessionLocal", fake_session_cm),
+        patch.object(report_tasks, "_acquire_weekly_digest_guard", AsyncMock(return_value=True)),
+        patch(
+            "app.services.report_service.ReportService.generate_and_save",
+            AsyncMock(return_value=("weekly.pdf", {"truncated": False})),
+        ),
+        patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
+    ):
+        out = await report_tasks.send_weekly_executive_digest(force=True)
+
+    assert out["status"] == "completed"
+    assert out["notified_channels"]["email"] is True
+    notify_mock.assert_awaited_once()
+
+    # On generation failure, report row must be marked 'failed' rather than left in 'generating'
+    with (
+        patch("app.core.database.AsyncSessionLocal", fake_session_cm),
+        patch.object(report_tasks, "_acquire_weekly_digest_guard", AsyncMock(return_value=True)),
+        patch(
+            "app.services.report_service.ReportService.generate_and_save",
+            AsyncMock(side_effect=RuntimeError("render boom")),
+        ),
+    ):
+        fail_out = await report_tasks.send_weekly_executive_digest(force=True)
+
+    assert fail_out["status"] == "failed"
+    failed_row = await db_session.get(Report, uuid.UUID(fail_out["report_id"]))
+    assert failed_row is not None
+    assert failed_row.status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_session, monkeypatch):
+    now = datetime.now(timezone.utc)
+    conn = Connector(
+        name="phishing-dnstwist",
+        connector_type="phishing",
+        is_enabled=True,
+        last_heartbeat_at=now - timedelta(minutes=20),
+    )
+    acc = SourceAccount(
+        source_id="shodan",
+        name="primary-shodan",
+        access_state="invalid_credentials",
+    )
+    delivery = AlertDelivery(
+        id=uuid.uuid4(),
+        threat_type="phishing",
+        channel="email",
+        recipient_key="r1",
+        status=AlertDeliveryStatus.sending,
+        payload={},
+        updated_at=now - timedelta(minutes=25),
+    )
+    db_session.add_all([conn, acc, delivery])
+    await db_session.commit()
+
+    @asynccontextmanager
+    async def fake_session_cm():
+        yield db_session
+
+    seen: set[str] = set()
+
+    def _fake_cooldown(key: str, ttl: int) -> bool:
+        if key in seen:
+            return False
+        seen.add(key)
+        return True
+
+    notify_mock = AsyncMock(return_value={"email": True, "telegram": False, "webhook": False})
+    monkeypatch.setattr(settings, "SELF_MONITORING_ALERTS_ENABLED", True)
+    with (
+        patch("app.core.database.AsyncSessionLocal", fake_session_cm),
+        patch.object(scheduler_tasks, "_acquire_self_monitoring_cooldown", side_effect=_fake_cooldown),
+        patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
+    ):
+        first = await scheduler_tasks.check_platform_health_alerts_task(_now=now)
+        second = await scheduler_tasks.check_platform_health_alerts_task(_now=now)
+
+    assert len(first["issues"]) == 3
+    assert len(first["alerted"]) == 3
+    assert notify_mock.await_count == 1
+    assert second["alerted"] == []
+
+    monkeypatch.setattr(settings, "SELF_MONITORING_ALERTS_ENABLED", False)
+    disabled = await scheduler_tasks.check_platform_health_alerts_task(_now=now)
+    assert disabled["status"] == "disabled"
+
+
+@pytest.mark.asyncio
+async def test_retention_prunes_old_terminal_jobs_and_observations(db_session, monkeypatch):
+    now = datetime.now(timezone.utc)
+    old_ts = now - timedelta(days=200)
+    recent_ts = now - timedelta(days=5)
+
+    old_done_job = Job(
+        job_type="phishing.dnstwist",
+        status=JobStatus.success.value,
+        created_at=old_ts,
+    )
+    old_running_job = Job(
+        job_type="phishing.dnstwist",
+        status=JobStatus.running.value,
+        created_at=old_ts,
+    )
+    recent_done_job = Job(
+        job_type="phishing.dnstwist",
+        status=JobStatus.success.value,
+        created_at=recent_ts,
+    )
+    old_dns = DNSObservation(
+        observation_key="dns-old-1",
+        observation_type="a_record",
+        subject="old.example.com",
+        source="dns-resolver",
+        first_seen_at=old_ts,
+        last_seen_at=old_ts,
+        created_at=old_ts,
+    )
+    old_src = SourceObservation(
+        module="dns",
+        source="dns-rdap",
+        observation_key="src-old-1",
+        subject="old.example.com",
+        matched_asset="old.example.com",
+        first_seen_at=old_ts,
+        last_seen_at=old_ts,
+        created_at=old_ts,
+    )
+    db_session.add_all([old_done_job, old_running_job, recent_done_job, old_dns, old_src])
+    await db_session.commit()
+
+    monkeypatch.setattr(settings, "JOBS_RETENTION_DAYS", 90)
+    monkeypatch.setattr(settings, "OBSERVATIONS_RETENTION_DAYS", 180)
+    res = await retention_tasks.purge_operational_history(db_session, now=now)
+
+    assert res["jobs"].deleted_rows == 1
+    assert res[DNSObservation.__tablename__].deleted_rows == 1
+    assert res[SourceObservation.__tablename__].deleted_rows == 1
+    assert await db_session.get(Job, old_running_job.id) is not None
+    assert await db_session.get(Job, recent_done_job.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_alerts_health_includes_webhook_channel(client, db_session, auth_headers_admin):
+    row = SystemSettings(webhook_enabled=True, webhook_format="slack")
+    row.webhook_url_decrypted = "https://hooks.slack.com/services/T00/B00/XXX"
+    db_session.add(row)
+    await db_session.commit()
+
+    resp = await client.get("/api/v1/alerts/health", headers=auth_headers_admin)
+    assert resp.status_code == 200
+    channels = {item["channel"]: item for item in resp.json()["items"]}
+    assert "webhook" in channels
+    assert channels["webhook"]["enabled"] is True
+    assert channels["webhook"]["configured"] is True
+    assert channels["webhook"]["health"] == "healthy"
+
+
+@pytest.mark.asyncio
+async def test_quick_onboard_triggers_initial_scans_when_enabled(client, auth_headers_admin):
+    with patch(
+        "app.services.connector_service.ConnectorService.enqueue_ready_sources",
+        AsyncMock(return_value={"job_ids": ["job-1"], "sources": ["phishing-dnstwist"]}),
+    ) as enqueue_mock:
+        resp = await client.post(
+            "/api/v1/assets/quick-onboard",
+            json={"primary_domain": "smb-test.example.com", "trigger_initial_scan": True},
+            headers=auth_headers_admin,
+        )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert len(data["created_assets"]) == 3
+    assert len(data["queued_jobs"]) >= 1
+    assert enqueue_mock.await_count >= 1

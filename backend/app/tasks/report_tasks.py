@@ -474,10 +474,17 @@ async def send_weekly_executive_digest(force: bool = False) -> dict:
         await db.commit()
         await db.refresh(report)
 
-        generated = await ReportService(db).generate_and_save(
-            report_id=str(report.id),
-            user_email="system@opendrp.local",
-        )
+        try:
+            generated = await ReportService(db).generate_and_save(
+                report_id=str(report.id),
+                user_email="system@opendrp.local",
+            )
+        except Exception as exc:
+            report.status = "failed"
+            await db.commit()
+            log.error("weekly_executive_digest_failed", week=week_key, err=str(exc)[:200])
+            return {"status": "failed", "week": week_key, "report_id": str(report.id)}
+
         fp, truncation_metadata = (
             generated if isinstance(generated, tuple) else (generated, None)
         )
@@ -519,5 +526,24 @@ async def send_weekly_executive_digest(force: bool = False) -> dict:
             "new_breaches_7d": int(new_breaches),
             "brand_abuse_7d": int(brand_abuse_count),
         }
+        try:
+            from app.services.alert_service import AlertService
+
+            notified = await AlertService(db).send_system_notification(
+                subject=f"[OpenDRP] Weekly Executive Summary ({week_key})",
+                body=(
+                    f"Weekly 7-day executive PDF report is ready ({report.report_name}).\n"
+                    f"- Confirmed phishing: {int(confirmed_phishing)}\n"
+                    f"- New breach matches: {int(new_breaches)}\n"
+                    f"- Brand abuse findings: {int(brand_abuse_count)}\n"
+                    "Sign in to Reports to download the full PDF."
+                ),
+                category="reports",
+                event="opendrp.weekly_digest",
+            )
+            summary_payload["notified_channels"] = notified
+        except Exception as exc:
+            log.warning("weekly_executive_digest_notify_failed", week=week_key, err=str(exc)[:200])
+
         log.info("weekly_executive_digest_completed", **summary_payload)
         return {"status": "completed", **summary_payload}
