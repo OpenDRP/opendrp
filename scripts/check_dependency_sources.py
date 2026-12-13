@@ -74,6 +74,9 @@ def requirements_manifests(root: Path) -> Tuple[List[Path], List[Path]]:
     cannot fall behind it.
     """
     shipped = [Path("backend") / "requirements.txt"]
+    build_tooling = Path("backend") / "requirements-build.txt"
+    if (root / build_tooling).is_file():
+        shipped.append(build_tooling)
     connectors = root / "connectors"
     if connectors.is_dir():
         shipped.extend(
@@ -100,6 +103,27 @@ _DIRECT_REF = re.compile(r"^[A-Za-z0-9._-]+\s+@\s+file://\S+$")
 #: A hash line in a generated lock: `--hash=sha256:<64 hex>`, optionally with the
 #: backslash that continues the block to the next digest.
 _HASH_LINE = re.compile(r"^--hash=sha256:[0-9a-f]{64}(?:\s*\\)?$")
+
+
+def check_backend_dockerfile(root: Path) -> List[str]:
+    """Every non-dev `pip install` in the backend image must be hash-locked."""
+    relative = Path("backend") / "Dockerfile"
+    try:
+        lines = (root / relative).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    failures: List[str] = []
+    for number, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if stripped.startswith("#") or "pip install" not in stripped:
+            continue
+        if "requirements-dev.txt" in stripped or "--require-hashes" in stripped:
+            continue
+        failures.append(
+            f"{relative.as_posix()}:{number}: `pip install` without `--require-hashes` "
+            "— build tooling lives in backend/requirements-build.txt"
+        )
+    return failures
 
 
 def check_connector_dockerfiles(root: Path) -> List[str]:
@@ -227,6 +251,7 @@ def check(root: Path) -> List[str]:
         )
 
     failures.extend(check_connector_dockerfiles(root))
+    failures.extend(check_backend_dockerfile(root))
 
     return failures
 

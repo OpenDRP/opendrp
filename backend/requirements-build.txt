@@ -1,0 +1,30 @@
+# ==============================================================================
+# GENERATED FILE - do not edit by hand.
+#
+# Regenerate after changing a dependency or its pin:
+#
+#     python scripts/lock_requirements.py backend/requirements-build.txt
+#     python scripts/lock_requirements.py --check backend/requirements-build.txt
+#
+# Every direct and transitive dependency is pinned with `==` and carries the
+# `--hash=sha256:` digests of every artifact the index publishes for that version,
+# so the image is built with `pip install --require-hashes` and a substituted
+# package fails the build instead of being installed quietly. The comments below
+# each pin are the reason it is pinned; keep them when you regenerate.
+#
+# The connector SDK directory is deliberately absent: hash-checking mode cannot
+# hash a directory. Its runtime dependencies and its build backend are locked in
+# `connectors/base/requirements.txt` instead, installed with `--require-hashes`
+# before the SDK itself goes in with `pip install --no-deps --no-build-isolation`.
+# ==============================================================================
+
+# Build tooling for the backend image's virtualenv (`backend/Dockerfile`, builder stage).
+# Locked with the runtime manifest so the image build fetches nothing unpinned or unhashed.
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb \
+    --hash=sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79
+
+# Build backend / pkg_resources for dependencies that still import setuptools at runtime.
+setuptools==84.2.1 \
+    --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

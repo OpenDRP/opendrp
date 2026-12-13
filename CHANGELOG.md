@@ -11,6 +11,14 @@ with it.
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-13
+
+### Security
+
+- **Backend Build Tooling Supply-Chain Lockfile Pinning (OWASP A06)**:
+  - Added hash-locked `backend/requirements-build.txt` (`pip==26.3.1`, `setuptools==84.2.1` with SHA-256 digests) and updated `backend/Dockerfile` to install it with `pip install --require-hashes`, eliminating unpinned/unhashed PyPI fetches during backend image builds.
+  - Extended `scripts/check_dependency_sources.py` (`check_backend_dockerfile`), `backend/tests/test_dependency_sources_gate.py`, `backend/tests/test_lock_requirements_gate.py`, and CI `pip-audit` to enforce and audit `backend/requirements-build.txt`.
+
 ## [0.7.3] - 2026-12-10
 
 ### Security

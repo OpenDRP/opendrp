@@ -121,6 +121,7 @@ def _shipped_tree(tmp_path: Path, overrides: dict) -> Path:
         ),
         "backend/requirements-dev.txt": "pytest==9.0.3\n",
         "backend/requirements.txt": _HASHED_PIN,
+        "backend/requirements-build.txt": _HASHED_PIN,
     }
     for connector in (
         "dnstwist",
@@ -154,6 +155,7 @@ def test_every_connector_manifest_the_tree_ships_is_scanned(tmp_path: Path) -> N
 
     assert set(shipped) == {
         Path("backend/requirements.txt"),
+        Path("backend/requirements-build.txt"),
         Path("connectors/dnstwist/requirements.txt"),
         Path("connectors/shodan/requirements.txt"),
         Path("connectors/hibp/requirements.txt"),
@@ -217,6 +219,35 @@ def test_connector_dockerfile_locked_sdk_install_passes(tmp_path: Path) -> None:
     )
 
     assert _gate.check_connector_dockerfiles(tmp_path) == []
+
+
+def test_backend_dockerfile_unhashed_pip_install_is_rejected(tmp_path: Path) -> None:
+    df = tmp_path / "backend" / "Dockerfile"
+    df.parent.mkdir(parents=True, exist_ok=True)
+    df.write_text(
+        "RUN pip install --upgrade pip && \\\n"
+        "    pip install --no-cache-dir setuptools==84.0.0 && \\\n"
+        "    pip install --no-cache-dir --require-hashes -r requirements.txt && \\\n"
+        "    pip install --no-cache-dir -r requirements-dev.txt\n",
+        encoding="utf-8",
+    )
+
+    failures = _gate.check_backend_dockerfile(tmp_path)
+
+    assert len(failures) == 2
+    assert all("--require-hashes" in f for f in failures)
+
+
+def test_backend_dockerfile_hash_locked_installs_pass(tmp_path: Path) -> None:
+    df = tmp_path / "backend" / "Dockerfile"
+    df.parent.mkdir(parents=True, exist_ok=True)
+    df.write_text(
+        "RUN pip install --no-cache-dir --require-hashes -r requirements-build.txt && \\\n"
+        "    pip install --no-cache-dir --require-hashes -r requirements.txt\n",
+        encoding="utf-8",
+    )
+
+    assert _gate.check_backend_dockerfile(tmp_path) == []
 
 
 # --- end-to-end over the repository -------------------------------------------

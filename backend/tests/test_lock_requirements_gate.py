@@ -61,7 +61,11 @@ _DEV_FILE = _BACKEND_ROOT / "requirements-dev.txt"
 #: Every file `scripts/lock_requirements.py` generates. The connector images each
 #: install one with `--require-hashes`, so each is held to the same rule as the
 #: backend's runtime lock.
-_GENERATED_LOCKS = [_LOCK_FILE, *sorted((_ROOT / "connectors").glob("*/requirements.txt"))]
+_GENERATED_LOCKS = [
+    _LOCK_FILE,
+    _BACKEND_ROOT / "requirements-build.txt",
+    *sorted((_ROOT / "connectors").glob("*/requirements.txt")),
+]
 
 _HASH_BLOCK = re.compile(
     r"^(?P<name>[A-Za-z0-9._-]+)==[^\s\\]+ \\\n(?P<body>(?:\s+--hash=sha256:[0-9a-f]{64}[^\n]*\n)+)",
