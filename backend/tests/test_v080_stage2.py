@@ -100,6 +100,7 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
     conn = Connector(
         name="phishing-dnstwist",
         connector_type="phishing",
+        default_job_type="phishing.dnstwist",
         status=ConnectorStatus.ENABLED,
         last_seen_at=now - timedelta(minutes=20),
     )
