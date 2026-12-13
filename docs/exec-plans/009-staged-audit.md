@@ -467,7 +467,7 @@ the user impact.
 `backend/pyproject.toml`, `connectors/base/pyproject.toml`, `frontend/package.json`,
 `frontend/tsconfig.json`, `frontend/tsconfig.app.json`, `frontend/tsconfig.node.json`,
 `frontend/vite.config.ts`, `frontend/index.html`, `backend/requirements.txt`,
-`backend/requirements-dev.txt`, `scripts/`,
+`backend/requirements-build.txt`, `backend/requirements-dev.txt`, `scripts/`,
 `backend/scripts/check_critical_coverage.py`, `backend/scripts/coverage_gaps.py`,
 `backend/scripts/check_mypy_baseline.py`,
 `backend/scripts/check_integration_ran.py`,
