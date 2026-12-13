@@ -166,3 +166,82 @@ def test_bootstrap_connectors_treats_placeholder_tokens_as_unset(tmp_path: Path)
     written = env_file.read_text(encoding="utf-8")
     assert "CONNECTOR_TOKEN_DNSTWIST=issued-CONNECTOR_TOKEN_DNSTWIST" in written
     assert "CONNECTOR_TOKEN_DNS_RDAP=real-existing-token" in written
+
+
+@pytest.mark.asyncio
+async def test_oidc_exchange_code_and_verify_id_token_rs256_and_nonce(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import json
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    import jwt
+
+    monkeypatch.setattr(settings, "OIDC_ISSUER_URL", "https://idp.example.com")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_ID", "opendrp-client")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_SECRET", "opendrp-secret")
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk_dict = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
+    jwk_dict["kid"] = "k1"
+
+    now = datetime.now(timezone.utc)
+    id_token = jwt.encode(
+        {
+            "sub": "user-1",
+            "email": "sso@example.com",
+            "email_verified": True,
+            "nonce": "nonce-ok",
+            "aud": "opendrp-client",
+            "iss": "https://idp.example.com",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=5)).timestamp()),
+        },
+        private_key,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+
+    token_resp = MagicMock()
+    token_resp.raise_for_status = MagicMock()
+    token_resp.json.return_value = {"id_token": id_token}
+
+    jwks_resp = MagicMock()
+    jwks_resp.raise_for_status = MagicMock()
+    jwks_resp.json.return_value = {"keys": [jwk_dict]}
+
+    fake_client = AsyncMock()
+    fake_client.post = AsyncMock(return_value=token_resp)
+    fake_client.get = AsyncMock(return_value=jwks_resp)
+    fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+    fake_client.__aexit__ = AsyncMock(return_value=None)
+
+    meta = {
+        "issuer": "https://idp.example.com",
+        "token_endpoint": "https://idp.example.com/token",
+        "jwks_uri": "https://idp.example.com/jwks",
+    }
+
+    async def _fake_validate(url: str):
+        return url, ("93.184.216.34",)
+
+    with (
+        patch.object(oidc_service, "_validate_outbound_url_async", side_effect=_fake_validate),
+        patch.object(oidc_service.httpx, "AsyncClient", return_value=fake_client),
+    ):
+        claims = await oidc_service.exchange_code_and_verify_id_token(
+            code="auth-code",
+            code_verifier="verifier-123",
+            expected_nonce="nonce-ok",
+            redirect_uri="https://drp.example.com/login",
+            metadata=meta,
+        )
+        assert claims["email"] == "sso@example.com"
+
+        with pytest.raises(ValueError, match="nonce"):
+            await oidc_service.exchange_code_and_verify_id_token(
+                code="auth-code",
+                code_verifier="verifier-123",
+                expected_nonce="wrong-nonce",
+                redirect_uri="https://drp.example.com/login",
+                metadata=meta,
+            )
