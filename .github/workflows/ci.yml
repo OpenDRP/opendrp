@@ -698,6 +698,7 @@ jobs:
           status=0
           pip-audit --strict --requirement requirements.txt \
             -f json -o /tmp/audit-backend.json || status=$?
+          pip-audit --strict --requirement requirements-build.txt || status=$?
           # Printed either way: with `-o` the report no longer goes to the log,
           # and a failing audit has to say which advisory it found.
           cat /tmp/audit-backend.json 2>/dev/null || true

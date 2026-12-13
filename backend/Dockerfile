@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/*
 
 # Copy dependency files first for layer caching
-COPY pyproject.toml requirements.txt requirements-dev.txt ./
+COPY pyproject.toml requirements-build.txt requirements.txt requirements-dev.txt ./
 
 # Test/lint tooling is opt-in. The production image installs requirements.txt
 # only, so a shipped container carries no test framework or type checker; the
@@ -44,8 +44,7 @@ ARG INSTALL_DEV_REQUIREMENTS=false
 # heredoc edge cases).
 RUN python -m venv /opt/venv && \
     . /opt/venv/bin/activate && \
-    pip install --upgrade pip && \
-    pip install --no-cache-dir setuptools==84.0.0 && \
+    pip install --no-cache-dir --require-hashes -r requirements-build.txt && \
     pip install --no-cache-dir --require-hashes -r requirements.txt && \
     if [ "$INSTALL_DEV_REQUIREMENTS" = "true" ]; then \
         echo "[builder] installing dev requirements (test/lint tooling)"; \
