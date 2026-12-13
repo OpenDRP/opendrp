@@ -374,7 +374,7 @@ services:
       # including the connector network, which holds code this platform did not
       # write, and the data network, which holds the API's own siblings. Either
       # one could then write any address it chose into the audit chain.
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.18.10.0/24},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
       DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-1800}
@@ -501,7 +501,7 @@ services:
       REPORTS_STORE_DIR: /workspace/reports_store
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.18.10.0/24},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
       DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-1800}
@@ -637,7 +637,7 @@ services:
       # only beat can do stops happening - the alert delivery queue is drained
       # by a beat-scheduled task, so the visible symptom is that findings are
       # stored and no notification is ever sent.
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.18.10.0/24},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-2}
       DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-1800}
@@ -1579,7 +1579,7 @@ services:
       # The same trust list the API uses. The edge rate limits are keyed on the
       # client address, so nginx has to be told which hops it may believe: an
       # address outside this list cannot make its own X-Forwarded-For entry win.
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.18.10.0/24}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1},${OPENDRP_EDGE_SUBNET:-172.18.10.0/24}
     ports:
       - "${FRONTEND_PORT:-127.0.0.1:3000}:80"
     depends_on:

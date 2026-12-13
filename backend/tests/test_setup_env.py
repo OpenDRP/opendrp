@@ -765,10 +765,10 @@ def test_the_default_stack_fits_the_max_connections_compose_starts_postgres_with
 
 def test_a_budget_that_does_not_fit_is_reported_with_its_arithmetic() -> None:
     """The number and the reason, both, so the operator knows what to lower."""
-    findings = _budget_findings(UVICORN_WORKERS="4", DB_POOL_SIZE="20", DB_MAX_OVERFLOW="10")
+    findings = _budget_findings(UVICORN_WORKERS="5", DB_POOL_SIZE="20", DB_MAX_OVERFLOW="10")
     assert len(findings) == 1, findings
     message = str(findings[0])
-    # (4 workers + 3 Celery processes) x 30 + 20 = 230, against 200.
+    # (5 workers + 2 Celery processes) x 30 + 20 = 230, against 200.
     assert "230" in message, message
     assert "max_connections=200" in message, message
     assert "DB_POOL_SIZE" in message and "UVICORN_WORKERS" in message, message
@@ -778,13 +778,13 @@ def test_raising_one_knob_moves_the_budget_by_what_it_costs() -> None:
     """Each variable that multiplies the budget is read, and read once.
 
     The pool pair is shared by every DB-using service, so `DB_POOL_SIZE` counts
-    once per process pool rather than once for the API: an operator who doubles
-    it must see the doubling in the number.
+    once per process pool rather than once for the API: an operator who raises
+    it must see the change in the number.
     """
-    doubled = _budget_findings(UVICORN_WORKERS="1", DB_POOL_SIZE="40", DB_MAX_OVERFLOW="10")
+    doubled = _budget_findings(UVICORN_WORKERS="1", DB_POOL_SIZE="55", DB_MAX_OVERFLOW="10")
     assert len(doubled) == 1, doubled
-    # (1 + 3) x 50 + 20 = 220, against 200.
-    assert "220" in str(doubled[0]), str(doubled[0])
+    # (1 + 2) x 65 + 20 = 215, against 200.
+    assert "215" in str(doubled[0]), str(doubled[0])
 
 
 # ==============================================================================
