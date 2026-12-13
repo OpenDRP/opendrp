@@ -378,6 +378,8 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `ALERT_RECIPIENT_HOLD_SECONDS` | `900` | `60 <= value <= 86400` |
 | `ALERT_HISTORY_RETENTION_DAYS` | `90` | `0 <= value <= 3650` |
 | `ALERT_AGGREGATION_DELAY_SECONDS` | `10` | `0 <= value <= 300` |
+| `SELF_MONITORING_ALERTS_ENABLED` | `true` | type only |
+| `SELF_MONITORING_COOLDOWN_SECONDS` | `21600` | `300 <= value <= 604800` |
 | `ALERT_CONFIDENCE_DIRECT` | `60` | must stay above `ALERT_CONFIDENCE_DIGEST` |
 | `ALERT_CONFIDENCE_DIGEST` | `30` | must stay below `ALERT_CONFIDENCE_DIRECT` |
 | `ALERT_PHISHING_DIGEST_ENABLED` | `true` | type only |
@@ -397,6 +399,8 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `REPORT_WORKER_CONCURRENCY` | `2` | `1 <= value <= 32` |
 | `AUDIT_RETENTION_DAYS` | `365` | `0 <= value <= 3650` |
 | `REPORT_RETENTION_DAYS` | `365` | `0 <= value <= 3650` |
+| `JOBS_RETENTION_DAYS` | `90` | `0 <= value <= 3650` |
+| `OBSERVATIONS_RETENTION_DAYS` | `180` | `0 <= value <= 3650` |
 | `RETENTION_BATCH_SIZE` | `5000` | `100 <= value <= 100000` |
 | `RETENTION_MAX_BATCHES_PER_RUN` | `200` | `1 <= value <= 100000` |
 | `DB_POOL_SIZE` | `20` | `1 <= value <= 200` |

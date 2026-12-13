@@ -118,11 +118,10 @@ export default function OnboardingPage() {
       // latter on the user it just returned, so the page does not have to guess.
       if (data.user.must_enrol_mfa !== true && data.user.mfa_required_by_policy !== true) {
         const canOnboard = data.user.role === "admin" || data.user.role === "analyst";
-        if (canOnboard) {
-          endpoints
-            .assets({ page: 1, size: 1 })
+        if (canOnboard && typeof endpoints.listAssets === "function") {
+          Promise.resolve(endpoints.listAssets({ page: 1, size: 1 }))
             .then((res) => {
-              if ((res?.total ?? 0) > 0) {
+              if (!res || (res.total ?? 1) > 0) {
                 navigate("/dashboard", { replace: true });
               }
             })
@@ -201,10 +200,10 @@ export default function OnboardingPage() {
       description: "Your credentials are in order. Welcome to the platform.",
     });
     const canOnboard = user?.role === "admin" || user?.role === "analyst";
-    if (canOnboard) {
+    if (canOnboard && typeof endpoints.listAssets === "function") {
       try {
-        const res = await endpoints.assets({ page: 1, size: 1 });
-        if ((res?.total ?? 0) === 0) {
+        const res = await endpoints.listAssets({ page: 1, size: 1 });
+        if (res && res.total === 0) {
           return;
         }
       } catch {

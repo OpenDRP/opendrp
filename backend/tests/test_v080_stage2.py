@@ -11,7 +11,7 @@ import pytest
 
 from app.core.config import settings
 from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
-from app.models.connector import Connector
+from app.models.connector import Connector, ConnectorStatus
 from app.models.dns_observation import DNSObservation
 from app.models.job import Job, JobStatus
 from app.models.report import Report
@@ -25,9 +25,9 @@ from app.tasks import report_tasks, retention_tasks, scheduler_tasks
 @pytest.mark.asyncio
 async def test_alert_service_send_system_notification_dispatches_enabled_channels(db_session):
     row = SystemSettings(
-        alert_email_enabled=True,
-        alert_telegram_enabled=True,
-        webhook_enabled=True,
+        email_alerts_enabled=True,
+        telegram_alerts_enabled=True,
+        webhook_alerts_enabled=True,
         webhook_format="slack",
     )
     row.alert_recipient_email_decrypted = "secops@example.com"
@@ -70,7 +70,7 @@ async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_err
         ),
         patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
     ):
-        out = await report_tasks.send_weekly_executive_digest(force=True)
+        out = await report_tasks.send_weekly_executive_digest.__wrapped__(force=True)
 
     assert out["status"] == "completed"
     assert out["notified_channels"]["email"] is True
@@ -85,7 +85,7 @@ async def test_weekly_executive_digest_notifies_channels_and_marks_failed_on_err
             AsyncMock(side_effect=RuntimeError("render boom")),
         ),
     ):
-        fail_out = await report_tasks.send_weekly_executive_digest(force=True)
+        fail_out = await report_tasks.send_weekly_executive_digest.__wrapped__(force=True)
 
     assert fail_out["status"] == "failed"
     failed_row = await db_session.get(Report, uuid.UUID(fail_out["report_id"]))
@@ -99,8 +99,8 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
     conn = Connector(
         name="phishing-dnstwist",
         connector_type="phishing",
-        is_enabled=True,
-        last_heartbeat_at=now - timedelta(minutes=20),
+        status=ConnectorStatus.ENABLED,
+        last_seen_at=now - timedelta(minutes=20),
     )
     acc = SourceAccount(
         source_id="shodan",
@@ -138,8 +138,8 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
         patch.object(scheduler_tasks, "_acquire_self_monitoring_cooldown", side_effect=_fake_cooldown),
         patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
     ):
-        first = await scheduler_tasks.check_platform_health_alerts_task(_now=now)
-        second = await scheduler_tasks.check_platform_health_alerts_task(_now=now)
+        first = await scheduler_tasks.check_platform_health_alerts_task.__wrapped__(_now=now)
+        second = await scheduler_tasks.check_platform_health_alerts_task.__wrapped__(_now=now)
 
     assert len(first["issues"]) == 3
     assert len(first["alerted"]) == 3
@@ -147,7 +147,7 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
     assert second["alerted"] == []
 
     monkeypatch.setattr(settings, "SELF_MONITORING_ALERTS_ENABLED", False)
-    disabled = await scheduler_tasks.check_platform_health_alerts_task(_now=now)
+    disabled = await scheduler_tasks.check_platform_health_alerts_task.__wrapped__(_now=now)
     assert disabled["status"] == "disabled"
 
 
@@ -207,7 +207,7 @@ async def test_retention_prunes_old_terminal_jobs_and_observations(db_session, m
 
 @pytest.mark.asyncio
 async def test_alerts_health_includes_webhook_channel(client, db_session, auth_headers_admin):
-    row = SystemSettings(webhook_enabled=True, webhook_format="slack")
+    row = SystemSettings(webhook_alerts_enabled=True, webhook_format="slack")
     row.webhook_url_decrypted = "https://hooks.slack.com/services/T00/B00/XXX"
     db_session.add(row)
     await db_session.commit()

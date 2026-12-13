@@ -55,7 +55,7 @@ async def test_overview_returns_the_three_sections_the_page_used_to_fetch(
     # The health sections are the endpoints' own envelopes, not a reshaped copy.
     assert set(body["connectors"]) == {"items", "generated_at"}
     assert set(body["channels"]) == {"items", "delivery_queue", "generated_at"}
-    assert [item["channel"] for item in body["channels"]["items"]] == ["email", "telegram"]
+    assert [item["channel"] for item in body["channels"]["items"]] == ["email", "telegram", "webhook"]
 
 
 @pytest.mark.asyncio

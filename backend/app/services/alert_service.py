@@ -940,20 +940,26 @@ class AlertService:
         """
         from app.services.webhook_formatter import build_webhook_payload
 
-        s = await self._load_settings()
+        s = await self._get_settings()
         sent = {"email": False, "telegram": False, "webhook": False}
         if s is None:
             return sent
 
-        if bool(getattr(s, "alert_email_enabled", False)) and (
-            getattr(s, "alert_recipient_email_decrypted", None) or ""
-        ).strip():
+        recipient = (getattr(s, "alert_recipient_email_decrypted", None) or "").strip()
+        if bool(getattr(s, "email_alerts_enabled", False)) and recipient:
             try:
-                sent["email"] = bool(await self.send_email(subject=subject, body=body))
+                sent["email"] = bool(
+                    await self.send_email(
+                        to=recipient,
+                        subject=subject,
+                        html_body=f"<pre>{html.escape(body)}</pre>",
+                        plain_body=body,
+                    )
+                )
             except Exception as exc:
                 log.warning("system_notification_email_failed", category=category, err=str(exc)[:200])
 
-        if bool(getattr(s, "alert_telegram_enabled", False)) and (
+        if bool(getattr(s, "telegram_alerts_enabled", False)) and (
             getattr(s, "telegram_bot_token_decrypted", None) or ""
         ).strip():
             try:
@@ -964,7 +970,7 @@ class AlertService:
                 log.warning("system_notification_telegram_failed", category=category, err=str(exc)[:200])
 
         target_url = (getattr(s, "webhook_url_decrypted", None) or "").strip()
-        if bool(getattr(s, "webhook_enabled", False)) and target_url:
+        if bool(getattr(s, "webhook_alerts_enabled", False)) and target_url:
             fmt = (getattr(s, "webhook_format", None) or "generic_json").strip()
             secret = (getattr(s, "webhook_secret_decrypted", None) or "").strip()
             payload = build_webhook_payload(

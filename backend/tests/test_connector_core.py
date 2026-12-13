@@ -27,6 +27,7 @@ def test_core_workers_cover_all_six_zero_key_connectors() -> None:
         "threat-feeds-open",
         "phishing-ctlogs",
         "brand-appstore",
+        "breaches-hudsonrock",
         "dns-rdap",
         "dns-resolver",
         "dns-tlsprobe",

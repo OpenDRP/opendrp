@@ -601,19 +601,22 @@ async def channel_health_payload(
     email_delivery = delivery_by_channel.get("email", _empty_delivery())
     telegram_delivery = delivery_by_channel.get("telegram", _empty_delivery())
     webhook_delivery = delivery_by_channel.get("webhook", _empty_delivery())
-    webhook_enabled = bool(s and getattr(s, "webhook_enabled", False))
+    webhook_enabled = bool(s and getattr(s, "webhook_alerts_enabled", False))
     webhook_url = (getattr(s, "webhook_url_decrypted", None) or "").strip() if s else ""
     webhook_configured = bool(webhook_url)
     webhook_fmt = (getattr(s, "webhook_format", None) or "generic_json").strip() if s else "generic_json"
     if not webhook_enabled:
         webhook_health = "disabled"
         webhook_message = "Webhook notifications are disabled."
+        webhook_probe_state = "skipped"
     elif not webhook_configured:
         webhook_health = "unconfigured"
         webhook_message = "Webhook is enabled but no target URL is configured."
+        webhook_probe_state = "skipped"
     else:
         webhook_health = "healthy"
         webhook_message = f"Configured ({webhook_fmt})."
+        webhook_probe_state = "configured"
 
     items = [
         {
@@ -650,7 +653,7 @@ async def channel_health_payload(
             "health": _health_with_delivery(webhook_health, webhook_delivery),
             "message": webhook_message,
             "latency_ms": None,
-            "probe_state": "configured" if webhook_configured else "skipped",
+            "probe_state": webhook_probe_state,
             "checked_at": None,
             "from_cache": False,
             "delivery": webhook_delivery,

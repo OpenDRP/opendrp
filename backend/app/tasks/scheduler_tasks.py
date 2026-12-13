@@ -226,7 +226,7 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
     from app.core.config import settings as core_settings
     from app.core.database import AsyncSessionLocal
     from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
-    from app.models.connector import Connector
+    from app.models.connector import Connector, ConnectorStatus
     from app.models.source_account import SourceAccount
     from app.services.alert_service import AlertService
 
@@ -242,17 +242,18 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
         stale_connectors = (
             await db.execute(
                 select(Connector).where(
-                    Connector.is_enabled.is_(True),
-                    Connector.last_heartbeat_at.is_not(None),
-                    Connector.last_heartbeat_at < heartbeat_cutoff,
+                    Connector.status == ConnectorStatus.ENABLED,
+                    Connector.last_seen_at.is_not(None),
+                    Connector.last_seen_at < heartbeat_cutoff,
                 )
             )
         ).scalars().all()
         for conn in stale_connectors:
+            seen_str = conn.last_seen_at.isoformat() if conn.last_seen_at else "never"
             issues.append(
                 (
                     f"connector_offline:{conn.name}",
-                    f"Connector '{conn.name}' ({conn.connector_type}) has not reported a heartbeat since {conn.last_heartbeat_at.isoformat()}.",
+                    f"Connector '{conn.name}' ({conn.connector_type}) has not reported a heartbeat since {seen_str}.",
                 )
             )
 
