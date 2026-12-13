@@ -138,7 +138,7 @@ async def discover_oidc_metadata(issuer_url: str | None = None) -> dict[str, Any
     return data
 
 
-def build_oidc_authorization_url(
+async def build_oidc_authorization_url(
     metadata: dict[str, Any],
     *,
     state: str,
@@ -146,7 +146,9 @@ def build_oidc_authorization_url(
     code_challenge: str,
     redirect_uri: str,
 ) -> str:
-    auth_endpoint = _validate_outbound_url(str(metadata["authorization_endpoint"]))
+    auth_endpoint, _ = await _validate_outbound_url_async(
+        str(metadata["authorization_endpoint"])
+    )
     params = urlencode(
         {
             "response_type": "code",

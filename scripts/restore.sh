@@ -68,7 +68,7 @@ if [ "${others:-0}" -gt 0 ]; then
     fail "${others} other client connection(s) to '${PGDATABASE}'.
        Stop the services that hold them first, then restore:
          docker compose stop backend celery-worker celery-beat \\
-                              connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp"
+                              connector-core connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp"
 fi
 
 if [ "${RESTORE_SKIP_SAFETY_COPY:-0}" != "1" ]; then
@@ -97,6 +97,28 @@ pg_restore --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
     --dbname="$PGDATABASE" --no-owner --exit-on-error "$dump" \
     || fail "pg_restore reported an error; the database is in a partial state.
        The safety copy can be restored with RESTORE_SKIP_SAFETY_COPY=1 make restore FILE=<pre-restore dump>"
+
+# Optionally restore matching report-store archive when /reports is writable.
+reports_archive="${2:-}"
+if [ -z "$reports_archive" ]; then
+    base_name="$(basename "$dump")"
+    case "$base_name" in
+        opendrp-*.dump)
+            stamp="${base_name#opendrp-}"
+            candidate="$BACKUP_DIR/reports-${stamp%.dump}.tgz"
+            [ -f "$candidate" ] && reports_archive="$candidate"
+            ;;
+    esac
+fi
+if [ -n "$reports_archive" ] && [ -f "$reports_archive" ]; then
+    if [ -d "${REPORTS_DIR:-/reports}" ] && [ -w "${REPORTS_DIR:-/reports}" ]; then
+        log "restoring report artifacts from ${reports_archive} into ${REPORTS_DIR:-/reports}"
+        tar -xzf "$reports_archive" -C "${REPORTS_DIR:-/reports}" \
+            || fail "failed to extract report archive ${reports_archive}"
+    else
+        log "NOTE: matching report archive found (${reports_archive}) but ${REPORTS_DIR:-/reports} is not writable; extract it manually if needed."
+    fi
+fi
 
 log "restored. Start the platform again: docker compose up -d"
 log "Then confirm: make health && make backup-verify"

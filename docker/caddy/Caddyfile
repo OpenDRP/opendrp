@@ -1,0 +1,9 @@
+# Automatic HTTPS (Let's Encrypt) reverse proxy for OpenDRP SMB deployments.
+# Start with: PUBLIC_DOMAIN=drp.example.com docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+{$PUBLIC_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy frontend:80 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Real-IP {remote_host}
+    }
+}

@@ -212,6 +212,15 @@ def _run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=True, text=True, capture_output=True)
 
 
+def _is_placeholder_token(value: str | None) -> bool:
+    """True for empty values or `.env.example` placeholder strings."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return True
+    upper = cleaned.upper()
+    return upper.startswith("REPLACE_WITH_") or upper.startswith("CHANGE_ME")
+
+
 def bootstrap_connectors(
     *,
     env_file: Path,
@@ -230,7 +239,7 @@ def bootstrap_connectors(
     services_to_recreate: list[str] = []
 
     for spec in specs:
-        already_set = bool(existing.get(spec.env_var))
+        already_set = not _is_placeholder_token(existing.get(spec.env_var))
         if already_set and not rotate:
             skipped.append(spec.name)
             continue

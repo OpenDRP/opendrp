@@ -271,12 +271,16 @@ migrate:
 #        make connector-token-rotate NAME=phishing-dnstwist
 CONNECTOR_CREDENTIALS = \
 	phishing-dnstwist=CONNECTOR_TOKEN_DNSTWIST \
+	phishing-ctlogs=CONNECTOR_TOKEN_PHISHING_CTLOGS \
 	phishing-shodan=CONNECTOR_TOKEN_SHODAN \
 	phishing-netlas=CONNECTOR_TOKEN_NETLAS_PHISHING \
+	threat-feeds-open=CONNECTOR_TOKEN_OPEN_FEEDS \
+	brand-appstore=CONNECTOR_TOKEN_BRAND_APPSTORE \
 	breaches-hibp=CONNECTOR_TOKEN_HIBP \
 	dns-netlas=CONNECTOR_TOKEN_NETLAS_DNS_SECURITY \
 	dns-rdap=CONNECTOR_TOKEN_DNS_RDAP \
 	dns-resolver=CONNECTOR_TOKEN_DNS_RESOLVER \
+	dns-tlsprobe=CONNECTOR_TOKEN_DNS_TLSPROBE \
 	dns-ctlogs=CONNECTOR_TOKEN_DNS_CTLOGS \
 	dns-virustotal=CONNECTOR_TOKEN_DNS_VIRUSTOTAL \
 	exposure-netlas=CONNECTOR_TOKEN_NETLAS_EXPOSURE \

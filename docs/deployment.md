@@ -25,7 +25,7 @@ some larger template.
 
 | File set | What it adds | How it is started |
 |---|---|---|
-| `docker-compose.yml` | the installation: PostgreSQL 17, Redis 7, the API, the Celery worker and beat, the frontend, and the four connectors that need no provider key — `connector-phishing-dnstwist`, `connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs` — which start with `make up` once their own connector token is issued | `make up`, or `docker compose -f docker-compose.yml up -d --build` |
+| `docker-compose.yml` | the installation: PostgreSQL 17, Redis 7, the API, the Celery worker and beat, the frontend, and the two keyless connector services — `connector-core` (bundling `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`, `dns-rdap`, `dns-resolver`, `dns-tlsprobe`) and `connector-phishing-dnstwist` — which start with `make up` once `python scripts/bootstrap_connectors.py --apply` issues their tokens | `make up`, or `docker compose -f docker-compose.yml up -d --build` |
 | `COMPOSE_PROFILES` in `.env` (for example `netlas,shodan,hibp,virustotal`) | every keyed connector, each behind its own profile: `shodan` starts `connector-phishing-shodan`, `hibp` starts `connector-breaches-hibp`, `netlas` starts `connector-phishing-netlas`, `connector-dns-netlas` and `connector-exposure-netlas`, `netlas-endpoints` starts `connector-exposure-netlas-endpoints`, `shodan-endpoints` starts `connector-exposure-shodan-endpoints`, and `virustotal` starts `connector-dns-virustotal`. A service in a profile starts only when its profile is listed, and a missing provider key leaves that worker idle rather than failing the file | set the provider key first, then `make up` |
 | `--profile backup` | one `backup` service that runs `pg_dump` plus the report-store archive, once per `make backup` or every `BACKUP_INTERVAL_SEC` in loop mode | `docker compose -f docker-compose.yml --profile backup up -d backup` |
 | `docker-compose.replicas.yml` | releases the API's fixed `container_name` and published port and asks for `replicas: 2`, plus a one-shot `replica-check` service in the `verify` profile. It layers on the base file and is not deployable alone | `ADMIN_EMAIL=<addr> ADMIN_PASSWORD=<pass> make verify-replicas`, which layers both files — the `!reset` tags need Compose v2.24 or newer |
@@ -344,7 +344,7 @@ for the token mapping and exact issuance commands. After provisioning RDAP,
 resolver and CT (including an optional CT provider Bearer token), start:
 
 ```text
-docker compose -f docker-compose.yml up -d --build --wait connector-dns-rdap connector-dns-resolver connector-dns-ctlogs
+python scripts/bootstrap_connectors.py --apply
 ```
 
 VirusTotal is separate: provision its worker token, set its provider key, verify
@@ -396,7 +396,16 @@ loopback (`FRONTEND_PORT`, default `127.0.0.1:3000`) and the API on
 `docker/nginx/reverse-proxy.example.conf` is a working nginx server block for that
 role: it redirects port 80, listens on 443, sets the forwarding headers the
 application needs in order to resolve and record the real client address, and
-matches the application's own upload and timeout bounds. It carries the commands
+matches the application's own upload and timeout bounds. For single-host SMB
+deployments without an existing host reverse proxy, you can instead start the
+bundled Caddy Let's Encrypt overlay (`docker-compose.tls.yml` + `docker/caddy/Caddyfile`)
+after setting `PUBLIC_DOMAIN=drp.example.com` in `.env`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+```
+
+`docker/nginx/reverse-proxy.example.conf` carries the commands
 for a self-signed certificate as well, which is what an installation inside the
 perimeter usually wants. Copy it into `/etc/nginx`, then adjust the server name,
 the certificate paths and — if the UI is published on another port —

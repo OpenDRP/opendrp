@@ -199,9 +199,9 @@ VERSION_FILE = REPO_ROOT / "backend" / "app" / "__init__.py"
 #: What `docker-compose.yml` starts `postgres` with (`command: -c
 #: max_connections=...`). A budget above this is connections PostgreSQL refuses.
 POSTGRES_MAX_CONNECTIONS = 200
-#: Pool-holding processes besides the API: `celery-worker`,
-#: `celery-worker-alerts` and `celery-beat`, each of which opens its own pool.
-_CELERY_POOL_HOLDERS = 3
+#: Pool-holding processes besides the API: `celery-worker` and `celery-beat`,
+#: each of which opens its own pool.
+_CELERY_POOL_HOLDERS = 2
 #: Room the pools must leave for the clients that are not pools: the startup
 #: migration (which may hold a connection for the length of a maintenance
 #: window), a `pg_dump`, an operator's own session, and the slots PostgreSQL
@@ -1049,30 +1049,29 @@ def host_resource_findings() -> List[Finding]:
             findings.append(Finding("warning", f"host reports approximately {memory_gib:.1f} GiB RAM; production guidance recommends at least 8 GiB."))
     else:
         label, base_gib, base_cpu = base
-        # The limits are caps, so they are not memory the stack will use — but a
-        # host that cannot cover the caps has no headroom for the kernel, the
-        # Docker daemon and page cache, which is where an OOM kill comes from.
-        needed_gib = base_gib + 2
-        needed_cores = max(4, int(base_cpu + 0.999))
-        if cpu_count and cpu_count < needed_cores:
+        # The limits are ceilings, not reservations. An SMB server with 4 vCPU
+        # and 4–8 GiB RAM runs the default stack comfortably; warn only below
+        # that practical floor, and report the aggregate ceiling as a note.
+        if cpu_count and cpu_count < 4:
             findings.append(
                 Finding(
                     "warning",
-                    f"host reports {cpu_count} CPU(s); the {label} services declare "
-                    f"{base_cpu:.1f} cores of `cpus` limits, so {needed_cores} are "
-                    "recommended for this set.",
+                    f"host reports {cpu_count} CPU(s); production guidance recommends at least 4.",
                 )
             )
-        if memory_gib is not None and memory_gib < needed_gib:
+        if memory_gib is not None and memory_gib < 4:
             findings.append(
                 Finding(
                     "warning",
-                    f"host reports approximately {memory_gib:.1f} GiB RAM; the "
-                    f"{label} services declare {base_gib:.1f} GiB of `mem_limit` and "
-                    f"the OS and the Docker daemon sit on top of that, so at least "
-                    f"{needed_gib:.0f} GiB is recommended for this set.",
+                    f"host reports approximately {memory_gib:.1f} GiB RAM; production guidance recommends at least 4 GiB (8 GiB recommended).",
                 )
             )
+        findings.append(
+            Finding(
+                "note",
+                f"Default {label} container ceilings sum to {base_gib:.1f} GiB RAM / {base_cpu:.1f} CPUs.",
+            )
+        )
         extra = [s for s in sets[1:]]
         if extra:
             listed = "; ".join(
@@ -1636,6 +1635,13 @@ def next_steps(answers: Answers, target: Path) -> List[str]:
         "     This is the installation: the production Compose shape, with no "
         "source mounts and no test tooling in the image."
     )
+    steps.append(
+        [
+            "Issue tokens for the default keyless connectors (`connector-core` + `dnstwist`) and recreate them:",
+            "     python scripts/bootstrap_connectors.py --apply",
+        ]
+    )
+
     if answers.connectors:
         start.append(
             "     (the connector containers exit with `Missing required "
@@ -1659,6 +1665,13 @@ def next_steps(answers: Answers, target: Path) -> List[str]:
             "already trust: enabling it early issues a promise you cannot take",
             "     back for HSTS_MAX_AGE seconds, and a self-signed certificate is "
             "replaced more often than that.",
+        ]
+    )
+
+    steps.append(
+        [
+            "Issue tokens for the default keyless connectors (`connector-core` + `dnstwist`) and recreate them:",
+            "     python scripts/bootstrap_connectors.py --apply",
         ]
     )
 
