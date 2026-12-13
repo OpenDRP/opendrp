@@ -112,7 +112,6 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
         id=uuid.uuid4(),
         threat_type="phishing",
         channel="email",
-        recipient_key="r1",
         status=AlertDeliveryStatus.delivering,
         payload={},
         updated_at=now - timedelta(minutes=25),
