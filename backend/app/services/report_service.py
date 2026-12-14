@@ -232,7 +232,7 @@ class ReportService:
                 (
                     await self.db.execute(
                         select(func.count(DrpPhishingDomain.id)).where(
-                            DrpPhishingDomain.takedown_status.in_(("submitted", "in_progress"))
+                            DrpPhishingDomain.status == "takedown_requested"
                         )
                     )
                 ).scalar_one()
@@ -241,7 +241,7 @@ class ReportService:
                 (
                     await self.db.execute(
                         select(func.count(DrpPhishingDomain.id)).where(
-                            DrpPhishingDomain.takedown_status == "resolved"
+                            DrpPhishingDomain.status.in_(("taken_down", "resolved"))
                         )
                     )
                 ).scalar_one()

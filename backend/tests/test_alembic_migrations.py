@@ -374,7 +374,9 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             assert schedule.schedule_breaches is not None
             assert schedule.schedule_dns_security is not None
             assert schedule.schedule_exposure is None
-            assert schedule.schedules is None
+            seeded_dynamic = _json_value(schedule.schedules)
+            assert isinstance(seeded_dynamic, dict)
+            assert set(seeded_dynamic.keys()) >= {"threat_feeds", "brand_abuse"}
 
         user_columns = await _column_names(engine, "users")
         assert {

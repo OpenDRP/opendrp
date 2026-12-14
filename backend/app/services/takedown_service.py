@@ -159,7 +159,7 @@ async def check_open_takedown_liveness(db: AsyncSession, *, limit: int = 50) -> 
     rows = (
         await db.execute(
             select(PhishingDomain)
-            .where(PhishingDomain.takedown_status.in_(("submitted", "in_progress")))
+            .where(PhishingDomain.status == "takedown_requested")
             .order_by(PhishingDomain.updated_at.asc())
             .limit(limit)
         )
@@ -178,10 +178,15 @@ async def check_open_takedown_liveness(db: AsyncSession, *, limit: int = 50) -> 
             await asyncio.to_thread(socket.getaddrinfo, domain, 443, type=socket.SOCK_STREAM)
             still_live += 1
         except socket.gaierror:
-            row.takedown_status = "resolved"
+            row.status = "taken_down"
             row.takedown_resolved_at = now
-            note = f"[{now.strftime('%Y-%m-%d %H:%M UTC')}] Auto-liveness check: domain no longer resolves in DNS."
-            row.takedown_notes = f"{row.takedown_notes}\n{note}".strip() if row.takedown_notes else note
+            row.signals = {
+                **(row.signals or {}),
+                "takedown_liveness": {
+                    "status": "nxdomain",
+                    "checked_at": now.isoformat(),
+                },
+            }
             resolved += 1
         except OSError:
             still_live += 1

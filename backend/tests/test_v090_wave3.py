@@ -197,8 +197,7 @@ async def test_takedown_rdap_follows_ssrf_checked_redirect_and_liveness_resolves
         phishing_domain="dead-phish.invalid",
         matched_asset="acme.com",
         detection_source="dnstwist",
-        status="active",
-        takedown_status="submitted",
+        status="takedown_requested",
     )
     db_session.add(phish)
     await db_session.commit()
@@ -209,5 +208,6 @@ async def test_takedown_rdap_follows_ssrf_checked_redirect_and_liveness_resolves
     assert res["checked"] == 1
     assert res["resolved"] == 1
     await db_session.refresh(phish)
-    assert phish.takedown_status == "resolved"
+    assert phish.status == "taken_down"
     assert phish.takedown_resolved_at is not None
+    assert phish.signals.get("takedown_liveness", {}).get("status") == "nxdomain"

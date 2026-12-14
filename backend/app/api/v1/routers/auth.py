@@ -645,8 +645,10 @@ async def oidc_login_callback(
     email = str(claims.get("email") or claims.get("preferred_username") or "").strip().lower()
     if not email or "@" not in email:
         raise UnauthorizedException("OIDC ID token did not include a valid email claim")
-    issuer_lower = (settings.OIDC_ISSUER_URL or "").strip().lower()
-    is_entra = "login.microsoftonline.com" in issuer_lower
+    from urllib.parse import urlsplit
+
+    issuer_host = (urlsplit((settings.OIDC_ISSUER_URL or "").strip()).hostname or "").lower()
+    is_entra = issuer_host in {"login.microsoftonline.com", "sts.windows.net"}
     verified_claim = claims.get("email_verified")
     if verified_claim is False:
         raise ForbiddenException("OIDC account email is not verified")
