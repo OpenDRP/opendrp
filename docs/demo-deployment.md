@@ -111,5 +111,7 @@ Create a GitHub Environment named **`demo`** in **Settings → Environments** wi
 | `DEMO_DEPLOY_DIR` | `/opt/opendrp` |
 | `DEMO_SSH_KEY` | Full contents of private key `opendrp_demo_cd` |
 | `DEMO_SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -p <PORT> -H <HOST>` |
+| `DEMO_ADMIN_EMAIL` | *(Optional)* Private admin account email provisioned by `seed_demo` on every deploy (overrides `.env` on the VPS) |
+| `DEMO_ADMIN_PASSWORD` | *(Optional)* Private admin account password provisioned by `seed_demo` on every deploy (overrides `.env` on the VPS) |
 
 Remove the local private key `opendrp_demo_cd` once saved in GitHub Secrets. Every successful `Release` tag run will now automatically deploy `docker-compose.yml` + `docker-compose.demo.yml` to the VPS and prune unused images (`docker image prune -f`) to stay within the 20 GB SSD budget.

@@ -93,6 +93,8 @@ jobs:
           DEMO_SSH_PORT: ${{ secrets.DEMO_SSH_PORT || '22' }}
           DEMO_SSH_USER: ${{ secrets.DEMO_SSH_USER }}
           DEMO_DEPLOY_DIR: ${{ secrets.DEMO_DEPLOY_DIR }}
+          DEMO_ADMIN_EMAIL: ${{ secrets.DEMO_ADMIN_EMAIL }}
+          DEMO_ADMIN_PASSWORD: ${{ secrets.DEMO_ADMIN_PASSWORD }}
           TARGET_VERSION: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
@@ -120,8 +122,14 @@ jobs:
             scripts/bootstrap_connectors.py \
             "${DEMO_SSH_USER}@${DEMO_SSH_HOST}:${DEMO_DEPLOY_DIR}/scripts/"
 
+          demo_admin_email_b64="$(printf '%s' "${DEMO_ADMIN_EMAIL:-}" | base64 -w0)"
+          demo_admin_password_b64="$(printf '%s' "${DEMO_ADMIN_PASSWORD:-}" | base64 -w0)"
+          if [ -n "${demo_admin_password_b64}" ]; then
+            echo "::add-mask::${demo_admin_password_b64}"
+          fi
+
           ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
-            "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' TARGET_VERSION='${TARGET_VERSION}' bash -s" <<'REMOTE'
+            "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' TARGET_VERSION='${TARGET_VERSION}' DEMO_ADMIN_EMAIL_B64='${demo_admin_email_b64}' DEMO_ADMIN_PASSWORD_B64='${demo_admin_password_b64}' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "${DEPLOY_DIR}"
           if [ ! -f .env ]; then
@@ -146,8 +154,14 @@ jobs:
             val="$(read_env_val "$1")"
             [ -n "${val}" ] && ! printf '%s' "${val}" | grep -qiE '^(replace-|your-|<.*>$)'
           }
-          demo_admin_email="$(read_env_val DEMO_ADMIN_EMAIL)"
-          demo_admin_password="$(read_env_val DEMO_ADMIN_PASSWORD)"
+          demo_admin_email="$(printf '%s' "${DEMO_ADMIN_EMAIL_B64:-}" | base64 -d)"
+          demo_admin_password="$(printf '%s' "${DEMO_ADMIN_PASSWORD_B64:-}" | base64 -d)"
+          if [ -z "${demo_admin_email}" ]; then
+            demo_admin_email="$(read_env_val DEMO_ADMIN_EMAIL)"
+          fi
+          if [ -z "${demo_admin_password}" ]; then
+            demo_admin_password="$(read_env_val DEMO_ADMIN_PASSWORD)"
+          fi
           demo_enable_hibp=0
           demo_enable_shodan=0
           if is_key_set HIBP_API_KEY; then demo_enable_hibp=1; fi
