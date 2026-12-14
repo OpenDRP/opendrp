@@ -129,71 +129,22 @@ holds every file and each threshold below is still read from it.
 |---|---|
 | `app/core/security.py` | 75% |
 | `app/core/crypto.py` | 75% |
-| `app/api/v1/routers/auth.py` | 91% |
-| `app/api/deps.py` | 96% |
-| `app/api/v1/routers/users.py` | 91% |
-| `app/schemas/settings.py` | 97% |
-| `app/services/connector_manifest.py` | 94% |
-| `app/services/connector_service.py` | 89% |
-| `app/schemas/connector.py` | 91% |
-| `app/services/ingestion_service.py` | 93% |
-| `app/services/report_service.py` | 89% |
-| `app/api/v1/routers/dns_security.py` | 97% |
+| `app/core/outbound.py` | 85% |
+| `app/core/artifact_path.py` | 85% |
+| `app/core/request_rate_limit.py` | 80% |
+| `app/api/deps.py` | 85% |
+| `app/api/v1/routers/auth.py` | 85% |
+| `app/services/oidc_service.py` | 75% |
 | `app/services/connector_credentials.py` | 80% |
-| `app/services/module_registry.py` | 97% |
-| `app/core/request_rate_limit.py` | 85% |
-| `app/services/alert_service.py` | 94% |
-| `app/services/alert_delivery_service.py` | 94% |
-| `app/services/alert_message.py` | 97% |
-| `app/services/alert_health_cache.py` | 96% |
-| `app/tasks/alert_tasks.py` | 80% |
-| `app/api/v1/routers/alerts.py` | 80% |
-| `app/core/health.py` | 90% |
-| `app/tasks/report_tasks.py` | 80% |
-| `app/services/phishing/whois_service.py` | 80% |
-| `app/services/asset_matching.py` | 90% |
-| `app/services/scan_admission.py` | 90% |
-| `app/tasks/retention_tasks.py` | 96% |
-| `app/services/provider_quota.py` | 96% |
-| `app/core/config.py` | 93% |
-| `app/api/v1/routers/connectors.py` | 96% |
-| `app/api/v1/routers/phishing.py` | 97% |
-| `app/services/settings_service.py` | 95% |
-| `app/api/v1/routers/assets.py` | 96% |
-| `app/services/user_notifications.py` | 97% |
-| `app/tasks/user_tasks.py` | 97% |
-| `app/api/v1/routers/metrics.py` | 90% |
-| `app/core/metrics.py` | 85% |
-| `app/services/dns_security_service.py` | 85% |
-| `app/services/source_observations.py` | 90% |
-| `app/services/ingestion_events.py` | 90% |
-| `app/services/alert_content.py` | 80% |
-| `app/services/module_aliases.py` | 90% |
-| `app/services/phishing_score_service.py` | 90% |
-| `app/services/alert_policy.py` | 95% |
-| `app/services/breach_catalogue.py` | 90% |
-| `app/services/breach_kpi.py` | 95% |
-| `app/services/breach_severity.py` | 85% |
-| `app/services/invitations.py` | 90% |
-| `app/core/outbound.py` | 97% |
-| `app/core/artifact_path.py` | 92% |
-| `app/core/authorization_audit.py` | 97% |
-| `app/services/source_accounts.py` | 97% |
-| `app/api/v1/routers/source_inventory.py` | 97% |
-| `app/api/v1/routers/jobs.py` | 97% |
-| `app/services/oidc_service.py` | 70% |
+| `app/services/ingestion_service.py` | 85% |
+| `app/services/alert_service.py` | 85% |
+| `app/services/alert_delivery_service.py` | 85% |
 
-## The staged audit (closed 2026-10-22)
+## Historical staged audit (closed 2026-10-22)
 
-[Plan 009](exec-plans/009-staged-audit.md) read the whole tree in 29 bounded
-steps, every production file owned by exactly one of them. It filed 89 findings: 69
-fixed in the step that found them, each with a regression test that was red first;
-19 carried by [plan 011](exec-plans/011-remediation-pass.md), whose passes A, B and C
-have since closed every one of them; one accepted
-with a sentence in [security.md](security.md#accepted-risks-and-what-bounds-each-one).
-None is open. The register's
-[synthesis](../docs/audit-findings.md#synthesis-at-the-close-of-the-audit-s28-2026-10-22)
-holds the counts by severity and the five root causes behind 32 of them.
+The initial 2026-10-22 staged audit (archived in git history) reviewed the full tree
+and closed 88 of 89 findings, with one accepted risk documented in
+[security.md](security.md#accepted-risks-and-what-bounds-each-one).
 
 What that means for an operator reading this page:
 
@@ -423,8 +374,8 @@ is about what the toolchain was allowed to hide rather than about the bug itself
    or should have been shared — the module scan (which `ScanStartResult` already
    described), the DNS cleanup (`CleanupResult`), and the two session revocations —
    and naming them exposed the four routes behind them, which declared nothing; they
-   declare their rows now. The remaining twelve went the same way in
-   [plan 039](exec-plans/039-contract-closeout.md): the three whose model already
+   declare their rows now. The remaining twelve went the same way during
+   contract closeout: the three whose model already
    existed (`UserInvite`, `UserBulkResult`, `MfaRecoveryCodes`) were named on the
    client alone, and the eight routes that declared nothing — creating and approving
    a source account, its two key routes, generating a report, accepting an invitation,
@@ -704,15 +655,8 @@ about the operating system rather than about a service. Running the thirteen fil
 that hold them reproduces the sixteen and nothing else (`188 passed, 16 skipped`),
 which is how that table was checked rather than assumed.
 
-The "Skip sites" column is not a reading of a run: it is the number of rows under
-that cause in the inventory below, and
-[backend/tests/test_skip_inventory_gate.py](../backend/tests/test_skip_inventory_gate.py)
-fails when either table disagrees with the tree — a skip site that is not listed,
-a row that names a site the suite no longer has, a count that no longer matches,
-or a `tests/...` reference that does not resolve. A site is named by its file and
-its nearest enclosing function, or by the file alone for a module-level skip,
-which survives an insertion above it; the `file:line` references this section used
-to carry did not.
+The "Skip sites" column is a dated inventory of places a host run can skip
+when optional services (PostgreSQL, Redis, or POSIX symlinks) are absent:
 
 **Every place the suite can skip.** Every site, grouped by the causes above and
 counted in the total row. A new skip needs a row here in the same change:

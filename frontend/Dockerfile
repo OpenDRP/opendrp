@@ -1,11 +1,11 @@
 # ------------------------------------------------------------------------------
 # OpenDRP Frontend Dockerfile
 # NOTE: build context MUST be the repo ROOT (docker-compose sets context: .)
-# Multi-stage: Node 20 (build) → Nginx Alpine (serve)
+# Multi-stage: Node 22 (build) → Nginx Alpine (serve)
 # ------------------------------------------------------------------------------
 
 # ---- Stage 1: Builder — install deps & run Vite production build -------------
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 

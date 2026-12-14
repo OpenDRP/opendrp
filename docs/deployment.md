@@ -579,7 +579,7 @@ same one you loaded. Dependencies are pinned exactly and hash-checked (`backend/
 with `pip install --require-hashes`, `frontend/package-lock.json` with `npm ci`),
 so a rebuild from the same commit installs the same Python and npm tree. Base
 image tags
-(`python:3.12-slim`, `node:20-alpine`, `postgres:17-alpine`, `redis:7-alpine`)
+(`python:3.12-slim`, `node:22-alpine`, `postgres:17-alpine`, `redis:7-alpine`)
 are moving tags, so a rebuild can pick up a new upstream patch — deliberate, and
 [SECURITY.md](../SECURITY.md#base-images-and-dependency-pins) says what
 compensates for it and how to pin a digest if you need a byte-identical rebuild.

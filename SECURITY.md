@@ -124,7 +124,7 @@ manifest whose resolution leaves a package undeclared or repeats a pin the file
 it includes already makes.
 
 **Base images are moving tags, deliberately.** The Dockerfiles use
-`python:3.12-slim`, `node:20-alpine` and `nginx:1.29.8-alpine3.23`, and
+`python:3.12-slim`, `node:22-alpine` and `nginx:1.31.0-alpine3.23`, and
 `docker-compose.yml` names `postgres:17-alpine` and `redis:7-alpine`. A `-slim`
 or `-alpine` tag moves when upstream republishes it, so rebuilding from the same
 commit can pick up a new upstream patch. What compensates for that:
