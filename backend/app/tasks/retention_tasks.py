@@ -631,7 +631,7 @@ async def purge_operational_history(db, *, now: datetime) -> dict[str, PurgeResu
         results[DNSObservation.__tablename__] = await purge_table(
             db,
             model=DNSObservation,
-            timestamp_column=DNSObservation.created_at,
+            timestamp_column=DNSObservation.last_seen_at,
             cutoff=obs_cutoff,
             batch_size=settings.RETENTION_BATCH_SIZE,
             max_batches=settings.RETENTION_MAX_BATCHES_PER_RUN,
@@ -639,7 +639,7 @@ async def purge_operational_history(db, *, now: datetime) -> dict[str, PurgeResu
         results[SourceObservation.__tablename__] = await purge_table(
             db,
             model=SourceObservation,
-            timestamp_column=SourceObservation.created_at,
+            timestamp_column=SourceObservation.last_seen_at,
             cutoff=obs_cutoff,
             batch_size=settings.RETENTION_BATCH_SIZE,
             max_batches=settings.RETENTION_MAX_BATCHES_PER_RUN,

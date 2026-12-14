@@ -118,8 +118,8 @@ docker compose -f docker-compose.yml pull
 ```
 
 A source installation builds the images from the tree instead. This checkout is
-one: 0.8.0 declares its version, and the images a `pull` would fetch for it come
-from the release run on tag `v0.8.0`, so `make up` is what builds and starts the
+one: 0.8.1 declares its version, and the images a `pull` would fetch for it come
+from the release run on tag `v0.8.1`, so `make up` is what builds and starts the
 stack here.
 
 ```bash
@@ -1223,12 +1223,7 @@ invalidates the tokens signed with it, and until then it is still a live
 credential, so a rotation triggered by exposure needs it removed sooner at the
 cost of those sessions.
 
-<!-- AUDIT_CHAIN_KEYS rotation retired in SMB simplification -->
-
-The order matters in one more way: this key cannot be recovered. A deployment
-that loses it and has no previous key keeps the history but can no longer prove
-anything about it, so keep it in whatever secret store holds `POSTGRES_PASSWORD`
-rather than only in `.env` on the host.
+<!-- AUDIT_CHAIN_KEYS rotation retired in v0.7.0 SMB simplification -->
 
 ### Connector credentials and provider API keys
 

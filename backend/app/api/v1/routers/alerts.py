@@ -610,13 +610,13 @@ async def channel_health_payload(
         webhook_message = "Webhook notifications are disabled."
         webhook_probe_state = "skipped"
     elif not webhook_configured:
-        webhook_health = "unconfigured"
+        webhook_health = "not_configured"
         webhook_message = "Webhook is enabled but no target URL is configured."
         webhook_probe_state = "skipped"
     else:
         webhook_health = "healthy"
         webhook_message = f"Configured ({webhook_fmt})."
-        webhook_probe_state = "configured"
+        webhook_probe_state = "skipped"
 
     items = [
         {
@@ -677,7 +677,7 @@ async def channel_health_payload(
     return items, {"waiting_recipients": waiting_recipients}, blocked
 
 
-@router.get("/health")
+@router.get("/health", response_model=AlertChannelsHealthResponse)
 async def alert_channels_health(
     request: Request,
     db: AsyncSession = Depends(get_db),

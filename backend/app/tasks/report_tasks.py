@@ -473,17 +473,21 @@ async def send_weekly_executive_digest(force: bool = False) -> dict:
         db.add(report)
         await db.commit()
         await db.refresh(report)
+        report_id = report.id
 
         try:
             generated = await ReportService(db).generate_and_save(
-                report_id=str(report.id),
+                report_id=str(report_id),
                 user_email="system@opendrp.local",
             )
         except Exception as exc:
-            report.status = "failed"
-            await db.commit()
+            await db.rollback()
+            persisted = await db.get(Report, report_id)
+            if persisted is not None:
+                persisted.status = "failed"
+                await db.commit()
             log.error("weekly_executive_digest_failed", week=week_key, err=str(exc)[:200])
-            return {"status": "failed", "week": week_key, "report_id": str(report.id)}
+            return {"status": "failed", "week": week_key, "report_id": str(report_id)}
 
         fp, truncation_metadata = (
             generated if isinstance(generated, tuple) else (generated, None)

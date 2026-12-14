@@ -217,6 +217,31 @@ def _acquire_self_monitoring_cooldown(issue_key: str, ttl_seconds: int) -> bool:
                 pass
 
 
+def _release_self_monitoring_cooldown(issue_key: str) -> None:
+    """Release a cooldown key when notification delivery failed on all channels."""
+    import redis as redis_lib
+
+    from app.core.config import settings as core_settings
+
+    client = None
+    try:
+        client = redis_lib.Redis.from_url(
+            core_settings.REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        client.delete(f"selfmon:{issue_key}")
+    except Exception:
+        pass
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
 @celery_app.task(name="check_platform_health_alerts", ignore_result=True)
 @async_task
 async def check_platform_health_alerts_task(self=None, _now: datetime | None = None) -> dict:
@@ -234,8 +259,10 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
         return {"status": "disabled", "issues": []}
 
     now = _now or datetime.now(timezone.utc)
-    heartbeat_cutoff = now - timedelta(minutes=5)
+    stale_seconds = int(getattr(core_settings, "CONNECTOR_HEALTH_STALE_AFTER_SECONDS", 300) or 300)
+    heartbeat_cutoff = now - timedelta(seconds=stale_seconds)
     stuck_cutoff = now - timedelta(minutes=10)
+    recent_fail_cutoff = now - timedelta(hours=1)
     issues: list[tuple[str, str]] = []
 
     async with AsyncSessionLocal() as db:
@@ -288,11 +315,44 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
                 )
             )
 
+        ambiguous_deliveries = (
+            await db.execute(
+                select(AlertDelivery).where(
+                    AlertDelivery.status == AlertDeliveryStatus.ambiguous,
+                )
+            )
+        ).scalars().all()
+        if ambiguous_deliveries:
+            issues.append(
+                (
+                    "alert_delivery_ambiguous",
+                    f"{len(ambiguous_deliveries)} alert delivery item(s) are in 'ambiguous' state and require operator review in Settings.",
+                )
+            )
+
+        failed_deliveries = (
+            await db.execute(
+                select(AlertDelivery).where(
+                    AlertDelivery.status == AlertDeliveryStatus.failed,
+                    AlertDelivery.updated_at >= recent_fail_cutoff,
+                )
+            )
+        ).scalars().all()
+        if len(failed_deliveries) >= 3:
+            issues.append(
+                (
+                    "alert_delivery_failed_spike",
+                    f"{len(failed_deliveries)} alert delivery item(s) permanently failed in the last hour.",
+                )
+            )
+
         fresh_issues: list[str] = []
+        fresh_keys: list[str] = []
         cooldown = int(core_settings.SELF_MONITORING_COOLDOWN_SECONDS)
         for key, message in issues:
             if await asyncio.to_thread(_acquire_self_monitoring_cooldown, key, cooldown):
                 fresh_issues.append(message)
+                fresh_keys.append(key)
 
         notified = {"email": False, "telegram": False, "webhook": False}
         if fresh_issues:
@@ -305,6 +365,9 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
                 category="platform_health",
                 event="opendrp.platform_health",
             )
+            if not any(notified.values()):
+                for key in fresh_keys:
+                    await asyncio.to_thread(_release_self_monitoring_cooldown, key)
             log.warning("platform_health_alert_sent", count=len(fresh_issues), notified=notified)
 
     return {"status": "checked", "issues": [m for _, m in issues], "alerted": fresh_issues, "notified": notified}

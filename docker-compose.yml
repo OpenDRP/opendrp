@@ -282,10 +282,6 @@ services:
       # inside this container, which is where the documented procedure runs them.
       ENCRYPTION_PREVIOUS_KEYS: ${ENCRYPTION_PREVIOUS_KEYS:-}
       JWT_PREVIOUS_SECRET_KEYS: ${JWT_PREVIOUS_SECRET_KEYS:-}
-      # Optional here, required by the application in production: the audit chain
-      # is hash-keyed from the environment, and a deployment that leaves it empty
-      # derives one so that development and the test suite exercise the same code
-      # path. See AUDIT_CHAIN_KEYS in .env.example.
       MFA_ISSUER: ${MFA_ISSUER:-OpenDRP}
       # Off by default so an installation cannot lock its own administrator out;
       # set true to make an administrator's second factor a condition of reaching
@@ -1554,7 +1550,7 @@ services:
         VITE_CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-}
         # The release the bundle announces. Pinned alongside the image tag in
         # release.yml, so an instance built from a tag reports that tag.
-        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.8.0}
+        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.8.1}
     container_name: opendrp-frontend
     restart: unless-stopped
     mem_limit: 256m
@@ -1658,8 +1654,9 @@ services:
       # volume: an operator must be able to copy them offsite without knowing how
       # Docker stores volumes.
       - ./backups:/backups
-      # Read-only: the archiver never writes to the report store.
-      - reports_store:/reports:ro
+      # Read-only by default for scheduled backups; `make restore` sets
+      # BACKUP_REPORTS_MOUNT_MODE=rw so restore.sh can restore report archives.
+      - reports_store:/reports:${BACKUP_REPORTS_MOUNT_MODE:-ro}
       # Maintenance tooling, mounted rather than baked into an image. Read-only,
       # and the container runs with all capabilities dropped.
       - ./scripts:/backup-scripts:ro

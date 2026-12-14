@@ -44,6 +44,9 @@ _TEMPLATE_GAPS = {
     # Set per service in docker-compose.yml (the API is 1, the workers carry their
     # own), and printed by `python setup.py --check` in the pool budget.
     "UVICORN_WORKERS",
+    # Commented in .env.example so per-service / demo compose pool caps take effect.
+    "DB_POOL_SIZE",
+    "DB_MAX_OVERFLOW",
     # Internal pacing and diagnostics; nobody runs the stack differently by
     # changing either.
     "ALERT_RECIPIENT_INTERVAL_SECONDS",
