@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import tempfile
 from typing import Mapping
 
 import structlog
@@ -223,7 +224,9 @@ def build_worker_env(spec: ProWorkerSpec, base_env: Mapping[str, str]) -> dict[s
     else:
         env.pop("CONNECTOR_FINDING_KIND", None)
     env["CONNECTOR_ASSET_TYPES"] = spec.asset_types
-    env["CONNECTOR_LIVENESS_FILE"] = f"/tmp/opendrp-worker-{spec.name}.alive"
+    env["CONNECTOR_LIVENESS_FILE"] = str(
+        Path(tempfile.gettempdir()) / f"opendrp-worker-{spec.name}.alive"
+    )
     env.setdefault("POLL_INTERVAL_SEC", base_env.get("POLL_INTERVAL_SEC", "5"))
     for k, v in spec.extra_env:
         env[k] = v

@@ -1175,3 +1175,5 @@ volumes:
   # ./reports_store.
   reports_store:
     name: opendrp-reports-store
+  telegram_intel_state:
+    name: opendrp-telegram-intel-state
