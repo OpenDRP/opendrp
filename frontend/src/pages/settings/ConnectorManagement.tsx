@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Connector, ConnectorConfigField, SourceAccount } from "@/types/api";
-import { formatDateTimeOrNever } from "@/lib/datetime";
+import { TIME_ZONE_HINT, formatDateTimeOrNever } from "@/lib/datetime";
 import { humanizeKey } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -435,7 +435,7 @@ export function ConnectorRow({
             title="Version reported by the OpenDRP connector SDK during registration; this is not the provider API version."
           >
             SDK {conn.api_version ? `v${conn.api_version}` : "version not reported"} ·
-            last seen: {seen}
+            last seen ({TIME_ZONE_HINT}): {seen}
             {conn.last_error
               ? ` · last error: ${String(conn.last_error).slice(0, 160)}`
               : ""}

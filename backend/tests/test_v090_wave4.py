@@ -75,8 +75,7 @@ async def test_audit_log_reads_false_skips_routine_reads_but_keeps_mutations(
     assert count == 1
 
 
-@pytest.mark.asyncio
-async def test_platform_health_alerts_detect_low_disk_and_stale_backup(
+def test_platform_health_alerts_detect_low_disk_and_stale_backup(
     tmp_path, monkeypatch
 ):
     dump = tmp_path / "opendrp-20261201T000000Z.dump"
@@ -98,7 +97,7 @@ async def test_platform_health_alerts_detect_low_disk_and_stale_backup(
             AsyncMock(return_value={"email": True, "telegram": False, "webhook": False}),
         ),
     ):
-        result = await scheduler_tasks.check_platform_health_alerts_task.run()
+        result = scheduler_tasks.check_platform_health_alerts_task.run()
 
     joined = "\n".join(result["issues"])
     assert "Low free disk space" in joined

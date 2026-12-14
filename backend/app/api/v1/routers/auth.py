@@ -28,7 +28,9 @@ from app.api.v1.routers.auth_common import (
     _clear_login_rate_limit,
     _clear_mfa_failures,
     _consume_recovery_code,
+    _current_family_id,
     _decrypted_totp_secret,
+    _forbid_demo_account_mutation,
     _issue_session,
     _mfa_is_locked,
     _rate_limiter,
@@ -45,6 +47,7 @@ from app.api.v1.routers.auth_sessions import router as sessions_router
 from app.core import totp
 from app.core.audit import AuditLogger
 from app.core.config import settings
+from app.core.crypto import decrypt_value
 from app.core.exceptions import (
     ForbiddenException,
     NotFoundException,
@@ -75,9 +78,13 @@ from app.services.refresh_sessions import revoke_refresh_families
 
 __all__ = [
     "router",
+    "_current_family_id",
+    "_decrypted_totp_secret",
+    "_forbid_demo_account_mutation",
     "_issue_session",
     "_rate_limiter",
     "_resolve_oidc_redirect_uri",
+    "decrypt_value",
 ]
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])

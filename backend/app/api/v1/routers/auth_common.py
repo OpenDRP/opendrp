@@ -65,7 +65,7 @@ async def _clear_mfa_failures(user: User, db: AsyncSession) -> None:
 
 
 async def _consume_recovery_code(user: User, supplied: str) -> bool:
-    """Consume one recovery code, accepting both HMAC and legacy bcrypt hashes."""
+    """Consume one recovery code, accepting both HMAC and earlier bcrypt hashes."""
     code = supplied.strip().upper()
     hashes = list(user.mfa_recovery_codes or [])
     for index, stored_hash in enumerate(hashes):
@@ -201,8 +201,12 @@ def _decrypted_totp_secret(user: User) -> str | None:
     """The user's TOTP secret, or None when the stored value cannot be read."""
     if not user.totp_secret:
         return None
+    import sys
+
+    auth_mod = sys.modules.get("app.api.v1.routers.auth")
+    decrypt_fn = getattr(auth_mod, "decrypt_value", decrypt_value) if auth_mod else decrypt_value
     try:
-        return decrypt_value(user.totp_secret)
+        return decrypt_fn(user.totp_secret)
     except RuntimeError:
         log.error("mfa_secret_undecryptable", user_id=str(user.id))
         return None

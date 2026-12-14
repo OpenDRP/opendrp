@@ -1667,7 +1667,7 @@ def next_steps(answers: Answers, target: Path) -> List[str]:
                 "     docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d",
                 f"     (PUBLIC_DOMAIN={tls_domain} is ready in {target.name}; once HTTPS is verified, "
                 "set HSTS_ENABLED=true. Or terminate TLS with your own Nginx proxy forwarding to "
-                f"{answers.frontend_port} — see docker/nginx/reverse-proxy.example.conf.)",
+                f"{answers.frontend_port} -- see docker/nginx/reverse-proxy.example.conf.)",
             ]
         )
     else:
