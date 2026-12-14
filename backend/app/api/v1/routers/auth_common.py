@@ -189,7 +189,11 @@ def _current_family_id(
             token = authorization[7:].strip()
     if not token:
         return None
-    payload = decode_token(token)
+    import sys
+
+    auth_mod = sys.modules.get("app.api.v1.routers.auth")
+    decode_fn = getattr(auth_mod, "decode_token", decode_token) if auth_mod else decode_token
+    payload = decode_fn(token)
     try:
         family_id = payload.get("family_id")
         return _uuid_mod.UUID(str(family_id)) if family_id else None

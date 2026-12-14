@@ -432,10 +432,10 @@ export function ConnectorRow({
           </div>
           <div
             className="text-xs text-muted-foreground mt-0.5"
-            title="Version reported by the OpenDRP connector SDK during registration; this is not the provider API version."
+            title={`Version reported by the OpenDRP connector SDK during registration; this is not the provider API version. ${TIME_ZONE_HINT}.`}
           >
             SDK {conn.api_version ? `v${conn.api_version}` : "version not reported"} ·
-            last seen ({TIME_ZONE_HINT}): {seen}
+            last seen: {seen}
             {conn.last_error
               ? ` · last error: ${String(conn.last_error).slice(0, 160)}`
               : ""}
