@@ -118,8 +118,8 @@ docker compose -f docker-compose.yml pull
 ```
 
 A source installation builds the images from the tree instead. This checkout is
-one: 0.8.0 declares its version, and the images a `pull` would fetch for it come
-from the release run on tag `v0.8.0`, so `make up` is what builds and starts the
+one: 0.8.1 declares its version, and the images a `pull` would fetch for it come
+from the release run on tag `v0.8.1`, so `make up` is what builds and starts the
 stack here.
 
 ```bash
