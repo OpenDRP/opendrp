@@ -88,55 +88,97 @@ OPTIONAL_CONNECTORS: tuple[ConnectorSpec, ...] = (
         name="breaches-hibp",
         connector_type="breaches",
         env_var="CONNECTOR_TOKEN_HIBP",
-        service="connector-breaches-hibp",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="phishing-shodan",
         connector_type="phishing",
         env_var="CONNECTOR_TOKEN_SHODAN",
-        service="connector-phishing-shodan",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="dns-shodan",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_SHODAN",
-        service="connector-dns-shodan",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="dns-virustotal",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_VIRUSTOTAL",
-        service="connector-dns-virustotal",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="dns-ctlogs",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_CTLOGS",
-        service="connector-dns-ctlogs",
+        service="connector-pro",
     ),
     ConnectorSpec(
-        name="exposure-endpoints",
+        name="phishing-netlas",
+        connector_type="phishing",
+        env_var="CONNECTOR_TOKEN_NETLAS_PHISHING",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="dns-netlas",
+        connector_type="dns",
+        env_var="CONNECTOR_TOKEN_NETLAS_DNS_SECURITY",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="exposure-netlas",
         connector_type="exposure",
-        env_var="CONNECTOR_TOKEN_EXPOSURE_ENDPOINTS",
-        service="connector-exposure-endpoints",
+        env_var="CONNECTOR_TOKEN_NETLAS_EXPOSURE",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="exposure-netlas-endpoints",
+        connector_type="exposure",
+        env_var="CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="exposure-shodan-endpoints",
+        connector_type="exposure",
+        env_var="CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="leaks-github",
+        connector_type="leaks",
+        env_var="CONNECTOR_TOKEN_GITHUB_LEAKS",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="brand-youtube",
         connector_type="brand_abuse",
         env_var="CONNECTOR_TOKEN_BRAND_YOUTUBE",
-        service="connector-brand-youtube",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="brand-search",
         connector_type="brand_abuse",
         env_var="CONNECTOR_TOKEN_BRAND_SEARCH",
-        service="connector-brand-search",
+        service="connector-pro",
     ),
     ConnectorSpec(
         name="brand-apify",
         connector_type="brand_abuse",
         env_var="CONNECTOR_TOKEN_BRAND_APIFY",
-        service="connector-brand-apify",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="intel-opencti",
+        connector_type="threat_feeds",
+        env_var="CONNECTOR_TOKEN_OPENCTI",
+        service="connector-pro",
+    ),
+    ConnectorSpec(
+        name="leaks-telegram",
+        connector_type="leaks",
+        env_var="CONNECTOR_TOKEN_TELEGRAM_INTEL",
+        service="connector-telegram-intel",
     ),
 )
 
@@ -304,13 +346,14 @@ def bootstrap_connectors(
     if not dry_run and updates:
         upsert_env_values(env_file, updates)
 
-    if apply and not dry_run and services_to_recreate:
-        runner(["docker", "compose", "up", "-d", *services_to_recreate])
+    unique_services = list(dict.fromkeys(services_to_recreate))
+    if apply and not dry_run and unique_services:
+        runner(["docker", "compose", "up", "-d", *unique_services])
 
     return {
         "issued": issued,
         "skipped": skipped,
-        "services": services_to_recreate,
+        "services": unique_services,
     }
 
 

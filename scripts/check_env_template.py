@@ -127,7 +127,7 @@ DEFAULT_COMPOSE_FILES = (
     "docker-compose.yml",
     "docker-compose.dev.yml",
     "docker-compose.demo.yml",
-    "docker-compose.replicas.yml",
+    "docker-compose.tls.yml",
 )
 
 #: Directories scanned when looking for a consumer of a template entry.

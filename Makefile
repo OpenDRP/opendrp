@@ -26,11 +26,6 @@
 COMPOSE = docker compose -f docker-compose.yml
 TOOLS = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 
-# The two-replica stack used by `make verify-replicas`: the production API shape
-# with the container name and published port released so Compose can run two
-# instances of it.
-COMPOSE_REPLICAS ?= docker compose -f docker-compose.yml -f docker-compose.replicas.yml
-
 help:
 	@echo "OpenDRP Platform — Makefile targets"
 	@echo "==================================="
@@ -372,44 +367,15 @@ backup-verify:
 # forwarded into the container with `-e`: a container gets the environment its
 # service declares, not the shell it was started from, so a variable set only on
 # the command line would never reach the script that reads it. Stop the writers:
-#   docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp
+#   docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist connector-pro
 #   make restore FILE=backups/opendrp-20260913T041500Z.dump
 restore:
 	@test -n "$(FILE)" || (echo "Usage: make restore FILE=<dump>  (CONFIRM_RESTORE=yes is demanded by the script)" && exit 2)
 	BACKUP_REPORTS_MOUNT_MODE=rw $(COMPOSE) run --rm -e CONFIRM_RESTORE -e RESTORE_SKIP_SAFETY_COPY backup \
 		sh /backup-scripts/restore.sh /backups/$(notdir $(FILE))
 
-# --- Audit integrity ----------------------------------------------------------
+# --- Restart ------------------------------------------------------------------
 restart: down up
-
-# --- Statelessness under two API replicas -------------------------------------
-# What this proves, and why it is a make target rather than a claim in a
-# document: the platform is meant to scale horizontally by adding API replicas
-# behind a load balancer, and "stateless" is only true if a session created on
-# one replica is usable on the other. The script logs in against replica A,
-# presents that access token and refresh cookie to replica B, refreshes there,
-# and confirms both replicas read the same audit row — i.e. that the only shared
-# state is PostgreSQL and Redis, and nothing lives in process memory.
-#
-# The stack it starts is the production shape: the replicas override drops
-# `container_name` and the published port (both of which exist for the single-API
-# deployment), so two containers can run at once. It is not torn down for you,
-# because seeing the two replicas side by side is the point:
-#
-#   make verify-replicas        # start the stack and run the proof
-#   docker compose -f docker-compose.yml -f docker-compose.replicas.yml down
-#
-# Requires ADMIN_EMAIL and ADMIN_PASSWORD for an existing administrator, since
-# the last check reads the audit trail.
-verify-replicas:
-	@test -n "$(ADMIN_EMAIL)" || (echo "Usage: ADMIN_EMAIL=<addr> ADMIN_PASSWORD=<pass> make verify-replicas" && exit 2)
-	@test -n "$(ADMIN_PASSWORD)" || (echo "Usage: ADMIN_EMAIL=<addr> ADMIN_PASSWORD=<pass> make verify-replicas" && exit 2)
-	$(COMPOSE_REPLICAS) up -d --build
-	@echo "[replicas] waiting for two healthy API containers..."
-	$(COMPOSE_REPLICAS) up -d --wait backend
-	$(COMPOSE_REPLICAS) --profile verify run --rm --no-deps \
-		-e ADMIN_EMAIL="$(ADMIN_EMAIL)" -e ADMIN_PASSWORD="$(ADMIN_PASSWORD)" \
-		replica-check
 
 # The port comes from the installation, not from this file: the wizard writes
 # BACKEND_PORT (`127.0.0.1:8000` by default) and `--backend-port`, and a hand edit

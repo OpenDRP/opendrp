@@ -101,14 +101,8 @@ services:
     cpus: "0.5"
     logging: *demo-logging
 
-  connector-phishing-shodan:
+  connector-pro:
     profiles: !reset []
-    mem_limit: 128m
-    cpus: "0.25"
-    logging: *demo-logging
-
-  connector-breaches-hibp:
-    profiles: !reset []
-    mem_limit: 128m
+    mem_limit: 192m
     cpus: "0.25"
     logging: *demo-logging

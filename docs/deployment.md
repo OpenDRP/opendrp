@@ -1,6 +1,6 @@
 # Production deployment runbook
 
-This is the supported production procedure for a small or medium self-hosted OpenDRP installation. One file set is the installation — `docker-compose.yml`, started by `make up` — and every numbered step below addresses it, because that is what users reach. Connectors are part of that same file: keyless ones start with the installation, and keyed ones sit behind Compose profiles. See [Optional overlays and profiles](#optional-overlays-and-profiles). Two others are not installations at all: `docker-compose.dev.yml` is a test harness that mounts the source tree and installs pytest, ruff and mypy, and `docker-compose.replicas.yml` exists to be `run` once, by `make verify-replicas`, to prove the API is stateless. No step here reaches either of those.
+This is the supported production procedure for a small or medium self-hosted OpenDRP installation. One file set is the installation — `docker-compose.yml`, started by `make up` — and every numbered step below addresses it, because that is what users reach. Connectors are part of that same file: zero-key ones start with the installation, and optional keyed/extended ones sit behind Compose profiles (`pro`, `telegram-intel`). See [Optional overlays and profiles](#optional-overlays-and-profiles). `docker-compose.dev.yml` is a development test harness that mounts the source tree and installs pytest, ruff and mypy.
 
 ## Requirements
 
@@ -25,10 +25,10 @@ some larger template.
 
 | File set | What it adds | How it is started |
 |---|---|---|
-| `docker-compose.yml` | the installation: PostgreSQL 17, Redis 7, the API, the Celery worker and beat, the frontend, and the two keyless connector services — `connector-core` (bundling `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`, `dns-rdap`, `dns-resolver`, `dns-tlsprobe`) and `connector-phishing-dnstwist` — which start with `make up` once `python scripts/bootstrap_connectors.py --apply` issues their tokens | `make up`, or `docker compose -f docker-compose.yml up -d --build` |
-| `COMPOSE_PROFILES` in `.env` (for example `netlas,shodan,hibp,virustotal`) | every keyed connector, each behind its own profile: `shodan` starts `connector-phishing-shodan`, `hibp` starts `connector-breaches-hibp`, `netlas` starts `connector-phishing-netlas`, `connector-dns-netlas` and `connector-exposure-netlas`, `netlas-endpoints` starts `connector-exposure-netlas-endpoints`, `shodan-endpoints` starts `connector-exposure-shodan-endpoints`, and `virustotal` starts `connector-dns-virustotal`. A service in a profile starts only when its profile is listed, and a missing provider key leaves that worker idle rather than failing the file | set the provider key first, then `make up` |
+| `docker-compose.yml` | the installation: PostgreSQL 17, Redis 7, the API, the Celery worker and beat, the frontend, and the two keyless connector services — `connector-core` (bundling 7 zero-key workers: `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`, `breaches-hudsonrock`, `dns-rdap`, `dns-resolver`, `dns-tlsprobe`) and `connector-phishing-dnstwist` — which start with `make up` once `python scripts/bootstrap_connectors.py --apply` issues their tokens | `make up`, or `docker compose -f docker-compose.yml up -d --build` |
+| `COMPOSE_PROFILES=pro` (and optional `telegram-intel`) | unified `connector-pro` host supervising all 15 optional keyed/extended HTTP connectors (`breaches-hibp`, `phishing-shodan`, `dns-shodan`, `dns-ctlogs`, `dns-virustotal`, `phishing-netlas`, `dns-netlas`, `exposure-netlas`, `exposure-netlas-endpoints`, `exposure-shodan-endpoints`, `leaks-github`, `brand-search`, `brand-youtube`, `brand-apify`, `intel-opencti`) — starts only workers whose `CONNECTOR_TOKEN_*` is configured — plus optional `connector-telegram-intel` | set provider key + connector token, then `make up` |
 | `--profile backup` | one `backup` service that runs `pg_dump` plus the report-store archive, once per `make backup` or every `BACKUP_INTERVAL_SEC` in loop mode | `docker compose -f docker-compose.yml --profile backup up -d backup` |
-| `docker-compose.replicas.yml` | releases the API's fixed `container_name` and published port and asks for `replicas: 2`, plus a one-shot `replica-check` service in the `verify` profile. It layers on the base file and is not deployable alone | `ADMIN_EMAIL=<addr> ADMIN_PASSWORD=<pass> make verify-replicas`, which layers both files — the `!reset` tags need Compose v2.24 or newer |
+| `docker-compose.tls.yml` | automatic Let's Encrypt HTTPS via Caddy in front of `frontend` (`PUBLIC_DOMAIN` in `.env`) | `docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d` |
 | `docker-compose.demo.yml` | single-VPS 1 GB RAM overlay merging Celery Beat/workers and sizing PostgreSQL/Redis for public demos, with `DEMO_MODE=true` and automatic SSH CD | `docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d` — see [demo-deployment.md](demo-deployment.md) |
 | `docker-compose.dev.yml` | source mounts and pytest/ruff/mypy inside the API container | `make up-tools` — tooling, never an installation |
 
@@ -47,50 +47,6 @@ Four things about enabling one are worth knowing before you do:
   once; the profile runs it as a loop with its own healthcheck. Both are described
   in [backup-restore.md](backup-restore.md).
 
-### Prove the API is stateless under two replicas
-
-"Stateless, so it scales horizontally" is a claim this repository demonstrates
-rather than asserts, and the demonstration needs two API containers running
-together. `docker-compose.replicas.yml` layers on the installation file — never
-on the tooling overlay — and it is not deployable by itself:
-
-```text
-docker compose -f docker-compose.yml -f docker-compose.replicas.yml up -d
-```
-
-The overlay releases the API's fixed `container_name` and its published port,
-both of which assume a single container, and asks for `replicas: 2`. Its
-`replica-check` service lives in the `verify` profile, so `up -d` does not run it
-by accident: it exists to be `run` once, and its exit code is the result. Both
-replicas apply Alembic migrations at startup under a PostgreSQL advisory lock,
-which is what makes two containers starting at the same instant safe.
-
-The whole scenario is one make target, and it needs an existing administrator's
-credentials because its last check reads the audit trail:
-
-```text
-ADMIN_EMAIL=<addr> ADMIN_PASSWORD=<pass> make verify-replicas
-```
-
-That target starts the two-replica stack, waits for both API containers to report
-healthy, and runs `scripts/verify_replicas.py` inside a `python:3.12-slim`
-container on the Compose network, passing the credentials in as `ADMIN_EMAIL` and
-`ADMIN_PASSWORD` (the script reads those, `REPLICA_HOST` and `REPLICA_PORT` from
-its environment). It checks, in order: that both replicas answer `/health` with
-the same version; that an access token issued by one replica is accepted by the
-other; that a refresh cookie issued by one replica can be rotated by the other;
-that the second replica still refuses that refresh without the `X-CSRF-Token`
-header; and that the audit row for the sign-in is readable from both, located by
-the `X-Request-ID` the client sent. Each check prints `PASS` or `FAIL`, and any
-failure exits non-zero.
-
-It leaves the two replicas running on purpose, because seeing them side by side
-is the point. Tear them down when you are done:
-
-```text
-docker compose -f docker-compose.yml -f docker-compose.replicas.yml down
-```
-
 ## Host requirements
 
 Each service carries a memory, CPU and PID cap. Those caps are per service, so
@@ -106,16 +62,13 @@ equal to it.
 |---|---:|---:|---|
 | Installation, no profiles (`docker-compose.yml`) | 5.875 GiB | 6.25 | at least 4–8 GiB RAM (2 GiB with demo overlay), 4+ CPU cores |
 | + `backup` profile | 6.375 GiB | 6.75 | as above; the backup service is short-lived |
-| + every keyed/opt-in profile (`netlas`, `shodan`, `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify`) | 11.625 GiB | 15.75 | at least 14 GiB RAM, 16 CPU cores |
+| + `pro` and `telegram-intel` profiles | 7.125 GiB | 7.75 | at least 8 GiB RAM, 4–8 CPU cores |
+| + all profiles (`pro`, `telegram-intel`, `backup`) | 7.625 GiB | 8.25 | at least 8–16 GiB RAM, 4–8 CPU cores |
 
 The rows are checked against `docker-compose.yml` by
-`scripts/check_compose_healthchecks.py`, which also checks the sentence below:
-a `mem_limit` or `cpus` value changed in the file without these sums fails CI.
-
-The two endpoint workers are outside those rows: `netlas-endpoints` and
-`shodan-endpoints` add 512 MiB and 0.75 CPU each, so add 1.0 GiB and 1.5 CPU to
-the row you would otherwise use. Enable a profile only after its provider key is
-set; [configuration.md](configuration.md) says which variable each one reads.
+`scripts/check_compose_healthchecks.py`: a `mem_limit` or `cpus` value changed
+in the file without these sums fails CI. Enable a profile only after its provider
+key is set; [configuration.md](configuration.md) says which variable each one reads.
 
 Disk: at least 40 GiB free on the volume that holds the checkout and the Docker
 data-root, plus room for `./backups`.

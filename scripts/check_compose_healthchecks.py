@@ -168,45 +168,9 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
         Path("docs") / "configuration.md",
         (
             frozenset(),
-            frozenset({"netlas"}),
-            frozenset({"netlas", "netlas-endpoints", "shodan-endpoints"}),
-            frozenset(
-                {
-                    "netlas",
-                    "netlas-endpoints",
-                    "shodan-endpoints",
-                    "shodan",
-                    "hibp",
-                    "virustotal",
-                    "ctlogs",
-                    "opencti",
-                    "github-leaks",
-                    "telegram-intel",
-                    "hudsonrock",
-                    "brand-youtube",
-                    "brand-search",
-                    "apify",
-                }
-            ),
-            frozenset(
-                {
-                    "netlas",
-                    "netlas-endpoints",
-                    "shodan-endpoints",
-                    "shodan",
-                    "hibp",
-                    "virustotal",
-                    "ctlogs",
-                    "opencti",
-                    "github-leaks",
-                    "telegram-intel",
-                    "hudsonrock",
-                    "brand-youtube",
-                    "brand-search",
-                    "apify",
-                    "backup",
-                }
-            ),
+            frozenset({"pro"}),
+            frozenset({"pro", "telegram-intel"}),
+            frozenset({"pro", "telegram-intel", "backup"}),
         ),
     ),
     (
@@ -214,32 +178,11 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
         (
             frozenset(),
             frozenset({"backup"}),
-            frozenset(
-                {
-                    "netlas",
-                    "shodan",
-                    "hibp",
-                    "virustotal",
-                    "ctlogs",
-                    "opencti",
-                    "github-leaks",
-                    "telegram-intel",
-                    "hudsonrock",
-                    "brand-youtube",
-                    "brand-search",
-                    "apify",
-                }
-            ),
+            frozenset({"pro", "telegram-intel"}),
+            frozenset({"pro", "telegram-intel", "backup"}),
         ),
     ),
 )
-
-#: The sentence that prices the two endpoint workers separately, because they
-#: belong to no row of the host-requirement table.
-_ENDPOINT_TOTAL = re.compile(
-    r"add\s+(?P<mem>\d+(?:\.\d+)?)\s*GiB\s+and\s+(?P<cpu>\d+(?:\.\d+)?)\s*CPU"
-)
-_ENDPOINT_PROFILES = frozenset({"netlas-endpoints", "shodan-endpoints"})
 
 
 class Service:
@@ -932,52 +875,6 @@ def _check_documented_totals(
                     f"{expected_cpu:g} CPU in this file"
                 )
 
-        if relative.name == "deployment.md":
-            failures.extend(
-                _check_endpoint_total(relative, document, services)
-            )
-
-    return failures
-
-
-def _check_endpoint_total(
-    relative: Path, document: str, services: list[Service]
-) -> list[str]:
-    """The two endpoint workers are priced in prose, outside the table.
-
-    They belong to no row (`netlas-endpoints` and `shodan-endpoints` are enabled
-    on their own), so the page states their cost in a sentence an operator adds
-    by hand. A sentence that disagrees with the file is the same defect as a row
-    that does.
-    """
-    match = _ENDPOINT_TOTAL.search(document)
-    if match is None:
-        return [
-            f"{relative}: the sentence that prices the endpoint workers is gone "
-            f"— those two services belong to no row of the table, so their cost "
-            f"has to be stated somewhere an operator reads"
-        ]
-
-    endpoints = [
-        service for service in services if _profiles(service) & _ENDPOINT_PROFILES
-    ]
-    expected_mem = sum(
-        _memory_gib(service.inline.get("mem_limit", "0")) for service in endpoints
-    )
-    expected_cpu = sum(_service_cpus(service) for service in endpoints)
-    failures: list[str] = []
-    if abs(float(match.group("mem")) - expected_mem) >= 0.05:
-        failures.append(
-            f"{relative}: the endpoint sentence says "
-            f"{float(match.group('mem')):g} GiB while the endpoint workers sum to "
-            f"{expected_mem:g} GiB in this file"
-        )
-    if abs(float(match.group("cpu")) - expected_cpu) >= 0.005:
-        failures.append(
-            f"{relative}: the endpoint sentence says "
-            f"{float(match.group('cpu')):g} CPU while the endpoint workers sum to "
-            f"{expected_cpu:g} CPU in this file"
-        )
     return failures
 
 

@@ -117,22 +117,9 @@ updates:
   # than one per connector: they sit on the same interpreter image.
   - package-ecosystem: docker
     directories:
-      - /connectors/brand_apify
-      - /connectors/brand_appstore
-      - /connectors/brand_search
-      - /connectors/brand_youtube
       - /connectors/core
-      - /connectors/ctlogs
-      - /connectors/dns_security
       - /connectors/dnstwist
-      - /connectors/exposure_endpoints
-      - /connectors/github_leaks
-      - /connectors/hibp
-      - /connectors/hudsonrock
-      - /connectors/intelligence
-      - /connectors/open_feeds
-      - /connectors/opencti
-      - /connectors/shodan
+      - /connectors/pro
       - /connectors/telegram_intel
     schedule:
       interval: monthly

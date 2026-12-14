@@ -46,7 +46,7 @@ _SHIPPED_FILES = (
     "Makefile",
     "docker-compose.yml",
     "docker-compose.dev.yml",
-    "docker-compose.replicas.yml",
+    "docker-compose.tls.yml",
 )
 
 #: Reading material an operator or a contributor follows.

@@ -781,117 +781,6 @@ services:
     networks:
       - opendrp-connectors
 
-  connector-brand-youtube:
-    profiles: ["brand-youtube"]
-    build:
-      context: .
-      dockerfile: ./connectors/brand_youtube/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-youtube:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-brand-youtube
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: brand-youtube
-      CONNECTOR_TYPE: brand_abuse
-      CONNECTOR_JOB_TYPE: brand_abuse.youtube
-      CONNECTOR_FINDING_KIND: brand_abuse
-      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_YOUTUBE:-}
-      BRAND_YOUTUBE_API_KEY: ${BRAND_YOUTUBE_API_KEY:-}
-      BRAND_YOUTUBE_OFFICIAL_CHANNELS: ${BRAND_YOUTUBE_OFFICIAL_CHANNELS:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-brand-search:
-    profiles: ["brand-search"]
-    build:
-      context: .
-      dockerfile: ./connectors/brand_search/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-search:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-brand-search
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: brand-search
-      CONNECTOR_TYPE: brand_abuse
-      CONNECTOR_JOB_TYPE: brand_abuse.search
-      CONNECTOR_FINDING_KIND: brand_abuse
-      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_SEARCH:-}
-      BRAND_SEARCH_PROVIDER: ${BRAND_SEARCH_PROVIDER:-brave}
-      BRAND_SEARCH_API_KEY: ${BRAND_SEARCH_API_KEY:-}
-      BRAND_SEARCH_CSE_ID: ${BRAND_SEARCH_CSE_ID:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-brand-apify:
-    profiles: ["apify"]
-    build:
-      context: .
-      dockerfile: ./connectors/brand_apify/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-brand-apify:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-brand-apify
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: brand-apify
-      CONNECTOR_TYPE: brand_abuse
-      CONNECTOR_JOB_TYPE: brand_abuse.apify
-      CONNECTOR_FINDING_KIND: brand_abuse
-      CONNECTOR_ASSET_TYPES: brand_name,keyword_title
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_BRAND_APIFY:-}
-      BRAND_APIFY_API_TOKEN: ${BRAND_APIFY_API_TOKEN:-}
-      BRAND_APIFY_ACTORS: ${BRAND_APIFY_ACTORS:-}
-      BRAND_APIFY_MAX_ITEMS: ${BRAND_APIFY_MAX_ITEMS:-20}
-      BRAND_APIFY_MAX_RUNS: ${BRAND_APIFY_MAX_RUNS:-5}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
   connector-phishing-dnstwist:
     build:
       context: .
@@ -973,19 +862,20 @@ services:
     networks:
       - opendrp-connectors
 
-  connector-phishing-shodan:
-    # Keyed: starts only when its profile is enabled (COMPOSE_PROFILES=shodan),
-    # so a missing SHODAN_API_KEY never reaches the connector or fails compose.
-    profiles: ["shodan"]
+  # Optional keyed & extended HTTP/API connectors (COMPOSE_PROFILES=pro).
+  # Runs only the workers whose CONNECTOR_TOKEN_* is configured, each in an
+  # isolated supervised child process with independent fault backoff.
+  connector-pro:
+    profiles: ["pro"]
     build:
       context: .
-      dockerfile: ./connectors/shodan/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-shodan:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-phishing-shodan
+      dockerfile: ./connectors/pro/Dockerfile
+    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-pro:${OPENDRP_VERSION:-latest}
+    container_name: opendrp-connector-pro
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 256
     restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -995,119 +885,59 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       CORE_URL: http://backend:8000
-      CONNECTOR_NAME: phishing-shodan
-      CONNECTOR_TYPE: phishing
-      # Own credential — see CONNECTOR_TOKEN_DNSTWIST above.
-      #   make connector-token NAME=phishing-shodan TYPE=phishing
-      CONNECTOR_JOB_TYPE: phishing.shodan
-      CONNECTOR_FINDING_KIND: phishing
-      CONNECTOR_ASSET_TYPES: domain,keyword_domain,keyword_title,ip_address
-      # Operator-editable settings, declared by the connector itself; the UI
-      # renders the config form from this schema instead of hardcoding fields.
-      CONNECTOR_CONFIG_SCHEMA: >-
-        {"scan_ssl_text": {"type": "bool", "label": "Certificate text search", "default": true},
-         "scan_http_title": {"type": "bool", "label": "Page title search", "default": true},
-         "scan_favicon": {"type": "bool", "label": "Favicon hash search", "default": true}}
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_SHODAN:-}
+      POLL_INTERVAL_SEC: "5"
+      # Per-worker connector tokens (empty/placeholder workers are skipped)
+      CONNECTOR_TOKEN_HIBP: ${CONNECTOR_TOKEN_HIBP:-}
+      CONNECTOR_TOKEN_SHODAN: ${CONNECTOR_TOKEN_SHODAN:-}
+      CONNECTOR_TOKEN_DNS_SHODAN: ${CONNECTOR_TOKEN_DNS_SHODAN:-}
+      CONNECTOR_TOKEN_DNS_CTLOGS: ${CONNECTOR_TOKEN_DNS_CTLOGS:-}
+      CONNECTOR_TOKEN_DNS_VIRUSTOTAL: ${CONNECTOR_TOKEN_DNS_VIRUSTOTAL:-}
+      CONNECTOR_TOKEN_NETLAS_PHISHING: ${CONNECTOR_TOKEN_NETLAS_PHISHING:-}
+      CONNECTOR_TOKEN_NETLAS_DNS_SECURITY: ${CONNECTOR_TOKEN_NETLAS_DNS_SECURITY:-}
+      CONNECTOR_TOKEN_NETLAS_EXPOSURE: ${CONNECTOR_TOKEN_NETLAS_EXPOSURE:-}
+      CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS: ${CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS:-}
+      CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS: ${CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS:-}
+      CONNECTOR_TOKEN_GITHUB_LEAKS: ${CONNECTOR_TOKEN_GITHUB_LEAKS:-}
+      CONNECTOR_TOKEN_BRAND_SEARCH: ${CONNECTOR_TOKEN_BRAND_SEARCH:-}
+      CONNECTOR_TOKEN_BRAND_YOUTUBE: ${CONNECTOR_TOKEN_BRAND_YOUTUBE:-}
+      CONNECTOR_TOKEN_BRAND_APIFY: ${CONNECTOR_TOKEN_BRAND_APIFY:-}
+      CONNECTOR_TOKEN_OPENCTI: ${CONNECTOR_TOKEN_OPENCTI:-}
+      # Provider API keys & worker tuning
+      HIBP_API_KEY: ${HIBP_API_KEY:-}
       SHODAN_API_KEY: ${SHODAN_API_KEY:-}
-      # Capability fallbacks: passed through from .env rather than hardcoded,
-      # because the connector reads them as its defaults and a value it cannot
-      # receive is not a setting. An administrator's choice in the connector's
-      # configuration form still wins for every later scan (registry config takes
-      # precedence in `_capabilities`).
       SHODAN_SCAN_SSL_TEXT: ${SHODAN_SCAN_SSL_TEXT:-true}
       SHODAN_SCAN_HTTP_TITLE: ${SHODAN_SCAN_HTTP_TITLE:-true}
       SHODAN_SCAN_FAVICON: ${SHODAN_SCAN_FAVICON:-true}
-      # The five questions this wave adds ship off (see `.env.example`): each spends
-      # query credits, and the two field names they rest on are confirmed against
-      # the paying account by `connectors/shodan/live_check.py` first. An
-      # administrator's choice in the connector's configuration form still wins for
-      # every later scan.
       SHODAN_SCAN_HTTP_BODY: ${SHODAN_SCAN_HTTP_BODY:-false}
       SHODAN_SCAN_CERT_SUBJECT: ${SHODAN_SCAN_CERT_SUBJECT:-false}
       SHODAN_SCAN_HTML_HASH: ${SHODAN_SCAN_HTML_HASH:-false}
       SHODAN_SCAN_PIVOTS: ${SHODAN_SCAN_PIVOTS:-false}
       SHODAN_SCAN_HOST_LOOKUP: ${SHODAN_SCAN_HOST_LOOKUP:-false}
-      # The five capabilities above also wait for this statement: an operator
-      # confirms in their account that the plan permits the queries (F-12).
-      # Without it the worker refuses them by name instead of spending silently.
       SHODAN_TERMS_ACKNOWLEDGED: ${SHODAN_TERMS_ACKNOWLEDGED:-false}
       SHODAN_MIN_REQUEST_INTERVAL_SECONDS: ${SHODAN_MIN_REQUEST_INTERVAL_SECONDS:-1}
       SHODAN_REQUEST_TIMEOUT_SECONDS: ${SHODAN_REQUEST_TIMEOUT_SECONDS:-30}
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-opencti:
-    # Opt-in OpenCTI hybrid GraphQL connector (COMPOSE_PROFILES=opencti).
-    profiles: ["opencti"]
-    build:
-      context: .
-      dockerfile: ./connectors/opencti/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-opencti:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-opencti
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: intel-opencti
-      CONNECTOR_TYPE: threat_feeds
-      CONNECTOR_JOB_TYPE: threat_feeds.opencti
-      CONNECTOR_FINDING_KIND: threat_feed_match
-      CONNECTOR_ASSET_TYPES: domain,ip_address,email_account,brand_name
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_OPENCTI:-}
+      NETLAS_API_TOKEN: ${NETLAS_API_TOKEN:-}
+      INTELLIGENCE_HTTP_BODY_ACKNOWLEDGED: ${INTELLIGENCE_HTTP_BODY_ACKNOWLEDGED:-false}
+      DNS_SECURITY_CTLOGS_API_BASE: ${DNS_SECURITY_CTLOGS_API_BASE:-https://api.ctlogs.dev}
+      DNS_SECURITY_CTLOGS_API_TOKEN: ${DNS_SECURITY_CTLOGS_API_TOKEN:-}
+      DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL: ${DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL:-false}
+      DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN: ${DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN:-100}
+      DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS: ${DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS:-36}
+      DNS_SECURITY_VT_API_KEY: ${DNS_SECURITY_VT_API_KEY:-}
+      DNS_SECURITY_VT_PUBLIC_NONCOMMERCIAL: ${DNS_SECURITY_VT_PUBLIC_NONCOMMERCIAL:-false}
+      GITHUB_LEAKS_TOKEN: ${GITHUB_LEAKS_TOKEN:-}
+      BRAND_SEARCH_PROVIDER: ${BRAND_SEARCH_PROVIDER:-brave}
+      BRAND_SEARCH_API_KEY: ${BRAND_SEARCH_API_KEY:-}
+      BRAND_SEARCH_CSE_ID: ${BRAND_SEARCH_CSE_ID:-}
+      BRAND_YOUTUBE_API_KEY: ${BRAND_YOUTUBE_API_KEY:-}
+      BRAND_YOUTUBE_OFFICIAL_CHANNELS: ${BRAND_YOUTUBE_OFFICIAL_CHANNELS:-}
+      BRAND_APIFY_API_TOKEN: ${BRAND_APIFY_API_TOKEN:-}
+      BRAND_APIFY_ACTORS: ${BRAND_APIFY_ACTORS:-}
+      BRAND_APIFY_MAX_ITEMS: ${BRAND_APIFY_MAX_ITEMS:-20}
+      BRAND_APIFY_MAX_RUNS: ${BRAND_APIFY_MAX_RUNS:-5}
       OPENCTI_URL: ${OPENCTI_URL:-}
       OPENCTI_TOKEN: ${OPENCTI_TOKEN:-}
       OPENCTI_PUSH_CONFIRMED: ${OPENCTI_PUSH_CONFIRMED:-false}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-github-leaks:
-    # Opt-in GitHub Code & Secret Leak connector (COMPOSE_PROFILES=github-leaks).
-    profiles: ["github-leaks"]
-    build:
-      context: .
-      dockerfile: ./connectors/github_leaks/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-github-leaks:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-github-leaks
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: leaks-github
-      CONNECTOR_TYPE: leaks
-      CONNECTOR_JOB_TYPE: leaks.github
-      CONNECTOR_FINDING_KIND: secret_leak
-      CONNECTOR_ASSET_TYPES: domain,keyword_domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_GITHUB_LEAKS:-}
-      GITHUB_LEAKS_TOKEN: ${GITHUB_LEAKS_TOKEN:-}
-      POLL_INTERVAL_SEC: "5"
     depends_on:
       backend:
         condition: service_healthy
@@ -1134,6 +964,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
+    volumes:
+      - telegram_intel_state:/var/lib/telegram-intel
     environment:
       CORE_URL: http://backend:8000
       CONNECTOR_NAME: leaks-telegram
@@ -1146,390 +978,7 @@ services:
       TELEGRAM_INTEL_API_HASH: ${TELEGRAM_INTEL_API_HASH:-}
       TELEGRAM_INTEL_SESSION_STRING: ${TELEGRAM_INTEL_SESSION_STRING:-}
       TELEGRAM_INTEL_CHANNELS: ${TELEGRAM_INTEL_CHANNELS:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-breaches-hudsonrock:
-    # Opt-in zero-key Hudson Rock infostealer companion (COMPOSE_PROFILES=hudsonrock).
-    profiles: ["hudsonrock"]
-    build:
-      context: .
-      dockerfile: ./connectors/hudsonrock/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-hudsonrock:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-breaches-hudsonrock
-    mem_limit: 256m
-    cpus: "0.5"
-    pids_limit: 128
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: breaches-hudsonrock
-      CONNECTOR_TYPE: breaches
-      CONNECTOR_JOB_TYPE: breaches.hudsonrock
-      CONNECTOR_FINDING_KIND: breach
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_HUDSONROCK:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-breaches-hibp:
-    # Keyed: enable with COMPOSE_PROFILES=hibp once HIBP_API_KEY is set.
-    profiles: ["hibp"]
-    build:
-      context: .
-      dockerfile: ./connectors/hibp/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-hibp:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-breaches-hibp
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: breaches-hibp
-      CONNECTOR_TYPE: breaches
-      # Own credential — see CONNECTOR_TOKEN_DNSTWIST above.
-      #   make connector-token NAME=breaches-hibp TYPE=breaches
-      CONNECTOR_JOB_TYPE: breaches.hibp
-      CONNECTOR_FINDING_KIND: breach
-      CONNECTOR_ASSET_TYPES: email_account,domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_HIBP:-}
-      HIBP_API_KEY: ${HIBP_API_KEY:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  # ---------------------------------------------------------------------------
-  # Netlas passive intelligence (keyed). One profile enables the three modules;
-  # the provider key is NETLAS_API_TOKEN. Enable with COMPOSE_PROFILES=netlas.
-  connector-phishing-netlas:
-    profiles: ["netlas"]
-    build:
-      context: .
-      dockerfile: ./connectors/intelligence/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-intelligence:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-phishing-netlas
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: phishing-netlas
-      CONNECTOR_TYPE: phishing
-      CONNECTOR_JOB_TYPE: phishing.netlas
-      # Brand assets are what the certificate and page-text questions are asked *from*:
-      # a worker that never receives them can only look for our own domain's name.
-      CONNECTOR_ASSET_TYPES: domain,keyword_domain,keyword_title
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_NETLAS_PHISHING:-}
-      POLL_INTERVAL_SEC: "5"
-      INTELLIGENCE_PROVIDER: netlas
-      NETLAS_API_TOKEN: ${NETLAS_API_TOKEN:-}
-      # An ``http.body`` search is the broadest question this worker asks, and the
-      # plan entitlement is the operator's statement (F-12). Unset means refused.
-      INTELLIGENCE_HTTP_BODY_ACKNOWLEDGED: ${INTELLIGENCE_HTTP_BODY_ACKNOWLEDGED:-false}
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-dns-netlas:
-    profiles: ["netlas"]
-    build:
-      context: .
-      dockerfile: ./connectors/intelligence/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-intelligence:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-netlas
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-netlas
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.netlas
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_NETLAS_DNS_SECURITY:-}
-      POLL_INTERVAL_SEC: "5"
-      INTELLIGENCE_PROVIDER: netlas
-      NETLAS_API_TOKEN: ${NETLAS_API_TOKEN:-}
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-exposure-netlas:
-    profiles: ["netlas"]
-    build:
-      context: .
-      dockerfile: ./connectors/intelligence/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-intelligence:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-exposure-netlas
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: exposure-netlas
-      CONNECTOR_TYPE: exposure
-      CONNECTOR_JOB_TYPE: exposure.netlas
-      CONNECTOR_ASSET_TYPES: domain,ip_address
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_NETLAS_EXPOSURE:-}
-      POLL_INTERVAL_SEC: "5"
-      INTELLIGENCE_PROVIDER: netlas
-      NETLAS_API_TOKEN: ${NETLAS_API_TOKEN:-}
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  # ---------------------------------------------------------------------------
-  # Exposure endpoint connectors: which services a domain or IP exposes. Each
-  # provider has its own profile and its own core-issued connector token.
-  connector-exposure-netlas-endpoints:
-    profiles: ["netlas-endpoints"]
-    build:
-      context: .
-      dockerfile: ./connectors/exposure_endpoints/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-exposure-endpoints:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-exposure-netlas-endpoints
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: exposure-netlas-endpoints
-      CONNECTOR_TYPE: exposure
-      CONNECTOR_JOB_TYPE: exposure.netlas-endpoints
-      CONNECTOR_FINDING_KIND: exposure
-      CONNECTOR_ASSET_TYPES: domain,ip_address
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS:-}
-      EXPOSURE_PROVIDER: netlas
-      NETLAS_API_TOKEN: ${NETLAS_API_TOKEN:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-exposure-shodan-endpoints:
-    profiles: ["shodan-endpoints"]
-    build:
-      context: .
-      dockerfile: ./connectors/exposure_endpoints/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-exposure-endpoints:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-exposure-shodan-endpoints
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: exposure-shodan-endpoints
-      CONNECTOR_TYPE: exposure
-      CONNECTOR_JOB_TYPE: exposure.shodan-endpoints
-      CONNECTOR_FINDING_KIND: exposure
-      CONNECTOR_ASSET_TYPES: domain,ip_address
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS:-}
-      EXPOSURE_PROVIDER: shodan
-      SHODAN_API_KEY: ${SHODAN_API_KEY:-}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  # ---------------------------------------------------------------------------
-  # DNS Security: independent source workers share one normalized module/table.
-  # Keyless workers (RDAP, resolver, CT logs) start with the installation.
-  connector-dns-ctlogs:
-    profiles: ["ctlogs"]
-    build:
-      context: .
-      dockerfile: ./connectors/dns_security/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-ctlogs
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-ctlogs
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.ctlogs
-      CONNECTOR_FINDING_KIND: dns_observation
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_DNS_CTLOGS:-}
-      DNS_SECURITY_CTLOGS_API_BASE: ${DNS_SECURITY_CTLOGS_API_BASE:-https://api.ctlogs.dev}
-      DNS_SECURITY_CTLOGS_API_TOKEN: ${DNS_SECURITY_CTLOGS_API_TOKEN:-}
-      DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL: ${DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL:-false}
-      DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN: ${DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN:-100}
-      DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS: ${DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS:-36}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-dns-virustotal:
-    # Keyed: enable with COMPOSE_PROFILES=virustotal once the VirusTotal key is set.
-    profiles: ["virustotal"]
-    build:
-      context: .
-      dockerfile: ./connectors/dns_security/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-virustotal
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-virustotal
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.virustotal
-      CONNECTOR_FINDING_KIND: dns_observation
-      CONNECTOR_ASSET_TYPES: domain
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_DNS_VIRUSTOTAL:-}
-      DNS_SECURITY_VT_API_KEY: ${DNS_SECURITY_VT_API_KEY:-}
-      DNS_SECURITY_VT_PUBLIC_NONCOMMERCIAL: ${DNS_SECURITY_VT_PUBLIC_NONCOMMERCIAL:-false}
-      POLL_INTERVAL_SEC: "5"
-    depends_on:
-      backend:
-        condition: service_healthy
-    logging: *default-logging
-    networks:
-      - opendrp-connectors
-
-  connector-dns-shodan:
-    # Keyed: enable with COMPOSE_PROFILES=shodan once the Shodan account is approved
-    # and its key is stored. The host lookup it makes about our own addresses is free;
-    # the per-scan search that answers "where else is this certificate served" spends
-    # a query credit, so its budget is a connector setting (`max_searches`, default 1)
-    # reserved against the approved source account.
-    profiles: ["shodan"]
-    build:
-      context: .
-      dockerfile: ./connectors/dns_security/Dockerfile
-    image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/connector-dns-security:${OPENDRP_VERSION:-latest}
-    container_name: opendrp-connector-dns-shodan
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "0.75"
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    environment:
-      CORE_URL: http://backend:8000
-      CONNECTOR_NAME: dns-shodan
-      CONNECTOR_TYPE: dns
-      CONNECTOR_JOB_TYPE: dns.shodan
-      CONNECTOR_FINDING_KIND: dns_observation
-      CONNECTOR_ASSET_TYPES: domain,ip_address
-      CONNECTOR_TOKEN: ${CONNECTOR_TOKEN_DNS_SHODAN:-}
-      # Fallback only: the key an operator stored on the approved source account is
-      # the one the quota is drawn from and the one that wins.
-      SHODAN_API_KEY: ${SHODAN_API_KEY:-}
-      SHODAN_MIN_REQUEST_INTERVAL_SECONDS: ${SHODAN_MIN_REQUEST_INTERVAL_SECONDS:-1}
-      SHODAN_REQUEST_TIMEOUT_SECONDS: ${SHODAN_REQUEST_TIMEOUT_SECONDS:-30}
+      TELEGRAM_INTEL_CHECKPOINT_FILE: /var/lib/telegram-intel/checkpoints.json
       POLL_INTERVAL_SEC: "5"
     depends_on:
       backend:

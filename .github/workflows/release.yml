@@ -147,52 +147,18 @@ jobs:
           - image: frontend
             context: .
             dockerfile: ./frontend/Dockerfile
-          - image: connector-dnstwist
-            context: .
-            dockerfile: ./connectors/dnstwist/Dockerfile
-          - image: connector-shodan
-            context: .
-            dockerfile: ./connectors/shodan/Dockerfile
-          - image: connector-hibp
-            context: .
-            dockerfile: ./connectors/hibp/Dockerfile
           - image: connector-core
             context: .
             dockerfile: ./connectors/core/Dockerfile
-          - image: connector-opencti
+          - image: connector-dnstwist
             context: .
-            dockerfile: ./connectors/opencti/Dockerfile
-          - image: connector-github-leaks
+            dockerfile: ./connectors/dnstwist/Dockerfile
+          - image: connector-pro
             context: .
-            dockerfile: ./connectors/github_leaks/Dockerfile
+            dockerfile: ./connectors/pro/Dockerfile
           - image: connector-telegram-intel
             context: .
             dockerfile: ./connectors/telegram_intel/Dockerfile
-          - image: connector-hudsonrock
-            context: .
-            dockerfile: ./connectors/hudsonrock/Dockerfile
-          - image: connector-brand-youtube
-            context: .
-            dockerfile: ./connectors/brand_youtube/Dockerfile
-          - image: connector-brand-search
-            context: .
-            dockerfile: ./connectors/brand_search/Dockerfile
-          - image: connector-brand-apify
-            context: .
-            dockerfile: ./connectors/brand_apify/Dockerfile
-          - image: connector-dns-security
-            context: .
-            dockerfile: ./connectors/dns_security/Dockerfile
-          - image: connector-intelligence
-            context: .
-            dockerfile: ./connectors/intelligence/Dockerfile
-          # One image serves both endpoint workers (`connector-exposure-netlas-endpoints`
-          # and `connector-exposure-shodan-endpoints`); without it here the release
-          # publishes every other image and silently not this one, and those two
-          # services cannot be pulled from the tag they name.
-          - image: connector-exposure-endpoints
-            context: .
-            dockerfile: ./connectors/exposure_endpoints/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -305,13 +271,8 @@ jobs:
       # added to the matrix is one edit here rather than two that can drift. It is
       # the matrix that is authoritative; this is the copy the job can iterate.
       RELEASE_IMAGES: >-
-        backend frontend connector-core connector-dnstwist connector-shodan connector-hibp
-        connector-opencti
-        connector-github-leaks
-        connector-telegram-intel connector-hudsonrock
-        connector-brand-youtube
-        connector-brand-search connector-brand-apify
-        connector-dns-security connector-intelligence connector-exposure-endpoints
+        backend frontend connector-core connector-dnstwist
+        connector-pro connector-telegram-intel
     permissions:
       contents: read
       # The images are private: reading them back is the whole exercise, and the

@@ -418,38 +418,12 @@ jobs:
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
       - name: Validate the installation shape (base file only, as `make up` uses)
         run: docker compose -f docker-compose.yml config --quiet
-      - name: Validate the two-replica shape
-        run: docker compose -f docker-compose.yml -f docker-compose.replicas.yml config --quiet
+      - name: Validate the demo overlay shape
+        run: docker compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet
       - name: Validate the Caddy TLS overlay shape
         env:
           PUBLIC_DOMAIN: drp.example.com
         run: docker compose -f docker-compose.yml -f docker-compose.tls.yml config --quiet
-      - name: Validate that two API replicas are possible
-        # `config` alone would not notice a `container_name` or a published port
-        # creeping back into the production file: both parse fine, and both make
-        # `deploy.replicas: 2` impossible at run time. Read as text rather than as
-        # YAML, because the `!reset` tags have no constructor in a plain loader.
-        run: |
-          python3 - <<'PY'
-          import pathlib
-          import re
-
-          base = pathlib.Path("docker-compose.yml").read_text(encoding="utf-8")
-          replicas = pathlib.Path("docker-compose.replicas.yml").read_text(encoding="utf-8")
-
-          # The reset tags below only mean something while the base file really
-          # does pin the API to one container.
-          assert "container_name: opendrp-backend" in base, (
-              "docker-compose.yml no longer names the API container; the reset in "
-              "docker-compose.replicas.yml is now stale"
-          )
-          assert re.search(r'^\s*-\s*"\$\{BACKEND_PORT', base, re.MULTILINE), (
-              "docker-compose.yml no longer publishes the API port; the reset is stale"
-          )
-          for needle in ("container_name: !reset null", "ports: !reset []", "replicas: 2"):
-              assert needle in replicas, f"docker-compose.replicas.yml is missing {needle!r}"
-          print("replica shape: OK - API container name and published port are released, replicas=2")
-          PY
 
   # The journey no other job takes: a real installation, a scan, a finding and
   # the alert queue. Every other job stops at a boundary -- the backend suite runs
