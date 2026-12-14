@@ -346,6 +346,50 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
                 )
             )
 
+        # Disk-space guard on the report store (or root filesystem fallback).
+        import os
+        import shutil
+        from pathlib import Path
+
+        disk_target = Path(core_settings.REPORTS_STORE_DIR)
+        if not disk_target.exists():
+            disk_target = Path("/")
+        try:
+            usage = shutil.disk_usage(disk_target)
+            if usage.total > 0:
+                free_pct = (usage.free / usage.total) * 100.0
+                free_gb = usage.free / (1024**3)
+                if free_pct < 15.0 or usage.free < 2 * (1024**3):
+                    issues.append(
+                        (
+                            "disk_space_low",
+                            f"Low free disk space on '{disk_target}': {free_gb:.2f} GiB free ({free_pct:.1f}% remaining). Run `docker image prune -f` or expand storage.",
+                        )
+                    )
+        except OSError:
+            pass
+
+        # Backup freshness check when a backup directory with dumps is present.
+        backup_dir_raw = os.environ.get("BACKUP_MONITOR_DIR", "/backups").strip()
+        if backup_dir_raw:
+            backup_dir = Path(backup_dir_raw)
+            if backup_dir.is_dir():
+                dumps = sorted(
+                    backup_dir.glob("opendrp-*.dump"),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                if dumps:
+                    newest_mtime = datetime.fromtimestamp(dumps[0].stat().st_mtime, tz=timezone.utc)
+                    age_hours = (now - newest_mtime).total_seconds() / 3600.0
+                    if age_hours > 26.0:
+                        issues.append(
+                            (
+                                "backup_stale",
+                                f"Latest PostgreSQL backup '{dumps[0].name}' is {age_hours:.1f} hours old (threshold: 26h). Check `docker compose logs backup`.",
+                            )
+                        )
+
         fresh_issues: list[str] = []
         fresh_keys: list[str] = []
         cooldown = int(core_settings.SELF_MONITORING_COOLDOWN_SECONDS)

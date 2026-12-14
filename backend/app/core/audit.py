@@ -350,6 +350,40 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
     }
 )
 
+# Routine read-only list/view actions that can be suppressed via AUDIT_LOG_READS=false
+# to prevent ~10x audit table bloat in SMB deployments while keeping all auth,
+# security refusals, exports, and mutations unconditionally audited.
+_READ_ONLY_AUDIT_ACTIONS = frozenset(
+    {
+        "asset.list",
+        "asset.view",
+        "asset.findings.list",
+        "settings.view",
+        "settings.runtime.view",
+        "report.list",
+        "phishing.threat.list",
+        "phishing.threat.view",
+        "dns_security.observations.list",
+        "dns_security.certificates.list",
+        "dns_security.certificate_exceptions.list",
+        "breach.list",
+        "breach.view",
+        "dashboard.view",
+        "audit.log.view",
+        "connectors.health.view",
+        "connectors.modules.view",
+        "alerts.health.view",
+        "connectors.list",
+        "modules.list",
+        "findings.list",
+        "source.observations.list",
+        "users.list",
+        "users.view",
+        "jobs.list",
+        "job.view",
+    }
+)
+
 
 _PRIMITIVE_TYPES = (type(None), bool, int, float, str)
 _JSON_SPECIAL_TYPES = (uuid.UUID, _dt.datetime, _dt.date, _dt.time, _dt.timedelta, _decimal.Decimal)
@@ -569,6 +603,15 @@ class AuditLogger:
         cannot end up with the first without the second. Use it with
         ``require_persistence`` and an explicit commit in the caller.
         """
+        from app.core.config import settings
+
+        if (
+            not settings.AUDIT_LOG_READS
+            and not require_persistence
+            and action in _READ_ONLY_AUDIT_ACTIONS
+        ):
+            return True
+
         ts = timestamp or datetime.now(timezone.utc)
         event, uid, ip, normalized_action, ts_db = AuditLogger._stdout_event(
             ts, user_id, action, ip_address, details

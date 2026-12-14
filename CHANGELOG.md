@@ -11,6 +11,29 @@ with it.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- **SMB Production Readiness & Pareto 70/30 Consolidation (ExecPlan 050)**:
+  - **Unified Optional Connector Runtime (`connector-pro`)**: Consolidated all 15 optional HTTP/API connectors (`breaches-hibp`, `phishing-shodan`, `dns-shodan`, `dns-ctlogs`, `dns-virustotal`, `phishing-netlas`, `dns-netlas`, `exposure-netlas`, `exposure-netlas-endpoints`, `exposure-shodan-endpoints`, `leaks-github`, `brand-search`, `brand-youtube`, `brand-apify`, `intel-opencti`) into a single supervised `--profile pro` container with zero removed connectors, while keeping `connector-telegram-intel` on a persistent `telegram_intel_state` volume. Reduced Compose services from 26 to 11 and GHCR release images from 16 to 6.
+  - **OIDC Domain Allowlist & Production JIT Guard**: Added `OIDC_ALLOWED_DOMAINS` (with Google Workspace `hd` claim validation and fail-closed production JIT refusal when empty), Entra ID support when `email_verified` is omitted on allowlisted domains, and graceful HTTP 503 handling on IdP discovery failures.
+  - **Out-of-the-Box Detection & Pareto Value**: Enabled `DNS_SECURITY_RESOLVER_EXTENDED=true` and `DNSTWIST_MX_CHECK=true` by default, seeded 7-day daily schedules for all 5 core modules (`phishing`, `breaches`, `dns_security`, `threat_feeds`, `brand_abuse`), added `AUTO_APPROVE_PROVIDER_ACCOUNTS` (`true` in `.env.example` / `docker-compose.yml`), global IANA RDAP IP bootstrap with SSRF-checked redirects, automated daily `check_takedown_liveness` DNS verification, and extended module + takedown summaries in Weekly Executive PDF reports.
+  - **Day-2 Ops & Self-Monitoring**: Added free disk-space (`<15%` or `<2 GiB`) and PostgreSQL backup freshness (`>26h`) checks to `check_platform_health_alerts`, `AUDIT_LOG_READS` (`false` in `.env.example` / `docker-compose.yml` to reduce routine read-audit DB bloat ~10x while keeping all auth, security, export, and mutation events audited), and `make upgrade` (`backup -> pull -> prune -> up -d -> health`).
+  - **Day-0 TLS & Hardening**: `setup.py` now derives `PUBLIC_DOMAIN` for `docker-compose.tls.yml` (Caddy automatic Let's Encrypt HTTPS, hardened with `read_only: true` + `tmpfs: /tmp`), supports `--public-domain` (enabling HSTS), and factors `REPORT_WORKER_CONCURRENCY` into the DB connection budget.
+
+### Changed
+
+- **CI/CD & Maintainer Sustainability**: Removed brittle historical prose/audit CI gates and 58 archived `docs/exec-plans/`, focused `check_critical_coverage.py` on 12 core security boundaries (75%–85%), upgraded Node 20 -> **Node 22 LTS**, moved scheduled Dependabot PRs to `monthly` (keeping immediate security alerts), removed enterprise HA `docker-compose.replicas.yml`, and trimmed ~575 lines of obsolete pre-v0.8 manual adoption SQL from `docs/upgrading.md`.
+- **AI-Friendly Monolith Splits**: Split `backend/app/api/v1/routers/auth.py` into cohesive submodules (`auth_common.py`, `auth_oidc.py`, `auth_sessions.py`, `auth_mfa.py`) and extracted modular subcomponents from `frontend/src/pages/SettingsPage.tsx` into `frontend/src/pages/settings/`.
+- **Frontend UX Polish**: Improved `OnboardingPage.tsx` Quick-Start heading/title and toast scan count, fixed `SettingsPage.tsx` validation toast wording, and made the desktop sidebar sticky/independently scrollable (`sticky top-0 h-screen`) in `AppLayout.tsx`.
+
+### Fixed
+
+- **Connector Wire-Contract & Fault Isolation**: Fixed all 10 Plan-048 connectors to read Core `work.get("params")` (with `assets` fallback), fixed `ctlogs` (`metadata`) and `hudsonrock` (`BreachFinding`) wire payloads under `extra="forbid"`, stopped reporting HTTP 429/5xx/timeouts as `status="success"`, and wrapped `connector-core` workers in per-worker fault-isolated supervisor loops.
+- **DNS Security Posture Parsing**: Fixed `domain_posture_service._extract_values` to read `record_values` from `dns-resolver` TXT metadata, eliminating false `Grade F (30)` scores on domains with valid SPF/DMARC records.
+- **Backup & Key Rotation Docs**: Fixed volume name in `docs/backup-restore.md` (`opendrp-reports-store`) and added explicit `mfa_recovery_codes` / `service_api_tokens` rotation notes to `backend/scripts/rotate_keys.py`.
+
 ## [0.8.1] - 2026-12-14
 
 ### Fixed

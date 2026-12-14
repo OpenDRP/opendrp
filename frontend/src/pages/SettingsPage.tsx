@@ -3,34 +3,34 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { RefreshCw, Save, Mail, Key, Globe, MessageSquare, Send, Bell, Clock, Send as SendIcon, Boxes } from "lucide-react";
-import { Control, useController, type Resolver } from "react-hook-form";
+import { RefreshCw, Save, Key, Clock, Boxes } from "lucide-react";
+import { type Resolver } from "react-hook-form";
 import { describeApiError, endpoints } from "@/lib/api";
 import { issueConnectorToken, revokeConnectorToken } from "@/lib/connectors";
 import { fetchModules, updateModule } from "@/lib/modules";
 import type { RegistryModule } from "@/types/api";
-import { TIME_ZONE_HINT, formatDateTimeOrNever } from "@/lib/datetime";
-import { humanizeKey } from "@/lib/labels";
+import { TIME_ZONE_HINT } from "@/lib/datetime";
 import { AlertBudgetPanel } from "@/components/AlertBudgetPanel";
 import { SuppressionRulesPanel } from "@/components/SuppressionRulesPanel";
-import type { AlertPolicy, Connector, ConnectorConfigField, RuntimeConfiguration, TelegramChatValidationResponse } from "@/types/api";
+import type { AlertPolicy, Connector, RuntimeConfiguration, TelegramChatValidationResponse } from "@/types/api";
 import { ErrorState } from "@/components/ui/error-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/use-toast";
-
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+import { AlertChannelsCard, SmtpOutboundCard } from "@/pages/settings/AlertChannelsSection";
+import { AlertDeliveryQueueCard, RuntimeConfigCard } from "@/pages/settings/AlertQueueSection";
+import {
+  ConnectorRow,
+  IntelligenceSetupWizard,
+  SourceAccountsPanel,
+} from "@/pages/settings/ConnectorManagement";
+import { DynamicScheduleRows, ScheduleRow } from "@/pages/settings/ScheduleControls";
 
 /** A budget number that may be left blank.
  *
@@ -482,7 +482,7 @@ export default function SettingsPage() {
     toast({
       variant: "destructive",
       title: "Fix form validation errors first",
-      description: "One or more settings fields have invalid values. Review highlighted fields before testing.",
+      description: "One or more settings fields have invalid values. Review highlighted fields before continuing.",
     });
   };
 
@@ -608,109 +608,17 @@ export default function SettingsPage() {
       </div>
 
       {runtimeConfig && (sectionFilter === "all" || sectionFilter === "config") && (
-        <Card className="border-dashed">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Applied runtime configuration</CardTitle>
-            <CardDescription>
-              Safe values read by this running backend container. If a changed <code>.env</code> value
-              is absent here, recreate the service; a plain restart does not reload its environment.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2 text-xs">
-            <Badge variant="outline">{runtimeConfig.app_env} · {runtimeConfig.version}</Badge>
-            <Badge variant="outline">DB pool {runtimeConfig.database_pool.size}+{runtimeConfig.database_pool.max_overflow}</Badge>
-            <Badge variant="outline">statement {runtimeConfig.timeouts.statement_ms} ms</Badge>
-            <Badge variant="outline">command {runtimeConfig.timeouts.command_seconds} s</Badge>
-            <Badge variant="outline">DNS {runtimeConfig.timeouts.outbound_dns_seconds} s</Badge>
-          </CardContent>
-        </Card>
+        <RuntimeConfigCard runtimeConfig={runtimeConfig} />
       )}
 
       {(sectionFilter === "all" || sectionFilter === "queue") && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Alert delivery queue</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {queue.data ? (
-              <>
-                <p className="text-sm font-medium">
-                  {Object.entries(queue.data.counts)
-                    .map(([status, count]) => `${status}: ${count}`)
-                    .join(" · ") || "No queued deliveries"}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  Provider acceptance is not human receipt. Ambiguous deliveries require operator
-                  reconciliation and are not replayed automatically.
-                </p>
-                {(heldRecipients.data?.items?.length ?? 0) > 0 && (
-                  <div className="space-y-2 rounded-md border p-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Held recipients ({heldRecipients.data?.items?.length})
-                    </p>
-                    <div className="space-y-2">
-                      {heldRecipients.data!.items.map((r) => (
-                        <div
-                          key={r.key}
-                          className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="font-mono">
-                            {(r.channels?.length ? r.channels.join(", ") : "channel")} ·{" "}
-                            {r.key.slice(0, 12)}… ({r.state})
-                            {r.last_error ? ` — ${r.last_error}` : ""}
-                          </span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={!r.releasable || releaseRecipientMut.isPending}
-                            onClick={() => releaseRecipientMut.mutate(r.key)}
-                          >
-                            Release hold
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {queue.data.items.length > 0 && (
-                  <div className="overflow-x-auto rounded-md border">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/50 text-left text-muted-foreground">
-                        <tr>
-                          <th className="px-3 py-2 font-medium">Channel</th>
-                          <th className="px-3 py-2 font-medium">Parts</th>
-                          <th className="px-3 py-2 font-medium">Status</th>
-                          <th className="px-3 py-2 font-medium">Attempts</th>
-                          <th className="px-3 py-2 font-medium">Error</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {queue.data.items.slice(0, 20).map((it) => (
-                          <tr key={it.id}>
-                            <td className="px-3 py-1.5 font-medium">{it.channel}</td>
-                            <td className="px-3 py-1.5">
-                              {it.acknowledged_parts}/{it.parts}
-                            </td>
-                            <td className="px-3 py-1.5">
-                              <Badge variant="outline">{it.status}</Badge>
-                            </td>
-                            <td className="px-3 py-1.5">{it.attempts}</td>
-                            <td className="px-3 py-1.5 text-muted-foreground max-w-xs truncate">
-                              {it.last_error || "—"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>
-            )}
-          </CardContent>
-        </Card>
+        <AlertDeliveryQueueCard
+          queueData={queue.data}
+          queueError={queue.isError}
+          heldItems={heldRecipients.data?.items ?? []}
+          releasing={releaseRecipientMut.isPending}
+          onRelease={(key) => releaseRecipientMut.mutate(key)}
+        />
       )}
 
       {(sectionFilter === "all" || sectionFilter === "suppression") && (
@@ -879,188 +787,19 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-primary" />
-                  Alert channels
-                </CardTitle>
-                <CardDescription>
-                  When a scan discovers something new, alerts are sent to the enabled channels below.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                {/* --- Email alerts --- */}
-                <div className="rounded-lg border p-4 space-y-3">
-                  <FormField control={form.control} name="email_alerts_enabled" render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between">
-                      <FormLabel className="!mb-0 font-medium">Email alerts</FormLabel>
-                      <FormControl>
-                        <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Enable email alerts" />
-                      </FormControl>
-                    </FormItem>
-                  )} />
-                  {form.watch("email_alerts_enabled") && (
-                    <div className="space-y-3 pt-1">
-                      <div>
-                        <Label className="text-xs text-muted-foreground">Recipients (platform users)</Label>
-                        <FormField control={form.control} name="alert_email_user_ids" render={({ field }) => (
-                          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {(usersBrief || []).map((u: any) => {
-                              const checked = (field.value || []).includes(u.id);
-                              return (
-                                <label key={u.id} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm cursor-pointer hover:bg-accent/40">
-                                  <input
-                                    type="checkbox"
-                                    className="accent-[hsl(var(--primary))]"
-                                    checked={checked}
-                                    onChange={(e) => {
-                                      const cur = field.value || [];
-                                      field.onChange(e.target.checked ? [...cur, u.id] : cur.filter((id: string) => id !== u.id));
-                                    }}
-                                  />
-                                  <span className="truncate font-mono text-xs">{u.email}</span>
-                                  <Badge variant="outline" className="ml-auto text-[10px] shrink-0">{u.role}</Badge>
-                                </label>
-                              );
-                            })}
-                            {(usersBrief || []).length === 0 && (
-                              <span className="text-xs text-muted-foreground">No active users found.</span>
-                            )}
-                          </div>
-                        )} />
-                      </div>
-                      <FormField control={form.control} name="alert_recipient_email" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Additional recipient (optional)</FormLabel>
-                          {Boolean(field.value) && (
-                            <p className="text-xs text-muted-foreground">Existing value is masked. Replace the mask only when changing it; leave it unchanged to keep the current address.</p>
-                          )}
-                          <FormControl><Input {...field} type="email" placeholder="soc@example.com" /></FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )} />
-                    </div>
-                  )}
-                </div>
-
-                {/* --- Telegram alerts --- */}
-                <div className="rounded-lg border p-4 space-y-3">
-                  <FormField control={form.control} name="telegram_alerts_enabled" render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between">
-                      <FormLabel className="!mb-0 font-medium">Telegram alerts</FormLabel>
-                      <FormControl>
-                        <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Enable telegram alerts" />
-                      </FormControl>
-                    </FormItem>
-                  )} />
-                  <div className="space-y-3 pt-1">
-                    {!form.watch("telegram_alerts_enabled") && (
-                      <p className="text-xs text-muted-foreground">
-                        Configure bot credentials below, then enable Telegram alerts above to start delivering notifications.
-                      </p>
-                    )}
-                    <FormField control={form.control} name="telegram_chat_ids" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Chat IDs (one per line)</FormLabel>
-                        <FormControl>
-                          <Textarea rows={3} {...field} onChange={(event) => { setTelegramValidation(null); field.onChange(event); }} placeholder={"-100123456789\n@soc_channel"} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={form.control} name="telegram_bot_token" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Bot token</FormLabel>
-                        <FormControl><Input {...field} type="password" autoComplete="off" onChange={(event) => { setTelegramValidation(null); field.onChange(event); }} placeholder="123456:ABC-DEF..." /></FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    {telegramValidation && (
-                      <div className="space-y-1 rounded-md border p-3 text-xs">
-                        <div className="font-medium">Telegram chat validation: {telegramValidation.valid}/{telegramValidation.total} accessible</div>
-                        {telegramValidation.results.map((result) => (
-                          <div key={result.chat_id} className={result.ok ? "text-emerald-600" : "text-destructive"}>
-                            {result.ok ? "✓" : "✗"} <span className="font-mono">{result.chat_id}</span> — {result.ok ? `${result.chat_type || "chat"} is accessible` : result.error}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex justify-end gap-2">
-                      <Button type="button" variant="outline" size="sm" disabled={validateTgMut.isPending || saveMut.isPending || testTgMut.isPending} onClick={validateTelegramFromForm}>
-                        {validateTgMut.isPending ? "Validating..." : "Validate chat IDs"}
-                      </Button>
-                      <Button type="button" variant="outline" size="sm" disabled={testTgMut.isPending || saveMut.isPending || validateTgMut.isPending} onClick={testTelegramFromForm}>
-                        <SendIcon className="w-3.5 h-3.5 mr-2" />
-                        {testTgMut.isPending ? "Sending..." : "Send test message"}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* --- Webhook / Slack / Teams / Discord alerts --- */}
-                <div className="rounded-lg border p-4 space-y-3">
-                  <FormField control={form.control} name="webhook_alerts_enabled" render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between">
-                      <FormLabel className="!mb-0 font-medium">Webhook / Slack / MS Teams / Discord alerts</FormLabel>
-                      <FormControl>
-                        <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Enable webhook alerts" />
-                      </FormControl>
-                    </FormItem>
-                  )} />
-                  <div className="space-y-3 pt-1">
-                    {!form.watch("webhook_alerts_enabled") && (
-                      <p className="text-xs text-muted-foreground">
-                        Send signed JSON or formatted Slack / MS Teams / Discord cards for new findings and confirmed verdicts.
-                      </p>
-                    )}
-                    <FormField control={form.control} name="webhook_format" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Payload format</FormLabel>
-                        <FormControl>
-                          <select
-                            aria-label="Webhook payload format"
-                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                            value={field.value}
-                            onChange={field.onChange}
-                          >
-                            <option value="generic_json">Generic JSON (HMAC-SHA256)</option>
-                            <option value="slack">Slack (Block Kit)</option>
-                            <option value="teams">Microsoft Teams (Adaptive Card)</option>
-                            <option value="discord">Discord (Embed)</option>
-                          </select>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={form.control} name="webhook_url" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Webhook URL</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="password" autoComplete="off" placeholder="https://hooks.slack.com/services/..." />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={form.control} name="webhook_secret" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>HMAC signing secret (optional)</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="password" autoComplete="off" placeholder="Signs X-OpenDRP-Signature-256 header" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <div className="flex justify-end">
-                      <Button type="button" variant="outline" size="sm" disabled={testWebhookMut.isPending || saveMut.isPending} onClick={testWebhookFromForm}>
-                        <SendIcon className="w-3.5 h-3.5 mr-2" />
-                        {testWebhookMut.isPending ? "Sending..." : "Send test webhook"}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <AlertChannelsCard
+              form={form}
+              usersBrief={(usersBrief || []) as Array<{ id: string; email: string; role: string }>}
+              telegramValidation={telegramValidation}
+              setTelegramValidation={setTelegramValidation}
+              validateTgPending={validateTgMut.isPending}
+              testTgPending={testTgMut.isPending}
+              testWebhookPending={testWebhookMut.isPending}
+              savePending={saveMut.isPending}
+              onValidateTelegram={validateTelegramFromForm}
+              onTestTelegram={testTelegramFromForm}
+              onTestWebhook={testWebhookFromForm}
+            />
 
             {/* What the channel is allowed to say, and how loudly (WI-13). It sits
                 with the channels because it is the same decision seen from the other
@@ -1136,99 +875,14 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-primary" />
-                  SMTP (outbound email)
-                </CardTitle>                  <CardDescription>
-                  Outbound transport for email alert delivery. The security mode is explicit;
-                  port 465 no longer silently changes the transport. Plain SMTP should only
-                  be used for a trusted internal relay.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormField control={form.control} name="smtp_host" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Host</FormLabel>
-                      <FormControl><Input {...field} placeholder="smtp.example.com" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="smtp_port" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Port</FormLabel>
-                      <FormControl><Input {...field} value={field.value ?? ""} type="number" min={1} max={65535} placeholder="587" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="smtp_security_mode" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Security</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
-                        <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
-                        <SelectContent>
-                          <SelectItem value="starttls">STARTTLS (recommended)</SelectItem>
-                          <SelectItem value="ssl">Implicit TLS (SMTPS)</SelectItem>
-                          <SelectItem value="plain">Plain SMTP (internal relay only)</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="smtp_user" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Username</FormLabel>
-                      <FormControl><Input {...field} placeholder="smtp-user" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="smtp_password" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Password</FormLabel>
-                      <FormControl><Input {...field} type="password" autoComplete="new-password" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="smtp_from_email" render={({ field }) => (
-                    <FormItem className="md:col-span-2">
-                      <FormLabel>From address</FormLabel>
-                      {Boolean(field.value) && (
-                        <p className="text-xs text-muted-foreground">Existing value is masked. Replace the mask only when changing it; leave it unchanged to keep the current address.</p>
-                      )}
-                      <FormControl><Input {...field} type="email" placeholder="noreply@opendrp.example.com" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                </div>
-
-                <Separator />
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <Label htmlFor="test-email" className="!mb-0 whitespace-nowrap">Send test to</Label>
-                    <Input
-                      id="test-email"
-                      type="email"
-                      className="sm:max-w-xs"
-                      placeholder="leave empty for default recipient"
-                      value={testTo}
-                      onChange={(e) => setTestTo(e.target.value)}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={testMailMut.isPending || saveMut.isPending}
-                    onClick={testEmailFromForm}
-                  >
-                    <Send className="w-4 h-4 mr-2" />
-                    Send test email
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <SmtpOutboundCard
+              form={form}
+              testTo={testTo}
+              setTestTo={setTestTo}
+              testMailPending={testMailMut.isPending}
+              savePending={saveMut.isPending}
+              onTestEmail={testEmailFromForm}
+            />
 
             <div className="sticky bottom-6 z-20 pt-6">
               <div className="flex justify-end gap-3 p-3 rounded-xl border border-border bg-card/90 backdrop-blur shadow-lg">
@@ -1276,324 +930,6 @@ export default function SettingsPage() {
           </p>
         )}
       </ConfirmDialog>
-    </div>
-  );
-}
-
-function DynamicScheduleRows({ modules, control, watch, setValue }: { modules: RegistryModule[]; control: any; watch: any; setValue: any }) {
-  return <>{modules.filter(module => !["phishing", "breaches", "dns", "exposure"].includes(module.id) && module.enabled).map(module => {
-    const current = watch(`schedules.${module.id}`);
-    return <div key={module.id} className="rounded-lg border p-4 space-y-3">
-      <FormItem className="flex items-center justify-between"><div><FormLabel>{module.label} schedule</FormLabel><p className="text-xs text-muted-foreground">Registry-defined module; ready sources only.</p></div><FormControl><Switch checked={Boolean(current)} onCheckedChange={enabled => setValue(`schedules.${module.id}`, enabled ? (current || { days: [1, 2, 3, 4, 5], hour: 6, minute: 0 }) : null, { shouldDirty: true })} aria-label={`Enable ${module.label} schedule`} /></FormControl></FormItem>
-      {current && <ScheduleRow title={`${module.label} rescan`} description="Runs the enabled sources declared for this module" control={control} daysName={`schedules.${module.id}.days`} hourName={`schedules.${module.id}.hour`} minuteName={`schedules.${module.id}.minute`} />}
-    </div>;
-  })}</>;
-}
-
-function ScheduleRow({
-  title, description, control, daysName, hourName, minuteName,
-}: {
-  title: string;
-  description: string;
-  control: any;
-  daysName: any;
-  hourName: any;
-  minuteName: any;
-}) {
-  const days = useController({ control, name: daysName }).field;
-  return (
-    <div className="rounded-lg border p-4 space-y-3">
-      <div>
-        <div className="font-medium text-sm">{title}</div>
-        <div className="text-xs text-muted-foreground">{description}</div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {WEEKDAY_LABELS.map((label, idx) => {
-          const cur: number[] = days.value || [];
-          const checked = cur.includes(idx);
-          return (
-            <label
-              key={idx}
-              className={`px-2.5 py-1 rounded-md border text-xs cursor-pointer select-none transition-colors ${
-                checked ? "bg-primary/15 border-primary/40 text-primary font-medium" : "text-muted-foreground hover:bg-accent/40"
-              }`}
-            >
-              <input
-                type="checkbox"
-                className="sr-only"
-                checked={checked}
-                onChange={(e) => days.onChange(e.target.checked ? [...cur, idx].sort((a, b) => a - b) : cur.filter((d) => d !== idx))}
-              />
-              {label}
-            </label>
-          );
-        })}
-      </div>
-      <div className="flex items-center gap-2">
-        <HourMinuteSelect control={control} hourName={hourName} minuteName={minuteName} />
-        <span className="text-xs text-muted-foreground">UTC</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Every minute the API accepts, not a five-minute grid.
- *
- * The control is a Radix `Select`: when its `value` is absent from the item list,
- * Radix answers the mismatch by calling `onValueChange("")` — which this form
- * turns into `0` and marks dirty. A stored minute of 17 (set through the API, a
- * module schedule or an environment value) therefore rendered blank *and* began
- * as 0 in the payload, so saving an unrelated setting silently moved the scan.
- * Offering the whole range keeps every stored value resolvable, so nothing is
- * rewritten behind the operator's back; 17 renders as 17.
- */
-const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, minute) => minute);
-
-function HourMinuteSelect({ control, hourName, minuteName }: { control: any; hourName: any; minuteName: any }) {
-  const hour = useController({ control, name: hourName }).field;
-  const minute = useController({ control, name: minuteName }).field;
-  return (
-    <>
-      <Select value={String(hour.value)} onValueChange={(v) => hour.onChange(Number(v))}>
-        <SelectTrigger className="w-24 !h-8 text-xs" aria-label="Hour (UTC)"><SelectValue /></SelectTrigger>
-        <SelectContent className="max-h-56">
-          {Array.from({ length: 24 }, (_, h) => (
-            <SelectItem key={h} value={String(h)} className="text-xs font-mono">{String(h).padStart(2, "0")}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <span className="text-xs text-muted-foreground">:</span>
-      <Select value={String(minute.value)} onValueChange={(v) => minute.onChange(Number(v))}>
-        <SelectTrigger className="w-24 !h-8 text-xs" aria-label="Minute"><SelectValue /></SelectTrigger>
-        <SelectContent className="max-h-56">
-          {MINUTE_OPTIONS.map((m) => (
-            <SelectItem key={m} value={String(m)} className="text-xs font-mono">{String(m).padStart(2, "0")}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </>
-  );
-}
-
-/**
- * Per-connector settings form.
- *
- * The fields come from the connector's own manifest (`config_schema`), not from
- * a table in this file: a connector declares its settings at registration and
- * the form renders them, so a new data source is configurable the moment it
- * registers. Booleans render as toggles; other declared types render as a text
- * or number input that is saved on blur.
- */
-function IntelligenceSetupWizard({ connectors, selectedId, onSelect, onIssue, onEnable, busy }: {
-  connectors: Connector[];
-  selectedId: string;
-  onSelect: (id: string) => void;
-  onIssue: (id: string) => void;
-  onEnable: (id: string) => void;
-  busy: boolean;
-}) {
-  const selected = connectors.find(connector => connector.id === selectedId) || connectors[0];
-  const configured = Boolean(selected?.readiness?.credentials_configured);
-  const credentialState = selected?.readiness?.credential_state || "unknown";
-  const credentialValid = credentialState === "valid";
-  const providerError = selected?.readiness?.provider_error;
-  const capabilities = selected?.readiness?.capabilities || [];
-  const canEnable = (credentialValid || credentialState === "unknown") && !providerError && capabilities.length > 0;
-  const online = Boolean(selected?.last_seen_at && Date.now() - new Date(selected.last_seen_at).getTime() < 120_000);
-  return <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
-    <div><h3 className="font-medium text-sm">Opt-in intelligence setup</h3><p className="text-xs text-muted-foreground">Sources start disabled. Choose a worker, issue its core token, add it and the provider key to your secret store/container environment, then start the optional Compose profile. No provider request is sent by setup.</p></div>
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-xs">Provider worker<select className="h-9 min-w-64 rounded border bg-background px-2" aria-label="Setup provider worker" value={selected?.id || ""} onChange={event => onSelect(event.target.value)}>{connectors.map(connector => <option key={connector.id} value={connector.id}>{connector.name} · {connector.provider} · {connector.connector_type}</option>)}</select></label>
-      {selected && <>
-        {!selected.has_token && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onIssue(selected.id)}>Issue worker token</Button>}
-        <Badge variant="outline">{selected.status}</Badge>
-        <Badge variant="outline">Provider key: {configured ? (credentialValid ? "validated" : selected.readiness?.credential_state || "unknown") : "not configured"}</Badge>
-        <Badge variant="outline">Worker: {online ? "online" : "offline"}</Badge>
-        {providerError && <Badge variant="destructive">Provider API: {providerError.replaceAll("_", " ")}</Badge>}
-        {selected.status !== "enabled" && configured && canEnable && online && <Button type="button" size="sm" disabled={busy} onClick={() => onEnable(selected.id)}>{credentialValid ? "Enable this source" : "Enable for first validation"}</Button>}
-      </>}
-    </div>
-    {selected && <p className="text-xs text-muted-foreground">{providerError ? "The provider request failed; correct the provider account, credits, network access, or API key before enabling. The error is a normalized code and contains no provider response text or secret." : capabilities.length === 0 ? "This worker advertises no supported capabilities for its current provider configuration, so it cannot be enabled from this setup." : configured && !credentialValid && credentialState === "unknown" ? "The provider key is configured but not yet validated. Enable this source to allow its first scan to validate the key; setup itself sends no provider request." : "After setting secrets and starting the worker, wait for readiness to report an active heartbeat. You must explicitly enable each source; disabled siblings are unaffected."} The environment values are never entered or stored in this page.</p>}
-  </div>;
-}
-
-function SourceAccountsPanel({ accounts, connectors, source, setSource, name, setName, credentialRef, setCredentialRef, onCreate, onApprove, onSaveKey, onClearKey, onBind, busy }: {
-  accounts: import("@/types/api").SourceAccount[];
-  connectors: Connector[];
-  source: string; setSource: (value: string) => void;
-  name: string; setName: (value: string) => void;
-  credentialRef: string; setCredentialRef: (value: string) => void;
-  onCreate: () => void;
-  onApprove: (id: string, policy: { approved: boolean; requests_per_minute: number; daily_budget: number }) => void;
-  onBind: (connectorId: string, accountId: string) => void;
-  onSaveKey: (id: string, apiKey: string) => void;
-  onClearKey: (id: string) => void;
-  busy: boolean;
-}) {
-  const providers = [...new Set(connectors.map(connector => connector.provider).filter((value): value is string => Boolean(value)))];
-  const [budgets, setBudgets] = useState<Record<string, { rpm: number; daily: number }>>({});
-  // Drafts are local to the form and cleared on submit; a stored key is never read back.
-  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
-  return <div className="rounded-lg border p-4 space-y-3">
-    <div><h3 className="text-sm font-medium">Provider accounts and quotas</h3><p className="text-xs text-muted-foreground">Workers for one provider account share its approved budgets across modules. Creating or assigning an account does not validate credentials or call the provider.</p></div>
-    <div className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_auto]">
-      <label className="grid gap-1 text-xs">Provider<select aria-label="New account provider" className="h-9 rounded border bg-background px-2" value={source} onChange={event => setSource(event.target.value)}><option value="">Choose provider</option>{providers.map(provider => <option key={provider} value={provider}>{provider}</option>)}</select></label>
-      <label className="grid gap-1 text-xs">Account label<Input aria-label="New account name" value={name} onChange={event => setName(event.target.value)} placeholder="default or account-2" /></label>
-      <label className="grid gap-1 text-xs">Credential environment-variable name<Input aria-label="Credential reference" value={credentialRef} onChange={event => setCredentialRef(event.target.value)} placeholder="NETLAS_API_KEY_ACCOUNT2" /></label>
-      <Button type="button" className="self-end" size="sm" disabled={busy || !source || !name} onClick={onCreate}>Create account</Button>
-    </div>
-    <div className="space-y-2">{accounts.map(account => {
-      const limits = budgets[account.id] || {
-        rpm: account.policy.requests_per_minute || 10,
-        daily: account.policy.daily_budget || 100,
-      };
-      const peers = connectors.filter(connector => connector.provider === account.source_id);
-      const keyDraft = keyDrafts[account.id] || "";
-      return <div key={account.id} className="rounded border p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-mono text-sm">{account.source_id}/{account.name}</span><span className="ml-2 text-xs text-muted-foreground">{account.credential_ref ? `secret ref: ${account.credential_ref}` : "secret ref not set"} · {account.policy.approved ? "approved" : "approval required"}</span></div>
-          <div className="flex flex-wrap items-center gap-2">{peers.map(connector => <label key={connector.id} className="flex items-center gap-1 text-xs"><span className="font-mono">{connector.name}</span><select aria-label={`Account for ${connector.name}`} className="h-8 rounded border bg-background px-1" value={connector.source_account_id || ""} onChange={event => event.target.value && onBind(connector.id, event.target.value)} disabled={busy}><option value="">Unassigned</option>{accounts.filter(item => item.source_id === connector.provider).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>)}</div>
-        </div>
-        <div className="flex flex-wrap items-end gap-2 text-xs">
-          <span className="text-muted-foreground">{account.has_api_key ? `API key stored (${account.api_key_hint ?? ""})` : "No API key stored; the environment variable is used"}</span>
-          <Input type="password" autoComplete="off" aria-label={`${account.name} API key`} value={keyDraft} onChange={event => setKeyDrafts(current => ({ ...current, [account.id]: event.target.value }))} placeholder="Paste a new key" className="h-8 w-56" />
-          <Button type="button" size="sm" variant="outline" disabled={busy || !keyDraft.trim()} onClick={() => { onSaveKey(account.id, keyDraft.trim()); setKeyDrafts(current => ({ ...current, [account.id]: "" })); }}>Save key</Button>
-          {account.has_api_key && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onClearKey(account.id)}>Remove key</Button>}
-        </div>
-        <div className="flex flex-wrap items-end gap-2 text-xs"><label className="grid gap-1">Requests/minute<Input type="number" min={1} max={600} aria-label={`${account.name} requests per minute`} value={limits.rpm} onChange={event => setBudgets(current => ({ ...current, [account.id]: { ...limits, rpm: Number(event.target.value) } }))} className="h-8 w-28" /></label><label className="grid gap-1">Daily requests<Input type="number" min={1} max={100000} aria-label={`${account.name} daily requests`} value={limits.daily} onChange={event => setBudgets(current => ({ ...current, [account.id]: { ...limits, daily: Number(event.target.value) } }))} className="h-8 w-28" /></label><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onApprove(account.id, { approved: true, requests_per_minute: limits.rpm, daily_budget: limits.daily })}>{account.policy.approved ? "Update approved quota" : "Approve quota"}</Button></div>
-      </div>;
-    })}</div>
-    {accounts.length === 0 && <p className="text-xs text-muted-foreground">No provider accounts configured yet. New accounts remain unapproved until an administrator sets conservative quotas.</p>}
-  </div>;
-}
-
-function connectorFieldLabel(key: string, field: ConnectorConfigField): string {
-  return field.label || humanizeKey(key);
-}
-
-function ConnectorRow({
-  conn, onStatus, onConfig, onIssueToken, onRevokeToken, busy,
-}: {
-  conn: Connector;
-  onStatus: (status: "enabled" | "disabled") => void;
-  onConfig: (config: Record<string, unknown>) => void;
-  onIssueToken: () => void;
-  onRevokeToken: () => void;
-  busy: boolean;
-}) {
-  const storedConfig: Record<string, unknown> = conn.config || {};
-  const schema = conn.manifest?.config_schema || {};
-  const declaredFields = Object.entries(schema);
-  const seen = conn.last_seen_at ? formatDateTimeOrNever(conn.last_seen_at) : "never";
-  // A connector is considered online when it checked in within the last 2 min.
-  const online = conn.last_seen_at && (Date.now() - new Date(conn.last_seen_at).getTime()) < 120_000;
-
-  const toggleCap = (key: string, value: boolean) => {
-    // Merge into the stored object so keys this UI does not know about survive.
-    onConfig({ ...storedConfig, [key]: value });
-  };
-
-  return (
-    <div className="rounded-lg border p-4 space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-sm font-mono">{conn.name}</span>
-            <Badge variant="outline" className="text-[10px]">{conn.connector_type}</Badge>
-            <span
-              className={`inline-block w-2 h-2 rounded-full ${online ? "bg-emerald-500" : "bg-zinc-400"}`}
-              title={online ? "Online" : "Offline"}
-            />
-          </div>
-          <div
-            className="text-xs text-muted-foreground mt-0.5"
-            title="Version reported by the OpenDRP connector SDK during registration; this is not the provider API version."
-          >
-            SDK {conn.api_version ? `v${conn.api_version}` : "version not reported"} · last seen: {seen}
-            {conn.last_error ? ` · last error: ${String(conn.last_error).slice(0, 160)}` : ""}
-          </div>
-          {conn.provider && <div className="text-xs text-muted-foreground mt-1">
-            Provider credentials: {conn.readiness?.credentials_configured ? conn.readiness.credential_state : "unconfigured"} · capabilities: {conn.readiness?.capabilities.join(", ") || "unknown"} · quota account: {conn.quota_group || "unprovisioned"} · billing credits: unknown · last success: {conn.last_success_at ? formatDateTimeOrNever(conn.last_success_at) : "never"}
-          </div>}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-muted-foreground">
-            {conn.status === "enabled" ? "Enabled" : "Disabled"}
-          </span>
-          <Switch
-            checked={conn.status === "enabled"}
-            onCheckedChange={(v) => onStatus(v ? "enabled" : "disabled")}
-            disabled={busy}
-            aria-label={`Toggle ${conn.name}`}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
-        <span className="text-muted-foreground">
-          {conn.has_token ? (
-            <>
-              Credential <span className="font-mono">{conn.token_prefix}…</span> ·{" "}
-              {conn.token_last_used_at
-                ? `last used ${formatDateTimeOrNever(conn.token_last_used_at)}`
-                : "not used yet"}
-            </>
-          ) : (
-            "No credential: this connector cannot authenticate or claim work yet."
-          )}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={onIssueToken} disabled={busy}>
-            {conn.has_token ? "Rotate credential" : "Issue credential"}
-          </Button>
-          {conn.has_token && (
-            <Button type="button" size="sm" variant="ghost" onClick={onRevokeToken} disabled={busy}>
-              Revoke
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {declaredFields.length > 0 && conn.status === "enabled" && (
-        <div className="flex flex-wrap gap-4 pt-1 border-t">
-          {declaredFields.map(([key, field]) => {
-            const stored = storedConfig[key];
-            if (field.type === "bool") {
-              const checked = typeof stored === "boolean" ? stored : field.default !== false;
-              return (
-                <label key={key} className="flex items-center gap-2 text-xs cursor-pointer mt-2">
-                  <input
-                    type="checkbox"
-                    className="accent-[hsl(var(--primary))]"
-                    checked={checked}
-                    disabled={busy}
-                    onChange={(e) => toggleCap(key, e.target.checked)}
-                  />
-                  {connectorFieldLabel(key, field)}
-                </label>
-              );
-            }
-            return (
-              <label key={key} className="flex flex-col gap-1 text-xs mt-2">
-                {connectorFieldLabel(key, field)}
-                <Input
-                  type={field.type === "str" ? "text" : "number"}
-                  className="h-8 w-40"
-                  defaultValue={stored === undefined || stored === null ? String(field.default ?? "") : String(stored)}
-                  disabled={busy}
-                  aria-label={connectorFieldLabel(key, field)}
-                  // Saved on blur, not per keystroke: one request per edit.
-                  onBlur={(e) => {
-                    const next = e.target.value;
-                    if (String(stored ?? "") === next) return;
-                    onConfig({ ...storedConfig, [key]: next });
-                  }}
-                />
-              </label>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

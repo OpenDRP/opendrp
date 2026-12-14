@@ -311,6 +311,7 @@ services:
       # where the process that answers it lives. Empty means the endpoint does
       # not exist (404). See METRICS_TOKEN in .env.example.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      AUDIT_LOG_READS: ${AUDIT_LOG_READS:-false}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       REPORT_RETENTION_DAYS: ${REPORT_RETENTION_DAYS:-365}
       DNS_EXPIRY_MAX_AGE_HOURS: ${DNS_EXPIRY_MAX_AGE_HOURS:-48}
@@ -559,6 +560,7 @@ services:
       # The retention sweep runs here (beat schedules it, this worker executes
       # it), so these are the only container that needs the values. The API
       # replica does not delete history.
+      AUDIT_LOG_READS: ${AUDIT_LOG_READS:-false}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       REPORT_RETENTION_DAYS: ${REPORT_RETENTION_DAYS:-365}
       DNS_EXPIRY_MAX_AGE_HOURS: ${DNS_EXPIRY_MAX_AGE_HOURS:-48}
@@ -1001,7 +1003,7 @@ services:
         VITE_CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-}
         # The release the bundle announces. Pinned alongside the image tag in
         # release.yml, so an instance built from a tag reports that tag.
-        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.8.1}
+        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.9.0}
     container_name: opendrp-frontend
     restart: unless-stopped
     mem_limit: 256m

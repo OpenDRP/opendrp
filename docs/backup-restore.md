@@ -114,7 +114,7 @@ safety copy of the current database before touching it.
 
 ```bash
 # 1. Stop every writer.
-docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp
+docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist connector-pro
 
 # 2. Restore. The script asks for CONFIRM_RESTORE=yes.
 CONFIRM_RESTORE=yes make restore FILE=backups/opendrp-20260913T041500Z.dump
@@ -165,13 +165,13 @@ store itself:
 tar -xzf backups/reports-20260913T041500Z.tgz -C ./reports_store --strip-components=1
 ```
 
-On an installation the store is the `reports_store` named volume, whose full name
-carries the Compose project prefix (`docker volume ls` shows it). The `backup`
-service mounts it read-only on purpose — a backup can never modify the store it
-archives — so use a throwaway container that mounts it read-write:
+On an installation the store is the `opendrp-reports-store` named volume (`docker
+volume ls` shows it). The `backup` service mounts it read-only on purpose — a
+backup can never modify the store it archives — so use a throwaway container that
+mounts it read-write:
 
 ```bash
-docker run --rm -v opendrp_reports_store:/store -v "$PWD/backups:/backups:ro" alpine:3 sh -c 'tar -xzf /backups/reports-20260913T041500Z.tgz -C /store --strip-components=1'
+docker run --rm -v opendrp-reports-store:/store -v "$PWD/backups:/backups:ro" alpine:3 sh -c 'tar -xzf /backups/reports-20260913T041500Z.tgz -C /store --strip-components=1'
 ```
 
 Either way, check afterwards that a report downloads. A restore that stops at the

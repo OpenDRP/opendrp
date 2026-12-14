@@ -364,6 +364,7 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `REPORT_QUEUE_MAX_PENDING` | `100` | `1 <= value <= 10000` |
 | `REPORT_ENQUEUE_MAX_RETRIES` | `2` | `0 <= value <= 10` |
 | `REPORT_WORKER_CONCURRENCY` | `2` | `1 <= value <= 32` |
+| `AUDIT_LOG_READS` | `true` | type only |
 | `AUDIT_RETENTION_DAYS` | `365` | `0 <= value <= 3650` |
 | `REPORT_RETENTION_DAYS` | `365` | `0 <= value <= 3650` |
 | `JOBS_RETENTION_DAYS` | `90` | `0 <= value <= 3650` |
