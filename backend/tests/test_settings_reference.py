@@ -44,8 +44,6 @@ _TEMPLATE_GAPS = {
     # Set per service in docker-compose.yml (the API is 1, the workers carry their
     # own), and printed by `python setup.py --check` in the pool budget.
     "UVICORN_WORKERS",
-    # Retention windows: the shipped defaults are the documented ones.
-    "ALERT_HISTORY_RETENTION_DAYS",
     # Internal pacing and diagnostics; nobody runs the stack differently by
     # changing either.
     "ALERT_RECIPIENT_INTERVAL_SECONDS",

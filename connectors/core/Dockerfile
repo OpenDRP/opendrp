@@ -15,6 +15,7 @@ RUN apt-get update \
 COPY connectors/open_feeds/main.py /app/open_feeds_worker.py
 COPY connectors/ctlogs/main.py /app/ctlogs_worker.py
 COPY connectors/brand_appstore/main.py /app/brand_appstore_worker.py
+COPY connectors/hudsonrock/main.py /app/hudsonrock_worker.py
 COPY connectors/dns_security/main.py /app/dns_security_worker.py
 COPY connectors/dns_security/tls_probe.py /app/tls_probe.py
 COPY connectors/core/main.py /app/main.py

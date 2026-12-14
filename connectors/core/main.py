@@ -81,6 +81,16 @@ CORE_WORKERS: tuple[WorkerSpec, ...] = (
         class_name="BrandAppStoreConnector",
     ),
     WorkerSpec(
+        name="breaches-hudsonrock",
+        connector_type="breaches",
+        job_type="breaches.hudsonrock",
+        finding_kind="breach",
+        asset_types="domain",
+        token_env="CONNECTOR_TOKEN_HUDSONROCK",
+        module_name="hudsonrock_worker",
+        class_name="HudsonRockConnector",
+    ),
+    WorkerSpec(
         name="dns-rdap",
         connector_type="dns",
         job_type="dns.rdap",

@@ -560,6 +560,9 @@ class TestPurgeTask:
             "drp_refresh_families",
             "alert_deliveries",
             "ingestion_events",
+            "jobs",
+            "dns_security_observations",
+            "source_observations",
         }
         json.dumps(summary)  # the Celery result must be JSON-serializable
 

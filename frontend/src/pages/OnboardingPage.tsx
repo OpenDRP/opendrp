@@ -117,7 +117,20 @@ export default function OnboardingPage() {
       // deployment requires one and this account has none — the API computes the
       // latter on the user it just returned, so the page does not have to guess.
       if (data.user.must_enrol_mfa !== true && data.user.mfa_required_by_policy !== true) {
-        navigate("/dashboard", { replace: true });
+        const canOnboard = data.user.role === "admin" || data.user.role === "analyst";
+        if (canOnboard && typeof endpoints.listAssets === "function") {
+          Promise.resolve(endpoints.listAssets({ page: 1, size: 1 }))
+            .then((res) => {
+              if (!res || (res.total ?? 1) > 0) {
+                navigate("/dashboard", { replace: true });
+              }
+            })
+            .catch(() => {
+              navigate("/dashboard", { replace: true });
+            });
+        } else {
+          navigate("/dashboard", { replace: true });
+        }
       }
     },
     onError: (error) => {
@@ -186,6 +199,17 @@ export default function OnboardingPage() {
       title: "Account ready",
       description: "Your credentials are in order. Welcome to the platform.",
     });
+    const canOnboard = user?.role === "admin" || user?.role === "analyst";
+    if (canOnboard && typeof endpoints.listAssets === "function") {
+      try {
+        const res = await endpoints.listAssets({ page: 1, size: 1 });
+        if (res && res.total === 0) {
+          return;
+        }
+      } catch {
+        // Fall through to dashboard if asset count check fails.
+      }
+    }
     navigate("/dashboard", { replace: true });
   };
 

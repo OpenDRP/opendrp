@@ -221,6 +221,8 @@ async def test_alert_health_does_not_dial_a_disabled_but_configured_channel(
     settings.smtp_from_email_decrypted = "alerts@example.com"
     settings.telegram_bot_token_decrypted = "123456:token"
     settings.telegram_chat_ids = ["1"]
+    settings.webhook_alerts_enabled = False
+    settings.webhook_url_decrypted = "https://hooks.example.com/disabled-test"
     await db_session.commit()
 
     with patch("app.api.v1.routers.alerts._smtp_probe") as smtp_probe, patch(

@@ -926,3 +926,69 @@ class AlertService:
             "signed": bool(secret),
             "error": None,
         }
+
+    async def send_system_notification(
+        self,
+        *,
+        subject: str,
+        body: str,
+        category: str = "platform",
+        event: str = "opendrp.system",
+    ) -> dict[str, bool]:
+        """Deliver a plain operational notice (self-monitoring / weekly digest)
+        to every enabled alert channel (email, telegram, webhook) independently.
+        """
+        from app.services.webhook_formatter import build_webhook_payload
+
+        s = await self._get_settings()
+        sent = {"email": False, "telegram": False, "webhook": False}
+        if s is None:
+            return sent
+
+        recipient = (getattr(s, "alert_recipient_email_decrypted", None) or "").strip()
+        if bool(getattr(s, "email_alerts_enabled", False)) and recipient:
+            try:
+                sent["email"] = bool(
+                    await self.send_email(
+                        to=recipient,
+                        subject=subject,
+                        html_body=f"<pre>{html.escape(body)}</pre>",
+                        plain_body=body,
+                    )
+                )
+            except Exception as exc:
+                log.warning("system_notification_email_failed", category=category, err=str(exc)[:200])
+
+        if bool(getattr(s, "telegram_alerts_enabled", False)) and (
+            getattr(s, "telegram_bot_token_decrypted", None) or ""
+        ).strip():
+            try:
+                sent["telegram"] = bool(
+                    await self._send_telegram(f"<b>{html.escape(subject)}</b>\n\n{html.escape(body)}")
+                )
+            except Exception as exc:
+                log.warning("system_notification_telegram_failed", category=category, err=str(exc)[:200])
+
+        target_url = (getattr(s, "webhook_url_decrypted", None) or "").strip()
+        if bool(getattr(s, "webhook_alerts_enabled", False)) and target_url:
+            fmt = (getattr(s, "webhook_format", None) or "generic_json").strip()
+            secret = (getattr(s, "webhook_secret_decrypted", None) or "").strip()
+            payload = build_webhook_payload(
+                fmt,
+                title=subject,
+                module=category,
+                summary_text=body,
+                total=1,
+                included=1,
+                link=self._platform_link("dashboard"),
+                items=[{"subject": subject, "detail": body[:240]}],
+                event=event,
+            )
+            try:
+                sent["webhook"] = bool(
+                    await self._send_webhook(payload, url=target_url, secret=secret or None, audit=False)
+                )
+            except Exception as exc:
+                log.warning("system_notification_webhook_failed", category=category, err=str(exc)[:200])
+
+        return sent

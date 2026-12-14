@@ -587,6 +587,63 @@ async def run_retention_sweep(
     results["drp_refresh_families"] = await purge_expired_sessions(db, now=moment)
 
     results.update(await purge_terminal_alert_history(db, now=moment))
+    results.update(await purge_operational_history(db, now=moment))
+    return results
+
+
+async def purge_operational_history(db, *, now: datetime) -> dict[str, PurgeResult]:
+    """Prune old terminal jobs and aged observation rows so DB size stays bounded."""
+    from app.models.dns_observation import DNSObservation
+    from app.models.job import Job, JobStatus
+    from app.models.source_observation import SourceObservation
+
+    results: dict[str, PurgeResult] = {}
+    if settings.JOBS_RETENTION_DAYS > 0:
+        jobs_cutoff = now - timedelta(days=settings.JOBS_RETENTION_DAYS)
+        terminal_statuses = [
+            JobStatus.success.value,
+            JobStatus.partial.value,
+            JobStatus.error.value,
+            JobStatus.cancelled.value,
+            JobStatus.skipped.value,
+        ]
+        job_result = PurgeResult(table=Job.__tablename__)
+        for _ in range(settings.RETENTION_MAX_BATCHES_PER_RUN):
+            ids = (
+                select(Job.id)
+                .where(Job.status.in_(terminal_statuses), Job.created_at < jobs_cutoff)
+                .order_by(Job.created_at, Job.id)
+                .limit(settings.RETENTION_BATCH_SIZE)
+            )
+            outcome = await db.execute(delete(Job).where(Job.id.in_(ids)))
+            await db.commit()
+            count = outcome.rowcount or 0
+            job_result.deleted_rows += count
+            job_result.batches += int(count > 0)
+            if count < settings.RETENTION_BATCH_SIZE:
+                break
+        else:
+            job_result.truncated = True
+        results[Job.__tablename__] = job_result
+
+    if settings.OBSERVATIONS_RETENTION_DAYS > 0:
+        obs_cutoff = now - timedelta(days=settings.OBSERVATIONS_RETENTION_DAYS)
+        results[DNSObservation.__tablename__] = await purge_table(
+            db,
+            model=DNSObservation,
+            timestamp_column=DNSObservation.created_at,
+            cutoff=obs_cutoff,
+            batch_size=settings.RETENTION_BATCH_SIZE,
+            max_batches=settings.RETENTION_MAX_BATCHES_PER_RUN,
+        )
+        results[SourceObservation.__tablename__] = await purge_table(
+            db,
+            model=SourceObservation,
+            timestamp_column=SourceObservation.created_at,
+            cutoff=obs_cutoff,
+            batch_size=settings.RETENTION_BATCH_SIZE,
+            max_batches=settings.RETENTION_MAX_BATCHES_PER_RUN,
+        )
     return results
 
 

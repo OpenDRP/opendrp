@@ -57,6 +57,12 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
         service="connector-core",
     ),
     ConnectorSpec(
+        name="breaches-hudsonrock",
+        connector_type="breaches",
+        env_var="CONNECTOR_TOKEN_HUDSONROCK",
+        service="connector-core",
+    ),
+    ConnectorSpec(
         name="dns-rdap",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RDAP",

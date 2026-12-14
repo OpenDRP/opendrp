@@ -209,6 +209,14 @@ celery_app.conf.update(
             "schedule": 60.0,
             "options": {"queue": "default"},
         },
+        # Proactive SMB self-monitoring: alerts configured channels when a
+        # connector stops heartbeating, alert deliveries stall, or a provider
+        # credential fails, bounded by SELF_MONITORING_COOLDOWN_SECONDS.
+        "check-platform-health-alerts-every-15-minutes": {
+            "task": "check_platform_health_alerts",
+            "schedule": 900.0,
+            "options": {"queue": "alerts"},
+        },
         # 04:15 UTC, after both default scan slots (02:30 and 03:30) and after
         # the reports they generate have been written: a report created minutes
         # earlier must not be a candidate for deletion in the same night.

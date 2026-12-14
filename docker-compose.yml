@@ -336,6 +336,11 @@ services:
       ALERT_RECIPIENT_HOLD_SECONDS: ${ALERT_RECIPIENT_HOLD_SECONDS:-900}
       ALERT_DELIVERY_RETRY_BASE_SECONDS: ${ALERT_DELIVERY_RETRY_BASE_SECONDS:-2}
       ALERT_AGGREGATION_DELAY_SECONDS: ${ALERT_AGGREGATION_DELAY_SECONDS:-10}
+      ALERT_HISTORY_RETENTION_DAYS: ${ALERT_HISTORY_RETENTION_DAYS:-90}
+      JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-90}
+      OBSERVATIONS_RETENTION_DAYS: ${OBSERVATIONS_RETENTION_DAYS:-180}
+      SELF_MONITORING_ALERTS_ENABLED: ${SELF_MONITORING_ALERTS_ENABLED:-true}
+      SELF_MONITORING_COOLDOWN_SECONDS: ${SELF_MONITORING_COOLDOWN_SECONDS:-21600}
       # How loudly the phishing module reports a scored candidate: at or above
       # ALERT_CONFIDENCE_DIRECT at once, in the daily digest between the two,
       # list-only below ALERT_CONFIDENCE_DIGEST.
@@ -458,13 +463,11 @@ services:
       - opendrp-connectors
 
   # ---------------------------------------------------------------------------
-  # Celery Worker — scans, reports, retention
+  # Celery Worker — scans, reports, alerts, retention
   # ---------------------------------------------------------------------------
-  # Consumes `default` and `reports`, and deliberately not `alerts`: report
-  # rendering is the heaviest work the platform does and holds this worker for up
-  # to REPORT_GENERATION_TIMEOUT_SECONDS in a single task, so the delivery queue
-  # has its own process (see celery-worker-alerts) rather than waiting behind a
-  # PDF render.
+  # Runs a bounded prefork pool (default concurrency 2, recycling each child
+  # after 200 tasks) across `default`, `reports`, and `alerts` so a PDF render
+  # or nightly retention sweep does not head-of-line block alert delivery.
   celery-worker:
     build:
       context: ./backend
@@ -474,8 +477,7 @@ services:
     restart: unless-stopped
     # PDF report generation happens inside this container, and a large inventory
     # is the heaviest thing the platform does, so the memory bound covers the
-    # render itself. The CPU bound stays at one core: the worker is started with
-    # `-P solo` and therefore executes one task at a time.
+    # render itself alongside concurrent alert delivery.
     mem_limit: 1.5g
     cpus: "1.0"
     pids_limit: 256
@@ -492,7 +494,9 @@ services:
       celery -A app.core.celery_app worker
         --loglevel=info
         --queues=default,reports,alerts
-        -P solo
+        --pool=prefork
+        --concurrency=${REPORT_WORKER_CONCURRENCY:-2}
+        --max-tasks-per-child=200
     environment:
       APP_ENV: ${APP_ENV:?Set APP_ENV in .env}
       OPENDRP_VERSION: ${OPENDRP_VERSION:-dev}
@@ -529,6 +533,11 @@ services:
       ALERT_RECIPIENT_HOLD_SECONDS: ${ALERT_RECIPIENT_HOLD_SECONDS:-900}
       ALERT_DELIVERY_RETRY_BASE_SECONDS: ${ALERT_DELIVERY_RETRY_BASE_SECONDS:-2}
       ALERT_AGGREGATION_DELAY_SECONDS: ${ALERT_AGGREGATION_DELAY_SECONDS:-10}
+      ALERT_HISTORY_RETENTION_DAYS: ${ALERT_HISTORY_RETENTION_DAYS:-90}
+      JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-90}
+      OBSERVATIONS_RETENTION_DAYS: ${OBSERVATIONS_RETENTION_DAYS:-180}
+      SELF_MONITORING_ALERTS_ENABLED: ${SELF_MONITORING_ALERTS_ENABLED:-true}
+      SELF_MONITORING_COOLDOWN_SECONDS: ${SELF_MONITORING_COOLDOWN_SECONDS:-21600}
       # How loudly the phishing module reports a scored candidate: at or above
       # ALERT_CONFIDENCE_DIRECT at once, in the daily digest between the two,
       # list-only below ALERT_CONFIDENCE_DIGEST.
@@ -662,6 +671,11 @@ services:
       ALERT_RECIPIENT_HOLD_SECONDS: ${ALERT_RECIPIENT_HOLD_SECONDS:-900}
       ALERT_DELIVERY_RETRY_BASE_SECONDS: ${ALERT_DELIVERY_RETRY_BASE_SECONDS:-2}
       ALERT_AGGREGATION_DELAY_SECONDS: ${ALERT_AGGREGATION_DELAY_SECONDS:-10}
+      ALERT_HISTORY_RETENTION_DAYS: ${ALERT_HISTORY_RETENTION_DAYS:-90}
+      JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-90}
+      OBSERVATIONS_RETENTION_DAYS: ${OBSERVATIONS_RETENTION_DAYS:-180}
+      SELF_MONITORING_ALERTS_ENABLED: ${SELF_MONITORING_ALERTS_ENABLED:-true}
+      SELF_MONITORING_COOLDOWN_SECONDS: ${SELF_MONITORING_COOLDOWN_SECONDS:-21600}
       # How loudly the phishing module reports a scored candidate: at or above
       # ALERT_CONFIDENCE_DIRECT at once, in the daily digest between the two,
       # list-only below ALERT_CONFIDENCE_DIGEST.
@@ -724,9 +738,10 @@ services:
   # Comment a block out to disconnect that source; the core will simply stop
   # receiving its findings. Toggle a running connector from Settings → Connectors.
   # ---------------------------------------------------------------------------
-  # Unified zero-key SMB connector host: runs the six lightweight keyless
-  # connectors (threat-feeds-open, phishing-ctlogs, brand-appstore, dns-rdap,
-  # dns-resolver, dns-tlsprobe) inside a single Python process.
+  # Unified zero-key SMB connector host: runs the seven lightweight keyless
+  # connectors (threat-feeds-open, phishing-ctlogs, brand-appstore,
+  # breaches-hudsonrock, dns-rdap, dns-resolver, dns-tlsprobe) inside a single
+  # Python process.
   connector-core:
     build:
       context: .
@@ -749,6 +764,7 @@ services:
       CONNECTOR_TOKEN_OPEN_FEEDS: ${CONNECTOR_TOKEN_OPEN_FEEDS:-}
       CONNECTOR_TOKEN_PHISHING_CTLOGS: ${CONNECTOR_TOKEN_PHISHING_CTLOGS:-}
       CONNECTOR_TOKEN_BRAND_APPSTORE: ${CONNECTOR_TOKEN_BRAND_APPSTORE:-}
+      CONNECTOR_TOKEN_HUDSONROCK: ${CONNECTOR_TOKEN_HUDSONROCK:-}
       CONNECTOR_TOKEN_DNS_RDAP: ${CONNECTOR_TOKEN_DNS_RDAP:-}
       CONNECTOR_TOKEN_DNS_RESOLVER: ${CONNECTOR_TOKEN_DNS_RESOLVER:-}
       CONNECTOR_TOKEN_DNS_TLSPROBE: ${CONNECTOR_TOKEN_DNS_TLSPROBE:-}

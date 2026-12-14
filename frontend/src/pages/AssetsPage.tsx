@@ -513,6 +513,11 @@ export default function AssetsPage() {
             {exporting ? "Exporting..." : "Export"}
           </Button>
           {canWrite && (
+            <Button variant="outline" asChild>
+              <Link to="/onboarding">Quick-Start</Link>
+            </Button>
+          )}
+          {canWrite && (
             <Button variant="outline" onClick={() => { setImportOpen(true); setImportReport(null); setImportError(null); }}>
               <Upload className="w-4 h-4 mr-2" />
               Import
