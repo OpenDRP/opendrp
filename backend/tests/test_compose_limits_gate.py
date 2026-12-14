@@ -262,7 +262,7 @@ def test_a_stale_total_in_the_host_requirements_table_is_reported(
 
 def test_a_profile_no_published_total_covers_is_reported(tmp_path: Path) -> None:
     """A new profile changes a sum the tables claim to have accounted for."""
-    text = _COMPOSE_TEXT.replace('profiles: ["hibp"]', 'profiles: ["newprov"]', 1)
+    text = _COMPOSE_TEXT.replace('profiles: ["pro"]', 'profiles: ["newprov"]', 1)
     assert text != _COMPOSE_TEXT, "the profile this test renames is not in the file"
 
     failures = gate._check_documented_totals(text, _documented_root(tmp_path))

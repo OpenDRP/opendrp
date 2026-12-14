@@ -17,7 +17,9 @@ RUN pip install --no-cache-dir --require-hashes -r /app/requirements.txt
 
 COPY connectors/telegram_intel/main.py /app/main.py
 
-RUN useradd --system --uid 10001 connector
+RUN useradd --system --uid 10001 connector \
+    && mkdir -p /var/lib/telegram-intel \
+    && chown -R connector:connector /var/lib/telegram-intel
 USER connector
 
 ENV PYTHONUNBUFFERED=1 \

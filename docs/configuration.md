@@ -173,46 +173,12 @@ sum, not a promise about what the stack will use.
 | `celery-beat` | `256m` | `0.5` | `128` |
 | `connector-core` | `384m` | `0.75` | `128` |
 | `connector-phishing-dnstwist` | `768m` | `1.0` | `256` |
-| `connector-opencti` | `256m` | `0.5` | `128` |
-| `connector-github-leaks` | `256m` | `0.5` | `128` |
+| `connector-pro` | `1g` | `1.0` | `256` |
 | `connector-telegram-intel` | `256m` | `0.5` | `128` |
-| `connector-breaches-hudsonrock` | `256m` | `0.5` | `128` |
-| `connector-brand-youtube` | `256m` | `0.5` | `128` |
-| `connector-brand-search` | `256m` | `0.5` | `128` |
-| `connector-brand-apify` | `256m` | `0.5` | `128` |
-| `connector-phishing-shodan` | `512m` | `0.75` | `128` |
-| `connector-breaches-hibp` | `512m` | `0.75` | `128` |
-| `connector-dns-ctlogs` | `512m` | `0.75` | `128` |
-| `connector-dns-virustotal` | `512m` | `0.75` | `128` |
-| `connector-dns-shodan` | `512m` | `0.75` | `128` |
-| `connector-phishing-netlas` | `512m` | `0.75` | `128` |
-| `connector-dns-netlas` | `512m` | `0.75` | `128` |
-| `connector-exposure-netlas` | `512m` | `0.75` | `128` |
-| `connector-exposure-netlas-endpoints` | `512m` | `0.75` | `128` |
-| `connector-exposure-shodan-endpoints` | `512m` | `0.75` | `128` |
 | `frontend` | `256m` | `0.5` | `128` |
 | `backup` | `512m` | `0.5` | `128` |
 
-The keyless DNS workers (`connector-dns-rdap`, `connector-dns-resolver`,
-`connector-dns-ctlogs` and `connector-dns-tlsprobe`) start with the installation. The keyed connectors and
-`backup` run only when their profile is named in `COMPOSE_PROFILES` — `shodan`,
-`shodan-endpoints`, `hibp`, `virustotal`, `netlas`, `netlas-endpoints` or `backup`.
-`scripts/check_compose_healthchecks.py` compares every row above against
-`docker-compose.yml` on each build: a limit changed in one place and not the
-other fails CI instead of being discovered during an incident.
-
-The Netlas-provider services are in `docker-compose.yml`:
-`connector-phishing-netlas`, `connector-dns-netlas` and `connector-exposure-netlas`
-under the `netlas` profile, and `connector-exposure-netlas-endpoints` under
-`netlas-endpoints`. Each carries **512 MB RAM, 0.75 CPU and 128 PIDs**, the same
-bounds as the Shodan and HIBP connectors. The Shodan workers sit under the `shodan`
-profile — `connector-phishing-shodan` and `connector-dns-shodan`, the latter being the
-DNS module's certificate confirmation and reverse search — and
-`connector-exposure-shodan-endpoints` under `shodan-endpoints`, all with the same
-bounds. The DNS module's Shodan worker reads its per-scan host-lookup and search
-budgets from the connector's own configuration (`max_host_lookups`, default 25, and
-`max_searches`, default 1); it needs no setting of its own in `.env` beyond the
-`CONNECTOR_TOKEN_DNS_SHODAN` worker token.
+The zero-key workers (`connector-core` bundling 7 zero-key connectors + `connector-phishing-dnstwist`) start with the installation. Optional keyed/extended HTTP connectors live in a single unified container (`connector-pro`, enabled via `COMPOSE_PROFILES=pro`), Telegram monitoring runs under `COMPOSE_PROFILES=telegram-intel`, and scheduled backups run under `COMPOSE_PROFILES=backup`. `scripts/check_compose_healthchecks.py` compares every row above against `docker-compose.yml` on each build: a limit changed in one place and not the other fails CI instead of being discovered during an incident.
 
 Sums by set. "Base" is the always-on set: the services above that are in no
 profile. Each further line adds the set it names.
@@ -220,10 +186,9 @@ profile. Each further line adds the set it names.
 | Set | `mem_limit` sum | `cpus` sum |
 |---|---:|---:|
 | Base (always on) | 5.875 GiB | 6.25 |
-| + `netlas` profile (3 workers) | 7.375 GiB | 8.5 |
-| + `netlas-endpoints` and `shodan-endpoints` profiles (1 worker each) | 8.375 GiB | 10.0 |
-| + `shodan` (2 workers), `hibp`, `virustotal`, `ctlogs`, `opencti`, `github-leaks`, `telegram-intel`, `hudsonrock`, `brand-youtube`, `brand-search`, `apify` profiles (1 worker each otherwise) | 12.625 GiB | 17.25 |
-| + `backup` profile | 13.125 GiB | 17.75 |
+| + `pro` profile (unified keyed/extended connector host) | 6.875 GiB | 7.25 |
+| + `telegram-intel` profile | 7.125 GiB | 7.75 |
+| + `backup` profile | 7.625 GiB | 8.25 |
 
 Every number above is checked against `docker-compose.yml` by
 `scripts/check_compose_healthchecks.py`, together with the host requirements in
