@@ -107,7 +107,7 @@ async def lookup_ip_rdap(ip_raw: str | None) -> HostingRdapInfo | None:
     address is ever queried.
     """
     import asyncio
-    from urllib.parse import urljoin
+    from urllib.parse import urljoin, urlsplit
     from app.core.outbound import OutboundBlocked, ensure_allowed
 
     if not ip_raw:
@@ -128,7 +128,10 @@ async def lookup_ip_rdap(ip_raw: str | None) -> HostingRdapInfo | None:
         ) as client:
             resp = None
             for _ in range(_RDAP_MAX_REDIRECTS + 1):
-                await asyncio.to_thread(ensure_allowed, url, strict=True)
+                host = (urlsplit(url).hostname or "").strip()
+                if not host:
+                    return None
+                await asyncio.to_thread(ensure_allowed, host, strict=True)
                 resp = await client.get(
                     url,
                     headers={"Accept": "application/rdap+json, application/json"},
@@ -177,7 +180,13 @@ async def check_open_takedown_liveness(db: AsyncSession, *, limit: int = 50) -> 
         try:
             await asyncio.to_thread(socket.getaddrinfo, domain, 443, type=socket.SOCK_STREAM)
             still_live += 1
-        except socket.gaierror:
+        except socket.gaierror as exc:
+            nxdomain_errnos = {socket.EAI_NONAME}
+            if hasattr(socket, "EAI_NODATA"):
+                nxdomain_errnos.add(socket.EAI_NODATA)
+            if exc.errno not in nxdomain_errnos:
+                still_live += 1
+                continue
             row.status = "taken_down"
             row.takedown_resolved_at = now
             row.signals = {

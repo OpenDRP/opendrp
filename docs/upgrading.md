@@ -7,7 +7,7 @@ supported procedure, not every possible one.
 The short version:
 
 ```bash
-# Set OPENDRP_VERSION=0.9.0 in .env, then run the all-in-one SMB upgrade target:
+# Set OPENDRP_VERSION=0.9.1 in .env, then run the all-in-one SMB upgrade target:
 make upgrade                    # backup -> pull -> prune old images -> up -d -> health
 ```
 
@@ -125,8 +125,8 @@ docker compose -f docker-compose.yml pull
 ```
 
 A source installation builds the images from the tree instead. This checkout is
-one: 0.9.0 declares its version, and the images a `pull` would fetch for it come
-from the release run on tag `v0.9.0`, so `make up` is what builds and starts the
+one: 0.9.1 declares its version, and the images a `pull` would fetch for it come
+from the release run on tag `v0.9.1`, so `make up` is what builds and starts the
 stack here.
 
 ```bash
