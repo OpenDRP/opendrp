@@ -43,7 +43,7 @@ compared with the release.
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.7.4
+OPENDRP_VERSION=0.8.0
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always
@@ -106,7 +106,7 @@ step that makes the migration a single, unambiguous event.
 ### 2. Set the target version
 
 ```dotenv
-OPENDRP_VERSION=0.7.4
+OPENDRP_VERSION=0.8.0
 ```
 
 ### 3. Start the new images
@@ -118,8 +118,8 @@ docker compose -f docker-compose.yml pull
 ```
 
 A source installation builds the images from the tree instead. This checkout is
-one: 0.7.4 declares its version, and the images a `pull` would fetch for it come
-from the release run on tag `v0.7.4`, so `make up` is what builds and starts the
+one: 0.8.0 declares its version, and the images a `pull` would fetch for it come
+from the release run on tag `v0.8.0`, so `make up` is what builds and starts the
 stack here.
 
 ```bash
@@ -935,56 +935,12 @@ validates the relationship at startup: a sub-app outside the parent is a startup
 error rather than an audit trail that quietly records nginx's address instead of
 the client's.
 
-## The audit chain key
+## The audit trail
 
 The audit trail is stored in the append-only `drp_audit_logs` table (bounded by
 `AUDIT_RETENTION_DAYS`) and streamed as structured JSON to stdout for external
 SIEM ingestion. (The cryptographic hash chain and `AUDIT_CHAIN_KEYS` were
-retired in `v0.7.1`.)
-the whole point — without it, anyone who can write to the audit table can also
-recompute what they changed — so in production it comes from the environment and
-is required at startup.
-
-It is deliberately *not* `ENCRYPTION_KEY`. Reusing one secret for two purposes
-makes rotating either one a change of both, and the chain has to outlive a
-Fernet rotation to be worth anything: an audit reader verifies a year of history
-with the key that was in force when it was written.
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Put the result in `.env` as `AUDIT_CHAIN_KEYS`. A non-production deployment that
-leaves it empty derives one from `ENCRYPTION_KEY` so that the code path is
-exercised everywhere; production refuses to start without an explicit value,
-because a derived key silently stops verifying the moment `ENCRYPTION_KEY` is
-rotated.
-
-Every audit row is signed by the writer that created it, so the verifier has
-nothing to excuse: an unsigned row is a break. Run the check once after
-upgrading, and nightly from then on (`verify_audit_chain` is on the beat
-schedule):
-
-```bash
-make health
-```
-
-The same result is available over the API to an administrator
-(the retired `audit/integrity` endpoint), and both wrote `audit.chain.verified` or
-`audit.chain.broken` into the trail itself.
-
-Two consequences worth knowing before you enable it:
-
-- **Retention still deletes, and the chain records that it did.** When the sweep
-  removes history it records the position and hash it removed up to, so the
-  deletion is a signed fact rather than a hole. Deleting rows by hand — `psql`,
-  a restore of a partial table, a manual clean-up — is the thing the chain
-  reports as broken, because nothing recorded it.
-- **Restoring an old backup rewinds the chain.** A dump taken before the last
-  entries restores their absence, and the verifier will report the tip as
-  missing. Verify after a restore (`make backup-verify` does not cover this:
-  run `make health` on the restored instance) and treat a mismatch as the
-  expected outcome of the restore rather than as an incident.
+retired in `v0.7.0`.)
 
 ## Optional: requiring a second factor by role
 

@@ -588,6 +588,18 @@ const cases: Case[] = [
     call: () => endpoints.listAuditLogs({ page: 1, category: "auth" }),
   },
   { name: "alertQueue", method: "get", url: "/alerts/queue", call: () => endpoints.alertQueue() },
+  {
+    name: "alertRecipients",
+    method: "get",
+    url: "/alerts/recipients",
+    call: () => endpoints.alertRecipients(),
+  },
+  {
+    name: "releaseAlertRecipient",
+    method: "post",
+    url: "/alerts/recipients/email%3Aops%40example.com/release",
+    call: () => endpoints.releaseAlertRecipient("email:ops@example.com"),
+  },
   { name: "listAuditActions", method: "get", url: "/audit/actions", call: () => endpoints.listAuditActions() },
   { name: "getSettings", method: "get", url: "/settings", call: () => endpoints.getSettings() },
   {

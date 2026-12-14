@@ -59,7 +59,7 @@ A useful report contains:
 
 ## Supported versions
 
-The current checkout declares `0.7.4`. The latest published release is the most
+The current checkout declares `0.8.0`. The latest published release is the most
 recent entry in GitHub Releases and the matching GHCR images; a development
 checkout can be ahead of it. `main` is the supported development branch. Fixes
 are published on `main`, and reports against older commits may be answered with
@@ -132,9 +132,7 @@ commit can pick up a new upstream patch. What compensates for that:
 - the `security` job fails the build on a known vulnerability in the shipped
   dependency sets (`pip-audit`, `npm audit --omit=dev`);
 - Dependabot raises base-image updates for the Dockerfiles (`docker` for
-  `/backend`, `/frontend` and five of the six connectors —
-  `connectors/exposure_endpoints/Dockerfile` is the one it does not watch, so that
-  base image is refreshed by hand);
+  `/backend`, `/frontend`, and all 17 connector Dockerfiles under `/connectors/*`);
 - an image scan sees the packages the image really contains, which is why pip's
   vendored SBOM is removed from the runtime image.
 

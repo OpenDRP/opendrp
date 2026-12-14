@@ -107,10 +107,10 @@ is bounded by `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` rather than by the factor.
 
 **Every important event is auditable.** Audit
 rows are written as JSON with the five fields the SIEM contract names (`timestamp`,
-`user_id`, `action`, `ip_address`, `details`) to both stdout and `drp_audit_logs`, and
-each row is persisted to `drp_audit_logs` and streamed as structured JSON to stdout for external SIEM / log-collector ingestion.
-re-verifies the chain, and the chain is *detect-only*: it makes tampering evident, it
-does not prevent it — see the accepted risks below.
+`user_id`, `action`, `ip_address`, `details`) to both stdout and `drp_audit_logs`:
+each row is persisted to the append-only `drp_audit_logs` table (bounded by
+`AUDIT_RETENTION_DAYS`) and streamed as structured JSON to stdout for external
+SIEM / log-collector ingestion.
 
 **Rate limiting has four layers, and the outermost one is in this repository.** Login
 attempts are bounded per IP (`app/core/rate_limit.py`), manual actions per user and
