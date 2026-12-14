@@ -239,16 +239,18 @@ def match_ransomware_victims(
     return findings
 
 
-async def _fetch_bounded_bytes(client: httpx.AsyncClient, url: str) -> bytes | None:
+async def _fetch_bounded_bytes(
+    client: httpx.AsyncClient, url: str
+) -> tuple[bytes | None, str | None]:
     try:
         async with client.stream("GET", url) as resp:
             if resp.status_code != 200:
                 log.warning("open_feeds_http_status", url=url, status=resp.status_code)
-                return None
-            return await read_head(resp, _MAX_FEED_BYTES)
+                return None, f"{url}: HTTP {resp.status_code}"
+            return await read_head(resp, _MAX_FEED_BYTES), None
     except (httpx.HTTPError, OSError) as exc:
         log.warning("open_feeds_fetch_failed", url=url, err=type(exc).__name__)
-        return None
+        return None, f"{url}: {type(exc).__name__}"
 
 
 class OpenFeedsConnector(ConnectorBase):
@@ -258,7 +260,7 @@ class OpenFeedsConnector(ConnectorBase):
     asset_types = ["domain", "ip_address", "brand_name", "keyword_domain"]
 
     async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         domains: list[str] = list(assets.get("domains") or [])
         ips: list[str] = list(assets.get("ips") or [])
         brand_names: list[str] = list(assets.get("brand_names") or [])
@@ -273,6 +275,8 @@ class OpenFeedsConnector(ConnectorBase):
 
         all_findings: list[dict[str, Any]] = []
         feeds_checked = 0
+        feeds_attempted = 0
+        errors: list[str] = []
 
         async with httpx.AsyncClient(
             timeout=_FEED_TIMEOUT_SECONDS,
@@ -280,8 +284,11 @@ class OpenFeedsConnector(ConnectorBase):
             headers={"User-Agent": "OpenDRP-OpenFeeds/1.0"},
         ) as client:
             if domains or ips:
-                raw_urlhaus = await _fetch_bounded_bytes(client, _URLHAUS_URL)
-                if raw_urlhaus is not None:
+                feeds_attempted += 1
+                raw_urlhaus, err = await _fetch_bounded_bytes(client, _URLHAUS_URL)
+                if err is not None:
+                    errors.append(err)
+                elif raw_urlhaus is not None:
                     feeds_checked += 1
                     all_findings.extend(
                         match_urlhaus_lines(
@@ -292,8 +299,11 @@ class OpenFeedsConnector(ConnectorBase):
                     )
 
             if domains or keywords or brand_names:
-                raw_openphish = await _fetch_bounded_bytes(client, _OPENPHISH_URL)
-                if raw_openphish is not None:
+                feeds_attempted += 1
+                raw_openphish, err = await _fetch_bounded_bytes(client, _OPENPHISH_URL)
+                if err is not None:
+                    errors.append(err)
+                elif raw_openphish is not None:
                     feeds_checked += 1
                     all_findings.extend(
                         match_openphish_lines(
@@ -305,12 +315,16 @@ class OpenFeedsConnector(ConnectorBase):
                     )
 
             if brand_names or domains:
-                raw_ransom = await _fetch_bounded_bytes(client, _RANSOMWARE_URL)
-                if raw_ransom is not None:
+                feeds_attempted += 1
+                raw_ransom, err = await _fetch_bounded_bytes(client, _RANSOMWARE_URL)
+                if err is not None:
+                    errors.append(err)
+                elif raw_ransom is not None:
                     feeds_checked += 1
                     try:
                         parsed = json.loads(raw_ransom.decode("utf-8", errors="replace"))
                     except ValueError:
+                        errors.append("ransomware.live: invalid_json")
                         parsed = []
                     if isinstance(parsed, list):
                         all_findings.extend(
@@ -321,11 +335,22 @@ class OpenFeedsConnector(ConnectorBase):
                             )
                         )
 
-        return all_findings, {
-            "status": "success",
+        if errors and feeds_checked == 0 and feeds_attempted > 0:
+            status = "error"
+        elif errors:
+            status = "partial"
+        else:
+            status = "success"
+
+        summary: dict[str, Any] = {
+            "status": status,
             "feeds_checked": feeds_checked,
             "findings_submitted": len(all_findings),
         }
+        if errors:
+            summary["errors"] = errors[:10]
+            summary["error_message"] = "; ".join(errors[:3])
+        return all_findings, summary
 
 
 def main() -> None:

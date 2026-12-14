@@ -217,6 +217,35 @@ class ReportService:
                     DrpPhishingDomain.status.in_(open_statuses),
                 )
             )).scalar_one())
+            from app.models.finding import Finding
+
+            ext_counts: dict[str, int] = {}
+            for mod_name in ("brand_abuse", "threat_feeds", "leaks"):
+                ext_counts[mod_name] = int(
+                    (
+                        await self.db.execute(
+                            select(func.count(Finding.id)).where(Finding.module == mod_name)
+                        )
+                    ).scalar_one()
+                )
+            open_takedowns = int(
+                (
+                    await self.db.execute(
+                        select(func.count(DrpPhishingDomain.id)).where(
+                            DrpPhishingDomain.takedown_status.in_(("submitted", "in_progress"))
+                        )
+                    )
+                ).scalar_one()
+            )
+            resolved_takedowns = int(
+                (
+                    await self.db.execute(
+                        select(func.count(DrpPhishingDomain.id)).where(
+                            DrpPhishingDomain.takedown_status == "resolved"
+                        )
+                    )
+                ).scalar_one()
+            )
             kpi = {
                 "total_assets": total_assets,
                 "total_phishing": total_phishing,
@@ -228,6 +257,8 @@ class ReportService:
                 # week of incidents (F-09).
                 "new_breach_incidents_7d": breach["new_incidents_7d"],
                 "breach_kpi": breach,
+                "extended_modules": ext_counts,
+                "takedowns": {"open": open_takedowns, "resolved": resolved_takedowns},
             }
 
             assets = list((await self.db.execute(
@@ -655,6 +686,20 @@ class ReportService:
             if kinds
             else ""
         )
+        ext_mods = kpi.get("extended_modules") or {}
+        ext_note = (
+            f"  - Extended modules stored findings: brand abuse {int(ext_mods.get('brand_abuse', 0))}, "
+            f"threat feeds {int(ext_mods.get('threat_feeds', 0))}, code/secret leaks {int(ext_mods.get('leaks', 0))}.\n"
+            if ext_mods
+            else ""
+        )
+        td_info = kpi.get("takedowns") or {}
+        takedown_note = (
+            f"  - Phishing takedown workflow: {int(td_info.get('open', 0))} open, "
+            f"{int(td_info.get('resolved', 0))} resolved.\n"
+            if td_info
+            else ""
+        )
         pdf.multi_cell(0, 7,
             "SUMMARY: The OpenDRP platform has identified the following security posture:\n"
             f"  - {kpi['total_assets']} active asset records are present in the inventory.\n"
@@ -664,6 +709,8 @@ class ReportService:
             f"  - {kpi.get('new_breach_incidents_7d', 0)} {_breach_kpi_caption(kpi, 'new_incidents_7d')}.\n"
             + undated_note
             + kinds_note
+            + ext_note
+            + takedown_note
             + "\n"
             "RECOMMENDATIONS:\n"
             " 1. Validate high-priority findings against their source and current status before taking action.\n"

@@ -48,7 +48,7 @@ def parse_hudsonrock_domain_response(
         data_classes.append(f"End users ({users})")
 
     return {
-        "matched_asset": domain,
+        "matched_domain": domain[:255],
         "breach_name": f"hudsonrock-infostealer-{domain}"[:255],
         "title": f"Hudson Rock Infostealer Exposure: {domain}"[:255],
         "domain": domain[:255],
@@ -59,27 +59,37 @@ def parse_hudsonrock_domain_response(
             f"Hudson Rock Cavalier reported {employees} compromised employee(s), "
             f"{users} compromised user(s), and {third_parties} third-party exposure(s) for {domain}."
         ),
-        "is_verified": True,
+        "attributes": {
+            "source": "hudsonrock",
+            "metadata_incomplete": True,
+            "employees": employees,
+            "users": users,
+            "third_parties": third_parties,
+        },
     }
 
 
-async def _query_hudsonrock(client: httpx.AsyncClient, domain: str) -> dict[str, Any] | None:
+async def _query_hudsonrock(
+    client: httpx.AsyncClient, domain: str
+) -> tuple[dict[str, Any] | None, str | None]:
     url = f"{_CAVALIER_DOMAIN_URL}?domain={quote(domain, safe='')}"
     try:
         async with client.stream("GET", url) as resp:
             if resp.status_code != 200:
                 log.warning("hudsonrock_http_status", domain=domain, status=resp.status_code)
-                return None
+                return None, f"{domain}: HTTP {resp.status_code}"
             raw = await read_bounded(resp, _MAX_BODY_BYTES)
     except (httpx.HTTPError, OSError, ValueError) as exc:
         log.warning("hudsonrock_request_failed", domain=domain, err=type(exc).__name__)
-        return None
+        return None, f"{domain}: {type(exc).__name__}"
 
     try:
         data = json.loads(raw.decode("utf-8", errors="replace"))
     except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+        return None, f"{domain}: invalid_json"
+    if not isinstance(data, dict):
+        return None, f"{domain}: unexpected_payload"
+    return data, None
 
 
 class HudsonRockConnector(ConnectorBase):
@@ -89,15 +99,17 @@ class HudsonRockConnector(ConnectorBase):
     asset_types = ["domain"]
 
     async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
+        assets = work.get("params") or work.get("assets") or {}
         domains = [
             str(d).strip().lower().rstrip(".")
-            for d in ((work.get("assets") or {}).get("domains") or [])
+            for d in (assets.get("domains") or [])
             if str(d).strip()
         ]
         if not domains:
             return [], {"status": "success", "domains_checked": 0, "findings_submitted": 0}
 
         findings: list[dict[str, Any]] = []
+        errors: list[str] = []
         async with httpx.AsyncClient(
             timeout=_TIMEOUT_SECONDS,
             follow_redirects=False,
@@ -106,17 +118,30 @@ class HudsonRockConnector(ConnectorBase):
             for idx, domain in enumerate(domains):
                 if idx > 0 and _PACE_SECONDS > 0:
                     await asyncio.sleep(_PACE_SECONDS)
-                payload = await _query_hudsonrock(client, domain)
-                if payload is not None:
+                payload, err = await _query_hudsonrock(client, domain)
+                if err is not None:
+                    errors.append(err)
+                elif payload is not None:
                     finding = parse_hudsonrock_domain_response(domain, payload)
                     if finding is not None:
                         findings.append(finding)
 
-        return findings, {
-            "status": "success",
+        if errors and len(errors) >= len(domains):
+            status = "error"
+        elif errors:
+            status = "partial"
+        else:
+            status = "success"
+
+        summary: dict[str, Any] = {
+            "status": status,
             "domains_checked": len(domains),
             "findings_submitted": len(findings),
         }
+        if errors:
+            summary["errors"] = errors[:20]
+            summary["error_message"] = "; ".join(errors[:3])
+        return findings, summary
 
 
 def main() -> None:

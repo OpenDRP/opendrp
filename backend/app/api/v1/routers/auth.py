@@ -581,16 +581,23 @@ async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     code_verifier, code_challenge = generate_pkce_pair()
-    metadata = await discover_oidc_metadata()
-    redirect_uri = _resolve_oidc_redirect_uri(request)
+    try:
+        metadata = await discover_oidc_metadata()
+        redirect_uri = _resolve_oidc_redirect_uri(request)
+        auth_url = await build_oidc_authorization_url(
+            metadata,
+            state=state,
+            nonce=nonce,
+            code_challenge=code_challenge,
+            redirect_uri=redirect_uri,
+        )
+    except Exception as exc:
+        log.warning("oidc_login_start_failed", err=type(exc).__name__, ip=ip)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OIDC identity provider is unavailable or misconfigured",
+        ) from exc
     await store_oidc_state(state, nonce=nonce, code_verifier=code_verifier)
-    auth_url = await build_oidc_authorization_url(
-        metadata,
-        state=state,
-        nonce=nonce,
-        code_challenge=code_challenge,
-        redirect_uri=redirect_uri,
-    )
     return OidcLoginStartResponse(authorization_url=auth_url, state=state)
 
 
@@ -606,6 +613,7 @@ async def oidc_login_callback(
         exchange_code_and_verify_id_token,
         is_oidc_configured,
         resolve_oidc_role,
+        validate_oidc_email_domain,
     )
 
     if not is_oidc_configured():
@@ -634,10 +642,15 @@ async def oidc_login_callback(
         log.warning("oidc_callback_failed", err=type(exc).__name__, ip=ip)
         raise UnauthorizedException("OIDC authentication failed") from exc
 
-    email = str(claims.get("email") or "").strip().lower()
+    email = str(claims.get("email") or claims.get("preferred_username") or "").strip().lower()
     if not email or "@" not in email:
         raise UnauthorizedException("OIDC ID token did not include a valid email claim")
-    if claims.get("email_verified") is not True:
+    issuer_lower = (settings.OIDC_ISSUER_URL or "").strip().lower()
+    is_entra = "login.microsoftonline.com" in issuer_lower
+    verified_claim = claims.get("email_verified")
+    if verified_claim is False:
+        raise ForbiddenException("OIDC account email is not verified")
+    if verified_claim is not True and not (is_entra and verified_claim is None):
         raise ForbiddenException("OIDC account email is not verified")
 
     resolved_role = resolve_oidc_role(claims)
@@ -647,6 +660,10 @@ async def oidc_login_callback(
     user = (
         await db.execute(select(User).where(func.lower(User.email) == email))
     ).scalar_one_or_none()
+    domain_refusal = validate_oidc_email_domain(email, claims, is_new_user=user is None)
+    if domain_refusal is not None:
+        raise ForbiddenException(domain_refusal)
+
     if user is None:
         user = User(
             email=email,
@@ -656,7 +673,7 @@ async def oidc_login_callback(
             is_active=True,
             must_change_password=False,
             must_enrol_mfa=False,
-            totp_enabled_at=now,
+            totp_enabled_at=None,
         )
         db.add(user)
         await db.flush()

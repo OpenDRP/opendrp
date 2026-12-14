@@ -724,7 +724,7 @@ class DNSConnector(ConnectorBase):
         resolver.timeout = min(5.0, max(0.5, resolver_timeout))
         resolver.lifetime = resolver.timeout
         record_types = ["A", "AAAA", "CNAME"]
-        extended = self.env.get("DNS_SECURITY_RESOLVER_EXTENDED", "false").lower() in {"1", "true", "yes"}
+        extended = self.env.get("DNS_SECURITY_RESOLVER_EXTENDED", "true").lower() in {"1", "true", "yes"}
         if extended:
             record_types.extend(["NS", "MX", "CAA", "TXT"])
         for domain in domains:

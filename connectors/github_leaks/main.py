@@ -176,7 +176,7 @@ class GitHubLeaksConnector(ConnectorBase):
                 "findings_submitted": 0,
             }
 
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         terms: list[str] = []
         for dom in assets.get("domains") or []:
             cleaned = str(dom).strip().lower()

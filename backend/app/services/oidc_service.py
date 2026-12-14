@@ -207,6 +207,50 @@ def resolve_oidc_role(claims: dict[str, Any]) -> UserRole:
     return UserRole(default_role)
 
 
+def allowed_oidc_domains() -> set[str]:
+    """Return normalized lowercase domains from ``OIDC_ALLOWED_DOMAINS``."""
+    raw = (settings.OIDC_ALLOWED_DOMAINS or "").strip()
+    if not raw:
+        return set()
+    return {
+        part.strip().lower().lstrip("@")
+        for part in raw.split(",")
+        if part.strip().lstrip("@")
+    }
+
+
+def validate_oidc_email_domain(
+    email: str,
+    claims: dict[str, Any],
+    *,
+    is_new_user: bool,
+) -> str | None:
+    """Validate OIDC email domain and Google Workspace ``hd`` claim.
+
+    Returns ``None`` when permitted, or a human-readable refusal reason.
+    """
+    allowed = allowed_oidc_domains()
+    domain = email.rsplit("@", 1)[-1].strip().lower() if "@" in email else ""
+    if not domain:
+        return "OIDC account email does not contain a valid domain"
+
+    if allowed:
+        if domain not in allowed:
+            return f"Email domain '{domain}' is not allowed for OIDC sign-in"
+        hosted_domain = str(claims.get("hd") or "").strip().lower()
+        if hosted_domain and hosted_domain not in allowed:
+            return f"OIDC hosted domain '{hosted_domain}' is not allowed"
+        return None
+
+    # Fail closed in production when auto-provisioning new accounts without a domain allowlist.
+    if is_new_user and (settings.APP_ENV or "").strip().lower() == "production":
+        return (
+            "OIDC_ALLOWED_DOMAINS must be configured before auto-provisioning "
+            "new accounts in production"
+        )
+    return None
+
+
 async def exchange_code_and_verify_id_token(
     *,
     code: str,

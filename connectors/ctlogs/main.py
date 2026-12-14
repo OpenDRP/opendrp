@@ -87,7 +87,7 @@ def extract_combosquat_findings(
                 "phishing_domain": candidate,
                 "matched_asset": keyword.strip()[:512],
                 "detection_source": "ctlogs",
-                "attributes": {
+                "metadata": {
                     "ct_source": "crt.sh",
                     "issuer": issuer,
                     "not_before": not_before,
@@ -103,24 +103,26 @@ def extract_combosquat_findings(
 async def _query_crtsh(
     client: httpx.AsyncClient,
     keyword: str,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], str | None]:
     query = quote(f"%{keyword.strip()}%", safe="")
     url = f"{_CRTSH_BASE}?q={query}&output=json"
     try:
         async with client.stream("GET", url) as resp:
             if resp.status_code != 200:
                 log.warning("ctlogs_crtsh_http_status", keyword=keyword, status=resp.status_code)
-                return []
+                return [], f"{keyword}: HTTP {resp.status_code}"
             raw = await read_head(resp, _MAX_BODY_BYTES)
     except (httpx.HTTPError, OSError) as exc:
         log.warning("ctlogs_crtsh_fetch_failed", keyword=keyword, err=type(exc).__name__)
-        return []
+        return [], f"{keyword}: {type(exc).__name__}"
 
     try:
         parsed = json.loads(raw.decode("utf-8", errors="replace"))
     except ValueError:
-        return []
-    return parsed if isinstance(parsed, list) else []
+        return [], f"{keyword}: truncated_or_invalid_json"
+    if not isinstance(parsed, list):
+        return [], f"{keyword}: unexpected_payload"
+    return parsed, None
 
 
 class CTLogsPhishingConnector(ConnectorBase):
@@ -130,7 +132,7 @@ class CTLogsPhishingConnector(ConnectorBase):
     asset_types = ["domain", "keyword_domain"]
 
     async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         owned_domains = {
             str(d).strip().lower().rstrip(".")
             for d in (assets.get("exclude") or [])
@@ -162,6 +164,7 @@ class CTLogsPhishingConnector(ConnectorBase):
 
         all_findings: list[dict[str, Any]] = []
         seen_domains: set[str] = set()
+        errors: list[str] = []
 
         async with httpx.AsyncClient(
             timeout=_TIMEOUT_SECONDS,
@@ -171,7 +174,10 @@ class CTLogsPhishingConnector(ConnectorBase):
             for idx, kw in enumerate(keywords):
                 if idx > 0 and _PACE_SECONDS > 0:
                     await asyncio.sleep(_PACE_SECONDS)
-                rows = await _query_crtsh(client, kw)
+                rows, err = await _query_crtsh(client, kw)
+                if err is not None:
+                    errors.append(err)
+                    continue
                 for finding in extract_combosquat_findings(
                     rows,
                     keyword=kw,
@@ -183,11 +189,22 @@ class CTLogsPhishingConnector(ConnectorBase):
                         seen_domains.add(dom)
                         all_findings.append(finding)
 
-        return all_findings, {
-            "status": "success",
+        if errors and len(errors) >= len(keywords):
+            status = "error"
+        elif errors:
+            status = "partial"
+        else:
+            status = "success"
+
+        summary: dict[str, Any] = {
+            "status": status,
             "keywords_queried": len(keywords),
             "findings_submitted": len(all_findings),
         }
+        if errors:
+            summary["errors"] = errors[:20]
+            summary["error_message"] = "; ".join(errors[:3])
+        return all_findings, summary
 
 
 def main() -> None:

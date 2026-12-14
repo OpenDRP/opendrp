@@ -71,8 +71,8 @@ def test_extract_combosquat_findings_filters_owned_wildcards_and_deduplicates():
     domains = [f["phishing_domain"] for f in findings]
     assert domains == ["acme-login.com", "pay-acme.xyz"]
     assert findings[0]["detection_source"] == "ctlogs"
-    assert findings[0]["attributes"]["ct_source"] == "crt.sh"
-    assert findings[0]["attributes"]["issuer"] == "C=US, O=Let's Encrypt, CN=R3"
+    assert findings[0]["metadata"]["ct_source"] == "crt.sh"
+    assert findings[0]["metadata"]["issuer"] == "C=US, O=Let's Encrypt, CN=R3"
 
 
 @pytest.mark.asyncio

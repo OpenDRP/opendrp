@@ -191,6 +191,14 @@ class Settings(BaseSettings):
     OIDC_PROVIDER_NAME: str = Field(default="SSO")
     OIDC_DEFAULT_ROLE: str = Field(default="viewer")
     OIDC_GROUP_ROLE_MAP: str = Field(default="")
+    # Comma-separated email domains permitted to sign in / auto-provision via OIDC
+    # (e.g. "company.com,corp.example"). Required for JIT auto-provisioning in
+    # production so a multi-tenant IdP cannot grant access to external accounts.
+    OIDC_ALLOWED_DOMAINS: str = Field(default="")
+    # When true (recommended for single-tenant SMB deployments), keyed provider
+    # connectors with configured credentials auto-create and approve a default
+    # SourceAccount with safe rate limits instead of blocking until manual UI approval.
+    AUTO_APPROVE_PROVIDER_ACCOUNTS: bool = Field(default=False)
     # Keys that may still *decrypt* stored values but no longer encrypt:
     # comma-separated, newest first, and empty outside a rotation. Together with
     # `scripts/rotate_keys` they make replacing `ENCRYPTION_KEY` a procedure that

@@ -69,7 +69,7 @@ def _extract_values(obs: DNSObservation) -> list[str]:
     if obs.value:
         vals.append(str(obs.value).strip())
     meta = obs.metadata_json if isinstance(obs.metadata_json, dict) else {}
-    raw_members = meta.get("values") or meta.get("records")
+    raw_members = meta.get("record_values") or meta.get("values") or meta.get("records")
     if isinstance(raw_members, list):
         for item in raw_members:
             text = str(item).strip()

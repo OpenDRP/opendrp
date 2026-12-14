@@ -27,7 +27,8 @@ from app.models.phishing import PhishingCandidateSignal, PhishingDomain
 
 log = structlog.get_logger()
 
-_RDAP_IP_BASE = "https://rdap.arin.net/registry/ip/"
+_RDAP_IP_BASE = "https://rdap.org/ip/"
+_RDAP_MAX_REDIRECTS = 3
 _RDAP_TIMEOUT_SECONDS = 6.0
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -99,11 +100,16 @@ def parse_rdap_ip_payload(data: dict[str, Any]) -> HostingRdapInfo:
 
 
 async def lookup_ip_rdap(ip_raw: str | None) -> HostingRdapInfo | None:
-    """Best-effort public IP RDAP lookup via ARIN's fixed RDAP endpoint.
+    """Best-effort global IP RDAP lookup via IANA RDAP bootstrap (ARIN/RIPE/APNIC/LACNIC/AFRINIC).
 
-    Refuses private, loopback, link-local, and non-global addresses so no
-    internal address is ever queried.
+    Refuses private, loopback, link-local, and non-global addresses and validates
+    every redirect hop through ``ensure_allowed(..., strict=True)`` so no internal
+    address is ever queried.
     """
+    import asyncio
+    from urllib.parse import urljoin
+    from app.core.outbound import OutboundBlocked, ensure_allowed
+
     if not ip_raw:
         return None
     candidate = ip_raw.strip().split(",")[0].strip()
@@ -120,16 +126,69 @@ async def lookup_ip_rdap(ip_raw: str | None) -> HostingRdapInfo | None:
             timeout=_RDAP_TIMEOUT_SECONDS,
             follow_redirects=False,
         ) as client:
-            resp = await client.get(
-                url,
-                headers={"Accept": "application/rdap+json, application/json"},
-            )
-        if resp.status_code != 200:
+            resp = None
+            for _ in range(_RDAP_MAX_REDIRECTS + 1):
+                await asyncio.to_thread(ensure_allowed, url, strict=True)
+                resp = await client.get(
+                    url,
+                    headers={"Accept": "application/rdap+json, application/json"},
+                )
+                if resp.status_code in {301, 302, 303, 307, 308}:
+                    location = resp.headers.get("location")
+                    if not location:
+                        return None
+                    next_url = urljoin(url, location)
+                    if not next_url.lower().startswith("https://"):
+                        return None
+                    url = next_url
+                    continue
+                break
+        if resp is None or resp.status_code != 200:
             return None
         return parse_rdap_ip_payload(resp.json())
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ValueError, OutboundBlocked) as exc:
         log.debug("takedown_rdap_lookup_unavailable", ip=addr.compressed, err=type(exc).__name__)
         return None
+
+
+async def check_open_takedown_liveness(db: AsyncSession, *, limit: int = 50) -> dict[str, int]:
+    """Check DNS reachability of open phishing takedowns and auto-resolve dead domains."""
+    import asyncio
+    import socket
+
+    rows = (
+        await db.execute(
+            select(PhishingDomain)
+            .where(PhishingDomain.takedown_status.in_(("submitted", "in_progress")))
+            .order_by(PhishingDomain.updated_at.asc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    if not rows:
+        return {"checked": 0, "still_live": 0, "resolved": 0}
+
+    now = datetime.now(timezone.utc)
+    still_live = 0
+    resolved = 0
+    for row in rows:
+        domain = (row.phishing_domain or "").strip().lower().rstrip(".")
+        if not domain:
+            continue
+        try:
+            await asyncio.to_thread(socket.getaddrinfo, domain, 443, type=socket.SOCK_STREAM)
+            still_live += 1
+        except socket.gaierror:
+            row.takedown_status = "resolved"
+            row.takedown_resolved_at = now
+            note = f"[{now.strftime('%Y-%m-%d %H:%M UTC')}] Auto-liveness check: domain no longer resolves in DNS."
+            row.takedown_notes = f"{row.takedown_notes}\n{note}".strip() if row.takedown_notes else note
+            resolved += 1
+        except OSError:
+            still_live += 1
+
+    if resolved > 0:
+        await db.commit()
+    return {"checked": len(rows), "still_live": still_live, "resolved": resolved}
 
 
 def build_report_urls(phishing_domain: str) -> list[dict[str, str]]:
