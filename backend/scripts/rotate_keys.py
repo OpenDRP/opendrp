@@ -235,6 +235,13 @@ async def _status() -> int:
     else:
         print("")
         print("Run `python -m scripts.rotate_keys rewrap` to move the remaining values to key [0].")
+    print("")
+    print(
+        "Note: users.mfa_recovery_codes are HMAC-keyed from ENCRYPTION_KEY (not re-wrapped);\n"
+        "keep ENCRYPTION_PREVIOUS_KEYS until enrolled users rotate recovery codes via\n"
+        "`POST /api/v1/auth/mfa/recovery-codes/rotate`. service_api_tokens use SHA-256\n"
+        "digests independent of ENCRYPTION_KEY and remain valid across key rotation."
+    )
     return 0
 
 
@@ -258,6 +265,10 @@ async def _rewrap() -> int:
 
     print(f"Re-encrypted {changed} value(s) with the newest key.")
     print("Confirm with `status`, then remove ENCRYPTION_PREVIOUS_KEYS from .env.")
+    print(
+        "Reminder: users.mfa_recovery_codes are HMAC-keyed (not re-wrapped) and rely on\n"
+        "ENCRYPTION_PREVIOUS_KEYS until rotated; service_api_tokens are unaffected."
+    )
     log.info("encryption_rewrapped", values=changed, keys=len(configured_keys()))
     return 0
 

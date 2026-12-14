@@ -59,7 +59,11 @@ export default function OnboardingPage() {
     if (!cleaned) return;
     setQuickBusy(true);
     try {
-      const res = await api.post<{ created_assets: string[]; skipped_existing: string[] }>(
+      const res = await api.post<{
+        created_assets: string[];
+        skipped_existing: string[];
+        queued_jobs?: string[];
+      }>(
         "/assets/quick-onboard",
         {
           primary_domain: cleaned,
@@ -67,9 +71,13 @@ export default function OnboardingPage() {
           keyword_domain: quickKeyword.trim() || undefined,
         }
       );
+      const queuedCount = Array.isArray(res.data.queued_jobs) ? res.data.queued_jobs.length : 0;
       toast({
         title: "Monitoring assets added",
-        description: `Created ${res.data.created_assets.length} asset(s). Redirecting to dashboard...`,
+        description:
+          queuedCount > 0
+            ? `Created ${res.data.created_assets.length} asset(s) and queued ${queuedCount} initial scan(s). Redirecting to dashboard...`
+            : `Created ${res.data.created_assets.length} asset(s). Redirecting to dashboard...`,
       });
       navigate("/dashboard", { replace: true });
     } catch (err) {
@@ -92,6 +100,17 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (me.data) setUser(me.data);
   }, [me.data, setUser]);
+
+  const hasPendingCredentialStep =
+    user?.must_change_password === true ||
+    user?.must_enrol_mfa === true ||
+    user?.mfa_required_by_policy === true;
+
+  useEffect(() => {
+    document.title = hasPendingCredentialStep
+      ? "Account Setup · OpenDRP"
+      : "Quick-Start · OpenDRP";
+  }, [hasPendingCredentialStep]);
 
   const changePassword = useMutation({
     mutationFn: () => endpoints.changePassword(currentPassword, newPassword),
@@ -225,10 +244,14 @@ export default function OnboardingPage() {
           <div>
             <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
               <KeyRound className="w-6 h-6 text-primary" />
-              Your account needs one step
+              {passwordPending || mfaStep
+                ? "Your account needs one step"
+                : "Quick-Start Monitoring"}
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {user.email} · the rest of the platform opens as soon as this is done
+              {passwordPending || mfaStep
+                ? `${user.email} · the rest of the platform opens as soon as this is done`
+                : `${user.email} · register your primary domain and launch initial monitoring`}
             </p>
           </div>
           <Button variant="ghost" onClick={signOut}>
@@ -331,23 +354,6 @@ export default function OnboardingPage() {
           </Card>
         ) : (
           <div className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle as="h2" className="text-lg">
-                  Nothing is pending
-                </CardTitle>
-                <CardDescription>
-                  This account has no password change waiting and no factor to enrol. You can continue
-                  to the platform — voluntary changes stay on My security.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button onClick={() => navigate("/dashboard", { replace: true })}>
-                  Continue to the platform
-                </Button>
-              </CardContent>
-            </Card>
-
             {(user.role === "admin" || user.role === "analyst") && (
               <Card>
                 <CardHeader>
@@ -393,14 +399,40 @@ export default function OnboardingPage() {
                         />
                       </div>
                     </div>
-                    <Button type="submit" disabled={quickBusy || !quickDomain.trim()}>
-                      {quickBusy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                      Start Monitoring
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="submit" disabled={quickBusy || !quickDomain.trim()}>
+                        {quickBusy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                        Start Monitoring
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => navigate("/dashboard", { replace: true })}
+                      >
+                        Back to Dashboard
+                      </Button>
+                    </div>
                   </form>
                 </CardContent>
               </Card>
             )}
+
+            <Card>
+              <CardHeader>
+                <CardTitle as="h2" className="text-base">
+                  Nothing is pending
+                </CardTitle>
+                <CardDescription>
+                  This account has no password change waiting and no factor to enrol. Voluntary
+                  security changes stay on My security.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button variant="outline" onClick={() => navigate("/dashboard", { replace: true })}>
+                  Continue to the platform
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         )}
       </div>

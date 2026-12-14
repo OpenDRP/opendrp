@@ -335,6 +335,10 @@ class Settings(BaseSettings):
     # deliberate choice: it is the setting that eventually fills the volume.
     # Retention applies to the *database* copy only. What reaches the log
     # pipeline is governed by the collector, not by this process.
+    # Whether routine read-only list/view endpoints emit rows into drp_audit_logs.
+    # Auth, security refusals, exports, and all mutations are always audited.
+    # Set to false in .env / docker-compose.yml by default to keep SMB DB size small.
+    AUDIT_LOG_READS: bool = Field(default=True)
     AUDIT_RETENTION_DAYS: int = Field(default=365, ge=0, le=3650)
     REPORT_RETENTION_DAYS: int = Field(default=365, ge=0, le=3650)
     JOBS_RETENTION_DAYS: int = Field(default=90, ge=0, le=3650)

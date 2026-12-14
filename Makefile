@@ -1,4 +1,4 @@
-.PHONY: help setup check-env check-docs up up-tools pull-prod down destroy logs build ps seed-demo shell-backend shell-frontend test-backend test-backend-fast test-backend-integration test-backend-critical-coverage tools-check check-backend-migrations check-compose check-commands check-deps check-providers check-frontend-spa check-api-types migrate connector-token connector-token-rotate connector-tokens backup backup-verify restore typecheck-backend lint-backend mypy-backend restart health verify-replicas clean
+.PHONY: help setup check-env check-docs up up-tools pull-prod upgrade down destroy logs build ps seed-demo shell-backend shell-frontend test-backend test-backend-fast test-backend-integration test-backend-critical-coverage tools-check check-backend-migrations check-compose check-commands check-deps check-providers check-frontend-spa check-api-types migrate connector-token connector-token-rotate connector-tokens backup backup-verify restore typecheck-backend lint-backend mypy-backend restart health clean
 
 .DEFAULT_GOAL := help
 
@@ -42,6 +42,7 @@ help:
 	@echo "  destroy         ⚠️  Stop + DELETE ALL volumes (postgres_data, redis_data, reports_store)"
 	@echo "  build           Build images only ($(COMPOSE) build)"
 	@echo "  pull-prod       Pull the release images this .env pins (no build)"
+	@echo "  upgrade         Safe single-command upgrade: backup -> pull -> prune old images -> up -d -> health"
 	@echo "  restart         down + up (restart all services)"
 	@echo "  clean           Remove caches, coverage reports and frontend build output"
 	@echo ""
@@ -54,7 +55,6 @@ help:
 	@echo "  logs            Tail all container logs in real time (--tail=200)"
 	@echo "  ps              List running containers and their status"
 	@echo "  health          Compose status + API healthcheck on the port this installation publishes"
-	@echo "  verify-replicas Start two API replicas and prove they share state (see docs/upgrading.md)"
 	@echo ""
 	@echo "Compose file sets (one installation shape, and no variable to pick one):"
 	@echo "  installation    docker-compose.yml — what `make up`, `make logs` and `make backup` address"
@@ -165,6 +165,14 @@ up-tools:
 
 pull-prod:
 	$(COMPOSE) pull
+
+# Safe single-command SMB upgrade: backup first, pull the version pinned in .env,
+# reclaim dangling image layers so a small VPS disk never fills mid-upgrade, then
+# recreate services and verify API health.
+upgrade: backup pull-prod
+	@docker image prune -f >/dev/null 2>&1 || true
+	$(COMPOSE) up -d
+	@$(MAKE) health
 
 # The test and lint targets exec into the tooling stack, because pytest, ruff and
 # mypy live in that image and not in the shipped one. Without this, running one

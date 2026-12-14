@@ -173,7 +173,7 @@ export function AppLayout() {
       )}
 
       {/* Desktop sidebar */}
-      <aside className="hidden md:flex w-64 shrink-0 bg-sidebar border-r border-sidebar-border flex-col">
+      <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 bg-sidebar border-r border-sidebar-border flex-col">
         <div className="h-16 flex items-center gap-2 px-5 border-b border-sidebar-border">
           <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center shadow-lg">
             <ShieldCheck className="w-5 h-5 text-white" />

@@ -29,7 +29,9 @@ Every connector runs the shared SDK (`connectors/base`) loop:
    atomically hands out one pending scan job (204 when the queue is empty).
 3. **Scan** its external data source (dnstwist binary / Shodan API / HIBP API).
 4. **Submit findings** in batches (`POST /api/v1/connectors/me/findings/{job_id}`)
-   — the core validates, dedups, enriches, and fans out alerts.
+   — the core validates, dedups, enriches, and fans out alerts. Breach
+   connectors can also submit incident catalogue snapshots via
+   `POST /api/v1/connectors/me/catalogue/{job_id}`.
 5. **Report completion** with a JSON summary (`POST /api/v1/connectors/me/complete/{job_id}`).
 
 A connector is **stateless**: it holds no DB credentials and cannot write to

@@ -846,9 +846,10 @@ def validate_values(values: Mapping[str, str]) -> List[Finding]:
         workers = max(1, int(values.get("UVICORN_WORKERS", "1") or "1"))
         pool = max(1, int(values.get("DB_POOL_SIZE", "20") or "20"))
         overflow = max(0, int(values.get("DB_MAX_OVERFLOW", "10") or "10"))
+        report_workers = max(0, int(values.get("REPORT_WORKER_CONCURRENCY", "0") or "0"))
         pool_holders = workers + _CELERY_POOL_HOLDERS
         per_process = pool + overflow
-        connection_budget = pool_holders * per_process + _MAINTENANCE_HEADROOM
+        connection_budget = pool_holders * per_process + report_workers + _MAINTENANCE_HEADROOM
         if connection_budget > POSTGRES_MAX_CONNECTIONS:
             findings.append(
                 Finding(
@@ -1116,6 +1117,9 @@ class Answers:
     #: Optional IPv4 /16 parent network (e.g. `172.30.0.0/16`) used to derive
     #: OPENDRP_NETWORK_SUBNET and its edge/data/connector /24 subnets.
     subnet: str = ""
+    #: Optional public hostname for automatic Let's Encrypt HTTPS via
+    #: `docker-compose.tls.yml` (Caddy). Derived from https:// public_url when omitted.
+    public_domain: str = ""
     #: Keys the operator named on the command line. In `--repair` mode these are
     #: applied even when a value already exists, because an explicit flag is an
     #: instruction rather than a gap being filled.
@@ -1255,6 +1259,13 @@ def installation_values(answers: Answers) -> Dict[str, str]:
         "REQUIRE_MFA_FOR_ADMINS": "true" if answers.require_mfa else "false",
         **({"OPENDRP_VERSION": answers.release_version} if answers.release_version else {}),
     }
+    tls_domain = (answers.public_domain or "").strip()
+    if not tls_domain and origin.startswith("https://") and host and host.lower() not in LOOPBACK_HOSTS:
+        tls_domain = host
+    if tls_domain:
+        values["PUBLIC_DOMAIN"] = tls_domain
+        if answers.public_domain:
+            values["HSTS_ENABLED"] = "true"
     if answers.subnet:
         derived = derive_subnets(answers.subnet)
         if derived:
@@ -1644,30 +1655,43 @@ def next_steps(answers: Answers, target: Path) -> List[str]:
         )
     steps.append(start)
 
-    steps.append(
-        [
-            f"Put TLS in front of the UI. It is published on "
-            f"{answers.frontend_port} as plain HTTP, and nothing in the stack",
-            "     terminates TLS: that is the proxy or load balancer in front of "
-            "the host. Its `proxy_pass` must name that binding, or it answers "
-            "for a",
-            "     UI that is not there - change one and change the other. "
-            "`docs/deployment.md` walks through the nginx config shipped as",
-            "     `docker/nginx/reverse-proxy.example.conf`, a self-signed "
-            "certificate included for an internal installation. HSTS stays off",
-            "     (`HSTS_ENABLED=false`) until that certificate is one browsers "
-            "already trust: enabling it early issues a promise you cannot take",
-            "     back for HSTS_MAX_AGE seconds, and a self-signed certificate is "
-            "replaced more often than that.",
-        ]
-    )
+    tls_domain = (answers.public_domain or "").strip()
+    if not tls_domain and ui_url.startswith("https://"):
+        candidate_host = re.sub(r"^[a-z]+://", "", ui_url).split("/")[0].split(":")[0]
+        if candidate_host and candidate_host.lower() not in LOOPBACK_HOSTS:
+            tls_domain = candidate_host
+    if tls_domain:
+        steps.append(
+            [
+                f"Enable automatic HTTPS (Let's Encrypt via Caddy) for {tls_domain}:",
+                "     docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d",
+                f"     (PUBLIC_DOMAIN={tls_domain} is ready in {target.name}; once HTTPS is verified, "
+                "set HSTS_ENABLED=true. Or terminate TLS with your own Nginx proxy forwarding to "
+                f"{answers.frontend_port} -- see docker/nginx/reverse-proxy.example.conf.)",
+            ]
+        )
+    else:
+        steps.append(
+            [
+                f"Put TLS in front of the UI. It is published on "
+                f"{answers.frontend_port} as plain HTTP, and nothing in the stack",
+                "     terminates TLS: that is the proxy or load balancer in front of "
+                "the host. Its `proxy_pass` must name that binding, or it answers "
+                "for a",
+                "     UI that is not there - change one and change the other. "
+                "`docs/deployment.md` walks through both the bundled Caddy TLS overlay",
+                "     (`docker-compose.tls.yml`) and `docker/nginx/reverse-proxy.example.conf`.",
+                "     Keep HSTS off (`HSTS_ENABLED=false`) until browsers trust the certificate.",
+            ]
+        )
 
-    steps.append(
-        [
-            "Issue tokens for the default keyless connectors (`connector-core` + `dnstwist`) and recreate them:",
-            "     python scripts/bootstrap_connectors.py --apply",
-        ]
-    )
+    if answers.connectors:
+        steps.append(
+            [
+                "Bootstrap all default keyless connectors (`connector-core` + `dnstwist`) in one step:",
+                "     python scripts/bootstrap_connectors.py --apply",
+            ]
+        )
 
     if answers.connectors:
         issue = ["Issue a credential per connector (each token is shown once):"]
@@ -1981,6 +2005,11 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         help="ask nothing; use the flags and the defaults",
     )
     parser.add_argument("--public-url", default=None, help="https://drp.example.com")
+    parser.add_argument(
+        "--public-domain",
+        default=None,
+        help="public hostname for automatic Caddy Let's Encrypt TLS overlay (enables HSTS)",
+    )
     parser.add_argument("--backend-port", default=None)
     parser.add_argument("--frontend-port", default=None)
     parser.add_argument("--postgres-port", default=None)
@@ -2024,6 +2053,9 @@ def answers_from_args(args: argparse.Namespace) -> Answers:
     if args.public_url:
         answers.public_url = args.public_url.rstrip("/")
         answers.explicit.update({"CORS_ORIGINS", "MFA_ISSUER"})
+    if args.public_domain:
+        answers.public_domain = args.public_domain.strip()
+        answers.explicit.update({"PUBLIC_DOMAIN", "HSTS_ENABLED"})
     for field_name, key in (
         ("backend_port", "BACKEND_PORT"),
         ("frontend_port", "FRONTEND_PORT"),
