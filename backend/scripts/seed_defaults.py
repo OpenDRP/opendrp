@@ -89,7 +89,17 @@ async def _seed() -> None:
         result = await db.execute(select(SystemSettings).limit(1))
         existing = result.scalar_one_or_none()
         if existing is None:
-            db.add(SystemSettings())
+            db.add(
+                SystemSettings(
+                    schedule_phishing={"days": [0, 1, 2, 3, 4, 5, 6], "hour": 2, "minute": 30},
+                    schedule_breaches={"days": [0, 1, 2, 3, 4, 5, 6], "hour": 3, "minute": 30},
+                    schedule_dns_security={"days": [0, 1, 2, 3, 4, 5, 6], "hour": 4, "minute": 0},
+                    schedules={
+                        "threat_feeds": {"days": [0, 1, 2, 3, 4, 5, 6], "hour": 3, "minute": 0},
+                        "brand_abuse": {"days": [0, 1, 2, 3, 4, 5, 6], "hour": 4, "minute": 30},
+                    },
+                )
+            )
             print("[seed] Created system_settings singleton")
         else:
             print("[seed] system_settings singleton already exists")

@@ -373,6 +373,20 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
     return {"status": "checked", "issues": [m for _, m in issues], "alerted": fresh_issues, "notified": notified}
 
 
+@celery_app.task(name="check_takedown_liveness", ignore_result=True)
+@async_task
+async def check_takedown_liveness_task(self=None) -> dict:
+    """Verify whether open phishing takedowns have stopped resolving in DNS."""
+    from app.core.database import AsyncSessionLocal
+    from app.services.takedown_service import check_open_takedown_liveness
+
+    async with AsyncSessionLocal() as db:
+        result = await check_open_takedown_liveness(db)
+    if result.get("resolved"):
+        log.info("takedown_liveness_resolved", **result)
+    return result
+
+
 @celery_app.task(name="refresh_scan_schedules", ignore_result=True)
 @async_task
 async def refresh_scan_schedules_task(self=None, _now: datetime | None = None) -> dict:

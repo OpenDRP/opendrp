@@ -272,7 +272,7 @@ class OpenCTIConnector(ConnectorBase):
             (os.environ.get("OPENCTI_PUSH_CONFIRMED") or "false").strip().lower()
             in ("1", "true", "yes")
         )
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         search_terms: list[str] = []
         for key in ("domains", "ips", "emails", "brand_names"):
             for val in assets.get(key) or []:

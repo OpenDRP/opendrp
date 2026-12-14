@@ -1,18 +1,18 @@
 """Unified zero-key SMB connector host (``connector-core``).
 
-Runs OpenDRP's six lightweight, zero-API-key connectors inside a single Python
-process using ``asyncio.gather``:
+Runs OpenDRP's seven lightweight, zero-API-key connectors inside a single Python
+process with per-worker fault isolation:
 
-1. ``threat-feeds-open`` (URLhaus, OpenPhish, ransomware.live)
-2. ``phishing-ctlogs``   (crt.sh combosquatting)
-3. ``brand-appstore``    (Apple iTunes Search API)
-4. ``dns-rdap``          (RDAP domain expiry & registrar)
-5. ``dns-resolver``      (DNS records & email spoofing posture)
-6. ``dns-tlsprobe``      (Active TLS certificate probe)
+1. ``threat-feeds-open``   (URLhaus, OpenPhish, ransomware.live)
+2. ``phishing-ctlogs``     (crt.sh combosquatting)
+3. ``brand-appstore``      (Apple iTunes Search API)
+4. ``breaches-hudsonrock`` (Hudson Rock Cavalier infostealers)
+5. ``dns-rdap``            (RDAP domain expiry & registrar)
+6. ``dns-resolver``        (DNS records & email spoofing posture)
+7. ``dns-tlsprobe``        (Active TLS certificate probe)
 
 Each connector keeps its own independent registration, token, heartbeat, and
-Dashboard health card on the core, while sharing one slim container (~70-100 MB
-RSS instead of six separate Python runtimes).
+Dashboard health card on the core, while sharing one slim container.
 """
 
 from __future__ import annotations
@@ -164,10 +164,39 @@ def instantiate_workers(base_env: Mapping[str, str] | None = None) -> list[Conne
     return active
 
 
+async def _supervise_worker(worker: ConnectorBase, stop_event: asyncio.Event) -> None:
+    """Run one bundled worker in an isolated loop so one fault never kills siblings."""
+    backoff = 2.0
+    while not stop_event.is_set():
+        try:
+            await worker.run_forever()
+            return
+        except (ConnectorCredentialError, ConnectorPreflightError) as exc:
+            log.error(
+                "connector_core_worker_credential_error",
+                worker=worker.name,
+                err=str(exc)[:200],
+                retry_in_sec=backoff,
+            )
+        except Exception as exc:
+            log.exception(
+                "connector_core_worker_crashed",
+                worker=worker.name,
+                err=type(exc).__name__,
+                retry_in_sec=backoff,
+            )
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=backoff)
+        except asyncio.TimeoutError:
+            backoff = min(backoff * 2.0, 60.0)
+
+
 async def _run_all(workers: list[ConnectorBase]) -> None:
+    stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
     def _stop_all() -> None:
+        stop_event.set()
         for worker in workers:
             worker.stop()
 
@@ -178,7 +207,7 @@ async def _run_all(workers: list[ConnectorBase]) -> None:
             signal.signal(sig, lambda _s, _f: _stop_all())
 
     log.info("connector_core_starting", workers=[w.name for w in workers])
-    await asyncio.gather(*(worker.run_forever() for worker in workers))
+    await asyncio.gather(*(_supervise_worker(worker, stop_event) for worker in workers))
 
 
 def main() -> None:

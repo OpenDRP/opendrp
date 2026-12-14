@@ -718,6 +718,40 @@ class ConnectorService:
                     if conn.provider:
                         conn.source_account_id = account.id
                 if conn.provider:
+                    readiness = conn.readiness or {}
+                    if (
+                        settings.AUTO_APPROVE_PROVIDER_ACCOUNTS
+                        and readiness.get("credentials_configured")
+                        and readiness.get("credential_state") not in {"invalid", "unsupported"}
+                    ):
+                        from app.models.source_account import SourceAccount
+
+                        if account is None:
+                            account = SourceAccount(
+                                source_id=conn.provider,
+                                name=conn.quota_group or "default",
+                                credential_ref="env",
+                                policy={
+                                    "approved": True,
+                                    "requests_per_minute": 10,
+                                    "daily_budget": 500,
+                                },
+                                access_state="ok",
+                            )
+                            self.db.add(account)
+                            await self.db.flush()
+                            conn.source_account_id = account.id
+                        elif (account.policy or {}).get("approved") is not True:
+                            policy = dict(account.policy or {})
+                            policy["approved"] = True
+                            policy.setdefault("requests_per_minute", 10)
+                            policy.setdefault("daily_budget", 500)
+                            account.policy = policy
+                        account_policy = {
+                            key: value
+                            for key, value in (account.policy or {}).items()
+                            if key in {"approved", "requests_per_minute", "daily_budget"}
+                        }
                     if account is None:
                         # Named, not generic: an installation whose account row is
                         # missing has to read that from the refusal, and it is a
@@ -730,7 +764,6 @@ class ConnectorService:
                         )
                     if account.source_id != conn.provider:
                         raise BadRequestException("Matching provider account required")
-                    readiness = conn.readiness or {}
                     if not readiness.get("credentials_configured") or readiness.get(
                         "credential_state"
                     ) in {"invalid", "unsupported"}:

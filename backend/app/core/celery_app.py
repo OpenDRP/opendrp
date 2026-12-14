@@ -234,6 +234,12 @@ celery_app.conf.update(
             "schedule": crontab(hour=4, minute=45),
             "options": {"queue": "default"},
         },
+        # Daily liveness verification for open phishing takedowns (05:15 UTC).
+        "check-takedown-liveness-daily": {
+            "task": "check_takedown_liveness",
+            "schedule": crontab(hour=5, minute=15),
+            "options": {"queue": "default"},
+        },
         # Weekly Executive Summary PDF digest every Monday at 07:00 UTC.
         "send-weekly-executive-digest": {
             "task": "send_weekly_executive_digest",
@@ -252,6 +258,8 @@ celery_app.conf.update(
         "send_weekly_executive_digest": {"queue": "reports"},
         "process_enrichment_events": {"queue": "default"},
         "rescore_phishing_candidates": {"queue": "default"},
+        "check_takedown_liveness": {"queue": "default"},
+        "check_platform_health_alerts": {"queue": "alerts"},
         # An account notice is small and must not wait behind a batch of alert
         # deliveries, which is why it shares the default queue rather than
         # `alerts`; its own limit is the platform default (RWI-15).
@@ -399,6 +407,7 @@ _QUIET_PERIODIC_TASKS: frozenset[str] = frozenset(
         "process_enrichment_events",
         "refresh_scan_schedules",
         "check_platform_health_alerts",
+        "check_takedown_liveness",
         "check_dns_expiry_alerts",
         "send_phishing_digest",
         "send_breach_digest",

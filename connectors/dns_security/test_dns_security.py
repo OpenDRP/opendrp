@@ -362,9 +362,14 @@ async def test_extended_resolver_reads_spf_and_dmarc_without_widening_the_budget
     assert rows[1]["metadata"]["source_domain"] == "egov.kz"
     assert rows[1]["record_type"] == "TXT"
 
-    # The default profile still asks the three address records only.
+    # Explicit opt-out still asks the three address records only (extended is default-on since v0.9.0).
     asked.clear()
-    assert await make_connector(ResolverConnector)._run_resolver(["egov.kz"]) == []
+    assert (
+        await make_connector(
+            ResolverConnector, {"DNS_SECURITY_RESOLVER_EXTENDED": "false"}
+        )._run_resolver(["egov.kz"])
+        == []
+    )
     assert asked == [("egov.kz", "A"), ("egov.kz", "AAAA"), ("egov.kz", "CNAME")]
 
 

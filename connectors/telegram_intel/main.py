@@ -212,7 +212,7 @@ class TelegramIntelConnector(ConnectorBase):
                 "findings_submitted": 0,
             }
 
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         domains = list(assets.get("domains") or [])
         emails = list(assets.get("emails") or [])
         brand_names = list(assets.get("brand_names") or [])

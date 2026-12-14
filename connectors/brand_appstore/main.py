@@ -109,7 +109,9 @@ def parse_itunes_results(
     return findings
 
 
-async def _search_itunes(client: httpx.AsyncClient, term: str) -> list[dict[str, Any]]:
+async def _search_itunes(
+    client: httpx.AsyncClient, term: str
+) -> tuple[list[dict[str, Any]], str | None]:
     params = urlencode(
         {
             "term": term.strip(),
@@ -123,18 +125,18 @@ async def _search_itunes(client: httpx.AsyncClient, term: str) -> list[dict[str,
         async with client.stream("GET", url) as resp:
             if resp.status_code != 200:
                 log.warning("brand_appstore_http_status", term=term, status=resp.status_code)
-                return []
+                return [], f"{term}: HTTP {resp.status_code}"
             raw = await read_head(resp, _MAX_BODY_BYTES)
     except (httpx.HTTPError, OSError) as exc:
         log.warning("brand_appstore_fetch_failed", term=term, err=type(exc).__name__)
-        return []
+        return [], f"{term}: {type(exc).__name__}"
 
     try:
         payload = json.loads(raw.decode("utf-8", errors="replace"))
     except ValueError:
-        return []
+        return [], f"{term}: invalid_json"
     results = payload.get("results") if isinstance(payload, dict) else None
-    return results if isinstance(results, list) else []
+    return (results if isinstance(results, list) else []), None
 
 
 class BrandAppStoreConnector(ConnectorBase):
@@ -144,7 +146,7 @@ class BrandAppStoreConnector(ConnectorBase):
     asset_types = ["brand_name", "keyword_title"]
 
     async def run_scan(self, work: dict[str, Any]) -> tuple[list[dict], dict]:
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         terms: list[str] = []
         seen_terms: set[str] = set()
         for raw in (*(assets.get("brand_names") or []), *(assets.get("keyword_titles") or [])):
@@ -162,6 +164,7 @@ class BrandAppStoreConnector(ConnectorBase):
 
         all_findings: list[dict[str, Any]] = []
         seen_keys: set[str] = set()
+        errors: list[str] = []
         async with httpx.AsyncClient(
             timeout=_TIMEOUT_SECONDS,
             follow_redirects=False,
@@ -170,7 +173,10 @@ class BrandAppStoreConnector(ConnectorBase):
             for idx, term in enumerate(terms):
                 if idx > 0 and _PACE_SECONDS > 0:
                     await asyncio.sleep(_PACE_SECONDS)
-                rows = await _search_itunes(client, term)
+                rows, err = await _search_itunes(client, term)
+                if err is not None:
+                    errors.append(err)
+                    continue
                 for item in parse_itunes_results(
                     rows,
                     matched_asset=term,
@@ -181,11 +187,22 @@ class BrandAppStoreConnector(ConnectorBase):
                         seen_keys.add(item["external_id"])
                         all_findings.append(item)
 
-        return all_findings, {
-            "status": "success",
+        if errors and len(errors) >= len(terms):
+            status = "error"
+        elif errors:
+            status = "partial"
+        else:
+            status = "success"
+
+        summary: dict[str, Any] = {
+            "status": status,
             "terms_queried": len(terms),
             "findings_submitted": len(all_findings),
         }
+        if errors:
+            summary["errors"] = errors[:20]
+            summary["error_message"] = "; ".join(errors[:3])
+        return all_findings, summary
 
 
 def main() -> None:

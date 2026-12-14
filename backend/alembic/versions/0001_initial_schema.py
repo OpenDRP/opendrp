@@ -1302,12 +1302,13 @@ def upgrade() -> None:
             """
             INSERT INTO system_settings
                 (id, schedule_phishing, schedule_breaches, schedule_dns_security,
-                 created_at, updated_at)
+                 schedules, created_at, updated_at)
             VALUES (
                 uuid_generate_v4(),
-                '{"days": [1, 2, 3, 4, 5], "hour": 2, "minute": 30}'::json,
-                '{"days": [1, 2, 3, 4, 5], "hour": 3, "minute": 30}'::json,
-                '{"days": [1, 2, 3, 4, 5], "hour": 4, "minute": 0}'::json,
+                '{"days": [0, 1, 2, 3, 4, 5, 6], "hour": 2, "minute": 30}'::json,
+                '{"days": [0, 1, 2, 3, 4, 5, 6], "hour": 3, "minute": 30}'::json,
+                '{"days": [0, 1, 2, 3, 4, 5, 6], "hour": 4, "minute": 0}'::json,
+                '{"threat_feeds": {"days": [0, 1, 2, 3, 4, 5, 6], "hour": 3, "minute": 0}, "brand_abuse": {"days": [0, 1, 2, 3, 4, 5, 6], "hour": 4, "minute": 30}}'::json,
                 now(),
                 now()
             )

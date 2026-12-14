@@ -328,6 +328,8 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `OIDC_PROVIDER_NAME` | `SSO` | type only |
 | `OIDC_DEFAULT_ROLE` | `viewer` | type only |
 | `OIDC_GROUP_ROLE_MAP` | *(empty)* | type only |
+| `OIDC_ALLOWED_DOMAINS` | *(empty)* | type only |
+| `AUTO_APPROVE_PROVIDER_ACCOUNTS` | `false` | type only |
 | `ENCRYPTION_PREVIOUS_KEYS` | *(empty)* | comma-separated, each must be a valid Fernet key |
 | `JWT_PREVIOUS_SECRET_KEYS` | *(empty)* | comma-separated; in production each needs `len >= 32` and no placeholder |
 | `REPORTS_STORE_DIR` | `/workspace/reports_store` | resolved with `realpath`; every artifact read is contained by it |

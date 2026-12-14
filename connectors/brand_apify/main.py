@@ -231,7 +231,7 @@ class BrandApifyConnector(ConnectorBase):
                 "findings_submitted": 0,
             }
 
-        assets = work.get("assets") or {}
+        assets = work.get("params") or work.get("assets") or {}
         terms: list[str] = []
         seen_terms: set[str] = set()
         for raw in (*(assets.get("brand_names") or []), *(assets.get("keyword_titles") or [])):
