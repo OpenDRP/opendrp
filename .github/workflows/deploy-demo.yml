@@ -99,7 +99,19 @@ jobs:
           ssh_opts=(-i "${HOME}/.ssh/id_ed25519" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
 
           ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
-            "mkdir -p '${DEMO_DEPLOY_DIR}/scripts'"
+            "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' bash -s" <<'PRECLEAN'
+          set -euo pipefail
+          mkdir -p "${DEPLOY_DIR}/scripts"
+          if [ -d "${DEPLOY_DIR}" ] && [ -f "${DEPLOY_DIR}/docker-compose.yml" ] && [ -f "${DEPLOY_DIR}/docker-compose.demo.yml" ]; then
+            cd "${DEPLOY_DIR}"
+            COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml docker compose down -v --remove-orphans </dev/null || true
+          fi
+          # Reclaim disk space from previous release images BEFORE scp/sed/pull so
+          # a small demo VPS never hits "No space left on device" mid-deploy.
+          docker image prune -af || true
+          docker builder prune -af || true
+          df -h /
+          PRECLEAN
 
           scp "${ssh_opts[@]}" -P "${DEMO_SSH_PORT}" \
             docker-compose.yml docker-compose.demo.yml \
@@ -197,7 +209,7 @@ jobs:
               f"enabled_connectors={conns.get('enabled')}, jobs_checked={len(jobs)}"
           )
           PY
-          docker image prune -f
+          docker image prune -af || true
           REMOTE
 
       - name: Clean up SSH key
