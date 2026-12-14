@@ -636,10 +636,14 @@ export const endpoints = {
     api
       .get<{
         items: Array<{
-          recipient_key: string;
-          channel?: string;
-          hold_until?: string | null;
+          key: string;
+          state: string;
+          channels: string[];
+          hold_ends_at?: string | null;
+          lease_expires_at?: string | null;
+          ambiguous_deliveries?: number;
           last_error?: string | null;
+          releasable: boolean;
         }>;
       }>("/alerts/recipients")
       .then((r) => r.data),

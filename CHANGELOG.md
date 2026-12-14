@@ -11,6 +11,17 @@ with it.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-14
+
+### Fixed
+
+- **Dashboard HTTP 500 with Webhook Alerts Enabled**: Emitted valid `AlertChannelHealth` / `HealthState` literals (`not_configured` and `skipped`) for the webhook channel in `backend/app/api/v1/routers/alerts.py` and enforced `response_model=AlertChannelsHealthResponse` on `GET /api/v1/alerts/health`.
+- **Settings Held Recipients Crash & Queue Table**: Aligned `frontend/src/lib/api.ts` and `frontend/src/pages/SettingsPage.tsx` with the backend `/alerts/recipients` schema (`key`, `channels`, `state`, `releasable`), replaced the empty `Threat` column in the Alert Delivery Queue table with `Parts` (`acknowledged_parts/parts`), and wired `onFormInvalid` to the main `Save settings` form.
+- **System Notifications & Self-Monitoring**: Updated `AlertService.send_system_notification()` to fan out over `_resolve_email_recipients()` (including `alert_email_user_ids`) and `_resolve_telegram_chats()` (passing `chat_id` to `_send_telegram()`). Extended `check_platform_health_alerts` to monitor `ambiguous` holds and recent `failed` spikes, release Redis cooldown keys when delivery fails on all channels, respect `CONNECTOR_HEALTH_STALE_AFTER_SECONDS`, and silence routine beat audit noise via `_QUIET_PERIODIC_TASKS`.
+- **Report Archive Restoration (`scripts/restore.sh` & `Makefile`)**: Added `--strip-components=1` to `tar -xzf`, supported `latest.dump` archive lookup, and added `BACKUP_REPORTS_MOUNT_MODE=rw` in `make restore` (keeping `ro` by default on the scheduled `backup` container).
+- **Observation Retention & Weekly Digest Rollback**: Fixed `purge_operational_history()` to prune `DNSObservation` and `SourceObservation` by `last_seen_at` (preserving actively re-observed live records and using existing indexes), and added `await db.rollback()` before marking failed weekly digest renders in `report_tasks.py`.
+- **Day-0 `setup.py`, `.env.example`, CI & Docs Hygiene**: Removed the duplicate premature `bootstrap_connectors.py --apply` step printed before `make up` in `setup.py`; documented `PUBLIC_DOMAIN=` and `BACKUP_REPORTS_MOUNT_MODE=ro` in `.env.example` and commented global `DB_POOL_SIZE`/`DB_MAX_OVERFLOW` so per-service pool caps take effect; added `docker-compose.tls.yml` validation to CI; cleaned remaining `AUDIT_CHAIN_KEYS` doc/comment remnants.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

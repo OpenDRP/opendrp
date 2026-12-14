@@ -101,19 +101,27 @@ pg_restore --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
 # Optionally restore matching report-store archive when /reports is writable.
 reports_archive="${2:-}"
 if [ -z "$reports_archive" ]; then
-    base_name="$(basename "$dump")"
+    resolved_dump="$dump"
+    if [ -L "$dump" ]; then
+        resolved_dump="$(readlink -f "$dump" 2>/dev/null || printf '%s' "$dump")"
+    fi
+    base_name="$(basename "$resolved_dump")"
     case "$base_name" in
         opendrp-*.dump)
             stamp="${base_name#opendrp-}"
             candidate="$BACKUP_DIR/reports-${stamp%.dump}.tgz"
             [ -f "$candidate" ] && reports_archive="$candidate"
             ;;
+        latest.dump)
+            candidate="$(ls -1t "$BACKUP_DIR"/reports-*.tgz 2>/dev/null | head -n 1 || true)"
+            [ -n "$candidate" ] && [ -f "$candidate" ] && reports_archive="$candidate"
+            ;;
     esac
 fi
 if [ -n "$reports_archive" ] && [ -f "$reports_archive" ]; then
     if [ -d "${REPORTS_DIR:-/reports}" ] && [ -w "${REPORTS_DIR:-/reports}" ]; then
         log "restoring report artifacts from ${reports_archive} into ${REPORTS_DIR:-/reports}"
-        tar -xzf "$reports_archive" -C "${REPORTS_DIR:-/reports}" \
+        tar -xzf "$reports_archive" --strip-components=1 -C "${REPORTS_DIR:-/reports}" \
             || fail "failed to extract report archive ${reports_archive}"
     else
         log "NOTE: matching report archive found (${reports_archive}) but ${REPORTS_DIR:-/reports} is not writable; extract it manually if needed."

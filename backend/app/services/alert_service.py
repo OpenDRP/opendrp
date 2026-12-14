@@ -945,29 +945,29 @@ class AlertService:
         if s is None:
             return sent
 
-        recipient = (getattr(s, "alert_recipient_email_decrypted", None) or "").strip()
-        if bool(getattr(s, "email_alerts_enabled", False)) and recipient:
-            try:
-                sent["email"] = bool(
-                    await self.send_email(
+        email_recipients = await self._resolve_email_recipients(s)
+        if email_recipients:
+            for recipient in email_recipients:
+                try:
+                    if await self.send_email(
                         to=recipient,
                         subject=subject,
                         html_body=f"<pre>{html.escape(body)}</pre>",
                         plain_body=body,
-                    )
-                )
-            except Exception as exc:
-                log.warning("system_notification_email_failed", category=category, err=str(exc)[:200])
+                    ):
+                        sent["email"] = True
+                except Exception as exc:
+                    log.warning("system_notification_email_failed", category=category, err=str(exc)[:200])
 
-        if bool(getattr(s, "telegram_alerts_enabled", False)) and (
-            getattr(s, "telegram_bot_token_decrypted", None) or ""
-        ).strip():
-            try:
-                sent["telegram"] = bool(
-                    await self._send_telegram(f"<b>{html.escape(subject)}</b>\n\n{html.escape(body)}")
-                )
-            except Exception as exc:
-                log.warning("system_notification_telegram_failed", category=category, err=str(exc)[:200])
+        telegram_chats = self._resolve_telegram_chats(s)
+        if telegram_chats and (getattr(s, "telegram_bot_token_decrypted", None) or "").strip():
+            tg_text = f"<b>{html.escape(subject)}</b>\n\n{html.escape(body)}"
+            for chat_id in telegram_chats:
+                try:
+                    if await self._send_telegram(tg_text, chat_id=chat_id):
+                        sent["telegram"] = True
+                except Exception as exc:
+                    log.warning("system_notification_telegram_failed", category=category, err=str(exc)[:200])
 
         target_url = (getattr(s, "webhook_url_decrypted", None) or "").strip()
         if bool(getattr(s, "webhook_alerts_enabled", False)) and target_url:

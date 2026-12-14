@@ -398,6 +398,7 @@ _QUIET_PERIODIC_TASKS: frozenset[str] = frozenset(
         "deliver_pending_alerts",
         "process_enrichment_events",
         "refresh_scan_schedules",
+        "check_platform_health_alerts",
         "check_dns_expiry_alerts",
         "send_phishing_digest",
         "send_breach_digest",

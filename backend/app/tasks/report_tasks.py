@@ -480,8 +480,11 @@ async def send_weekly_executive_digest(force: bool = False) -> dict:
                 user_email="system@opendrp.local",
             )
         except Exception as exc:
-            report.status = "failed"
-            await db.commit()
+            await db.rollback()
+            persisted = await db.get(Report, report.id)
+            if persisted is not None:
+                persisted.status = "failed"
+                await db.commit()
             log.error("weekly_executive_digest_failed", week=week_key, err=str(exc)[:200])
             return {"status": "failed", "week": week_key, "report_id": str(report.id)}
 

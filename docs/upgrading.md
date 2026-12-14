@@ -1223,12 +1223,7 @@ invalidates the tokens signed with it, and until then it is still a live
 credential, so a rotation triggered by exposure needs it removed sooner at the
 cost of those sessions.
 
-<!-- AUDIT_CHAIN_KEYS rotation retired in SMB simplification -->
-
-The order matters in one more way: this key cannot be recovered. A deployment
-that loses it and has no previous key keeps the history but can no longer prove
-anything about it, so keep it in whatever secret store holds `POSTGRES_PASSWORD`
-rather than only in `.env` on the host.
+<!-- AUDIT_CHAIN_KEYS rotation retired in v0.7.0 SMB simplification -->
 
 ### Connector credentials and provider API keys
 

@@ -1635,12 +1635,6 @@ def next_steps(answers: Answers, target: Path) -> List[str]:
         "     This is the installation: the production Compose shape, with no "
         "source mounts and no test tooling in the image."
     )
-    steps.append(
-        [
-            "Issue tokens for the default keyless connectors (`connector-core` + `dnstwist`) and recreate them:",
-            "     python scripts/bootstrap_connectors.py --apply",
-        ]
-    )
 
     if answers.connectors:
         start.append(

@@ -221,9 +221,8 @@ host around it. Check these before considering an installation production-ready.
    A token pasted into the wrong `CONNECTOR_TOKEN_*` variable looks exactly like a
    connector that is not running.
 6. **Ship audit stdout to an external SIEM / log collector.** The SIEM's copy of
-   that stream is the independent witness outside the host that holds the database.
-   an exported stream against the chain, which is why the two belong in different
-   accounts ([README.md](../README.md#operations)).
+   that stream is the independent witness outside the host that holds the database
+   ([README.md](../README.md#operations)).
 7. **Backups: run, verify, copy off the host, and encrypt them at rest.** Encryption is
    the operator's responsibility and the archive contains the audit table and the
    encrypted settings ([backup-restore.md](backup-restore.md)).

@@ -376,7 +376,7 @@ backup-verify:
 #   make restore FILE=backups/opendrp-20260913T041500Z.dump
 restore:
 	@test -n "$(FILE)" || (echo "Usage: make restore FILE=<dump>  (CONFIRM_RESTORE=yes is demanded by the script)" && exit 2)
-	$(COMPOSE) run --rm -e CONFIRM_RESTORE -e RESTORE_SKIP_SAFETY_COPY backup \
+	BACKUP_REPORTS_MOUNT_MODE=rw $(COMPOSE) run --rm -e CONFIRM_RESTORE -e RESTORE_SKIP_SAFETY_COPY backup \
 		sh /backup-scripts/restore.sh /backups/$(notdir $(FILE))
 
 # --- Audit integrity ----------------------------------------------------------

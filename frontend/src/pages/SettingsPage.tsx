@@ -651,19 +651,20 @@ export default function SettingsPage() {
                     <div className="space-y-2">
                       {heldRecipients.data!.items.map((r) => (
                         <div
-                          key={r.recipient_key}
+                          key={r.key}
                           className="flex flex-wrap items-center justify-between gap-2 text-xs"
                         >
                           <span className="font-mono">
-                            {r.channel ?? "channel"} · {r.recipient_key.slice(0, 12)}…
+                            {(r.channels?.length ? r.channels.join(", ") : "channel")} ·{" "}
+                            {r.key.slice(0, 12)}… ({r.state})
                             {r.last_error ? ` — ${r.last_error}` : ""}
                           </span>
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={releaseRecipientMut.isPending}
-                            onClick={() => releaseRecipientMut.mutate(r.recipient_key)}
+                            disabled={!r.releasable || releaseRecipientMut.isPending}
+                            onClick={() => releaseRecipientMut.mutate(r.key)}
                           >
                             Release hold
                           </Button>
@@ -678,17 +679,19 @@ export default function SettingsPage() {
                       <thead className="bg-muted/50 text-left text-muted-foreground">
                         <tr>
                           <th className="px-3 py-2 font-medium">Channel</th>
-                          <th className="px-3 py-2 font-medium">Threat</th>
+                          <th className="px-3 py-2 font-medium">Parts</th>
                           <th className="px-3 py-2 font-medium">Status</th>
                           <th className="px-3 py-2 font-medium">Attempts</th>
                           <th className="px-3 py-2 font-medium">Error</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {queue.data.items.slice(0, 20).map((it: any) => (
+                        {queue.data.items.slice(0, 20).map((it) => (
                           <tr key={it.id}>
                             <td className="px-3 py-1.5 font-medium">{it.channel}</td>
-                            <td className="px-3 py-1.5">{it.threat_type}</td>
+                            <td className="px-3 py-1.5">
+                              {it.acknowledged_parts}/{it.parts}
+                            </td>
                             <td className="px-3 py-1.5">
                               <Badge variant="outline">{it.status}</Badge>
                             </td>
@@ -731,7 +734,7 @@ export default function SettingsPage() {
         />
       ) : (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+          <form onSubmit={form.handleSubmit(onSubmit, onFormInvalid)} className="space-y-6">
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">

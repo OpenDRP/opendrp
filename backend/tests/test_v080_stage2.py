@@ -27,6 +27,7 @@ async def test_alert_service_send_system_notification_dispatches_enabled_channel
     row = SystemSettings(
         email_alerts_enabled=True,
         telegram_alerts_enabled=True,
+        telegram_chat_ids=["-1001234567"],
         webhook_alerts_enabled=True,
         webhook_format="slack",
     )
@@ -51,6 +52,7 @@ async def test_alert_service_send_system_notification_dispatches_enabled_channel
     assert res == {"email": True, "telegram": True, "webhook": True}
     mock_email.assert_awaited_once()
     mock_tg.assert_awaited_once()
+    assert mock_tg.await_args.kwargs.get("chat_id") == "-1001234567"
     mock_wh.assert_awaited_once()
 
     # Channel failures are isolated so one broken channel does not block others
@@ -202,6 +204,15 @@ async def test_retention_prunes_old_terminal_jobs_and_observations(db_session, m
         last_seen_at=old_ts,
         created_at=old_ts,
     )
+    live_dns = DNSObservation(
+        observation_key="dns-live-1",
+        observation_type="a_record",
+        subject="live.example.com",
+        source="dns-resolver",
+        first_seen_at=old_ts,
+        last_seen_at=recent_ts,
+        created_at=old_ts,
+    )
     old_src = SourceObservation(
         module="dns",
         source="dns-rdap",
@@ -212,7 +223,7 @@ async def test_retention_prunes_old_terminal_jobs_and_observations(db_session, m
         last_seen_at=old_ts,
         created_at=old_ts,
     )
-    db_session.add_all([old_done_job, old_running_job, recent_done_job, old_dns, old_src])
+    db_session.add_all([old_done_job, old_running_job, recent_done_job, old_dns, live_dns, old_src])
     await db_session.commit()
 
     monkeypatch.setattr(settings, "JOBS_RETENTION_DAYS", 90)
@@ -224,6 +235,7 @@ async def test_retention_prunes_old_terminal_jobs_and_observations(db_session, m
     assert res[SourceObservation.__tablename__].deleted_rows == 1
     assert await db_session.get(Job, old_running_job.id) is not None
     assert await db_session.get(Job, recent_done_job.id) is not None
+    assert await db_session.get(DNSObservation, live_dns.id) is not None
 
 
 @pytest.mark.asyncio
@@ -240,6 +252,21 @@ async def test_alerts_health_includes_webhook_channel(client, db_session, auth_h
     assert channels["webhook"]["enabled"] is True
     assert channels["webhook"]["configured"] is True
     assert channels["webhook"]["health"] == "healthy"
+    assert channels["webhook"]["probe_state"] == "skipped"
+
+    # Dashboard overview must validate the same AlertChannelHealth schema cleanly.
+    dash_resp = await client.get("/api/v1/dashboard/overview", headers=auth_headers_admin)
+    assert dash_resp.status_code == 200
+
+    # Enabled webhook without URL must emit valid 'not_configured' state.
+    row.webhook_url_decrypted = ""
+    await db_session.commit()
+    resp_unconf = await client.get("/api/v1/alerts/health", headers=auth_headers_admin)
+    assert resp_unconf.status_code == 200
+    wh_unconf = {item["channel"]: item for item in resp_unconf.json()["items"]}["webhook"]
+    assert wh_unconf["health"] == "not_configured"
+    dash_unconf = await client.get("/api/v1/dashboard/overview", headers=auth_headers_admin)
+    assert dash_unconf.status_code == 200
 
 
 @pytest.mark.asyncio

@@ -420,6 +420,8 @@ jobs:
         run: docker compose -f docker-compose.yml config --quiet
       - name: Validate the two-replica shape
         run: docker compose -f docker-compose.yml -f docker-compose.replicas.yml config --quiet
+      - name: Validate the Caddy TLS overlay shape
+        run: docker compose -f docker-compose.yml -f docker-compose.tls.yml config --quiet
       - name: Validate that two API replicas are possible
         # `config` alone would not notice a `container_name` or a published port
         # creeping back into the production file: both parse fine, and both make
