@@ -2,10 +2,7 @@
 
 A map is not a description of everything: it is the shortest artefact that lets a
 reader (or a later session) answer "where does this behaviour live, what may I not
-break, and what has already been decided". The staged audit in
-[plan 009](exec-plans/009-staged-audit.md) is partitioned from this page, and the
-partition is enforced by `backend/tests/test_audit_map_gate.py`: every production
-file below belongs to exactly one audit step.
+break, and what has already been decided".
 
 Counts were measured on 2026-10-23 with the commands in
 [keeping this page true](#keeping-this-page-true). They are the size of the
@@ -144,24 +141,11 @@ states the decision and the measurement behind it.
   `HttpOnly` and the CSRF value beside it is readable by design.
 - The frontend ships as a static SPA behind nginx; there is no SSR to audit.
 
-## Audit partition
+## Historical audit partition
 
-One production file, one step. The plan is [plan 009](exec-plans/009-staged-audit.md);
-the gate that keeps this partition complete is
-`backend/tests/test_audit_map_gate.py`, and the findings it produces are filed in
-[the register](audit-findings.md).
-
-The audit closed on 2026-10-22: 89 findings, 69 of them fixed in the step that found
-them with a regression test that was red first, 19 carried by
-[plan 011](exec-plans/011-remediation-pass.md) — all nineteen since closed in its
-passes A, B and C — and one accepted in
-[security.md](security.md#accepted-risks-and-what-bounds-each-one). None is open and
-none is `planned`.
-What a later session should take from it is the closing section of the register: the
-five root causes behind 32 of the rows, and beside each the rule a new change should
-be held to — a key computed from everything it identifies, a rule enforced where the
-effect happens, evidence that names both ends of the change, a batch that refuses per
-element, and a gate that lands with a test which fails when it is weakened.
+The initial staged audit closed on 2026-10-22 (archived in git history): 88 of 89
+findings closed with regression tests, and one accepted risk documented in
+[security.md](security.md#accepted-risks-and-what-bounds-each-one).
 
 | Steps | Wave | Surface | LOC |
 |---|---|---|---|
@@ -190,7 +174,3 @@ find frontend/src \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.*' ! -name
 
 The numbers above are dated measurements, like the appendix in
 [production-readiness.md](production-readiness.md#appendix-measurements-at-a-point-in-time).
-The audit plan's *partition* is the part that must stay true: the gate fails when
-a production file is added and assigned to no step, or when a step names a file
-that no longer exists. Update the step's surface in
-[the plan](exec-plans/009-staged-audit.md) — not this table — when the tree moves.

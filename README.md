@@ -1102,9 +1102,8 @@ to.
 - [docs/configuration.md](docs/configuration.md) — configuration ownership, defaults and recreate requirements;
 - [docs/description.md](docs/description.md) — the implementer's reference: module internals, the matching rule and its measurements, the connector protocol, and the authentication and session design;
 - [docs/production-readiness.md](docs/production-readiness.md) — measured current status, gated coverage thresholds, known limitations;
-- [docs/project-map.md](docs/project-map.md) — the code map: layers, trust boundaries, measured sizes, and the partition the staged audit follows;
-- [docs/audit-findings.md](docs/audit-findings.md) — the staged audit's register: severity, the evidence a finding needs, and what has been fixed, planned or accepted;
-- [docs/upgrading.md](docs/upgrading.md) — upgrade and rollback procedure, destructive migrations, secret rotation, two-replica deployments;
+- [docs/project-map.md](docs/project-map.md) — the code map: layers, trust boundaries, and measured sizes;
+- [docs/upgrading.md](docs/upgrading.md) — upgrade and rollback procedure, destructive migrations, secret rotation;
 - [docs/backup-restore.md](docs/backup-restore.md) — what is backed up, how to verify a restore, what is not in the dump;
 - [docs/api.md](docs/api.md) — the route inventory: method, path and required role;
 - [docs/security.md](docs/security.md) — the security model: what is enforced, what the operator must verify, and the accepted risks;
@@ -1112,7 +1111,6 @@ to.
 - [docs/dns-security.md](docs/dns-security.md) — the optional DNS Security workers and their provider configuration;
 - [docs/source-intelligence.md](docs/source-intelligence.md) — the passive-intelligence workers: setup, accounts, quotas and limits;
 - [docs/db.sql](docs/db.sql) — reference schema;
-- [docs/exec-plans/README.md](docs/exec-plans/README.md) — the refactoring plans: one measured step each, with its acceptance criteria and progress log;
 - [connectors/README.md](connectors/README.md) — writing a connector;
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, what a change should contain, security rules;
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release;
