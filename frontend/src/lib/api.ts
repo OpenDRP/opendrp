@@ -632,6 +632,19 @@ export const endpoints = {
   listAuditLogs: (params: QueryParams) =>
     api.get<Paginated<AuditLogRow>>("/audit/logs", { params }).then((r) => r.data),
   alertQueue: () => api.get<AlertQueueSummary>("/alerts/queue").then((r) => r.data),
+  alertRecipients: () =>
+    api
+      .get<{
+        items: Array<{
+          recipient_key: string;
+          channel?: string;
+          hold_until?: string | null;
+          last_error?: string | null;
+        }>;
+      }>("/alerts/recipients")
+      .then((r) => r.data),
+  releaseAlertRecipient: (key: string) =>
+    api.post(`/alerts/recipients/${encodeURIComponent(key)}/release`).then((r) => r.data),
   listAuditActions: () => api.get<AuditActionsCatalog>("/audit/actions").then((r) => r.data),
   getSettings: () => api.get<SystemSettings>("/settings").then((r) => r.data),
   getRuntimeConfiguration: () =>

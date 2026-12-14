@@ -478,6 +478,14 @@ export default function SettingsPage() {
     saveMut.mutate(settingsPayload(v));
   };
 
+  const onFormInvalid = () => {
+    toast({
+      variant: "destructive",
+      title: "Fix form validation errors first",
+      description: "One or more settings fields have invalid values. Review highlighted fields before testing.",
+    });
+  };
+
   const validateTelegramFromForm = form.handleSubmit(async (v) => {
     try {
       await saveMut.mutateAsync(settingsPayload(v));
@@ -485,7 +493,7 @@ export default function SettingsPage() {
     } catch {
       // Mutation handlers present the error; retain the form for correction.
     }
-  });
+  }, onFormInvalid);
 
   const testTelegramFromForm = form.handleSubmit(async (v) => {
     // The test endpoint reads encrypted settings from the database. Persist the
@@ -499,7 +507,7 @@ export default function SettingsPage() {
       // The mutation already presents the actionable error through its onError
       // handler. Do not leak a rejected promise from the form submit event.
     }
-  });
+  }, onFormInvalid);
 
   const testWebhookMut = useMutation({
     mutationFn: () => endpoints.sendTestWebhook(),
@@ -524,7 +532,7 @@ export default function SettingsPage() {
     } catch {
       // Errors surfaced by mutation handlers.
     }
-  });
+  }, onFormInvalid);
 
   const testEmailFromForm = form.handleSubmit(async (v) => {
     // The test endpoint reads the encrypted SMTP settings from the database.
@@ -537,7 +545,29 @@ export default function SettingsPage() {
       // The mutation already presents the actionable error through its onError
       // handler. Do not leak a rejected promise from the form submit event.
     }
+  }, onFormInvalid);
+
+  const heldRecipients = useQuery({
+    queryKey: ["alert-recipients"],
+    queryFn: () =>
+      typeof endpoints.alertRecipients === "function"
+        ? endpoints.alertRecipients()
+        : Promise.resolve({ items: [] }),
+    retry: false,
   });
+
+  const releaseRecipientMut = useMutation({
+    mutationFn: (key: string) => endpoints.releaseAlertRecipient(key),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["alert-recipients"] });
+      qc.invalidateQueries({ queryKey: ["alert-queue"] });
+      toast({ title: "Recipient hold released", description: "Pending alert deliveries can now resume." });
+    },
+    onError: (e: unknown) =>
+      toast({ variant: "destructive", title: "Release failed", description: describeApiError(e) }),
+  });
+
+  const [sectionFilter, setSectionFilter] = useState<"all" | "queue" | "suppression" | "config">("all");
 
   return (
     <div className="space-y-6">
@@ -556,7 +586,28 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {runtimeConfig && (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
+        {(
+          [
+            ["all", "All sections"],
+            ["config", "Connectors, Channels & SMTP"],
+            ["queue", "Alert Queue & Holds"],
+            ["suppression", "Suppression Rules"],
+          ] as const
+        ).map(([id, label]) => (
+          <Button
+            key={id}
+            type="button"
+            size="sm"
+            variant={sectionFilter === id ? "default" : "outline"}
+            onClick={() => setSectionFilter(id)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+
+      {runtimeConfig && (sectionFilter === "all" || sectionFilter === "config") && (
         <Card className="border-dashed">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Applied runtime configuration</CardTitle>
@@ -575,9 +626,95 @@ export default function SettingsPage() {
         </Card>
       )}
 
-      <Card><CardHeader><CardTitle className="text-base">Alert delivery queue</CardTitle></CardHeader><CardContent>{queue.data ? <><p>{Object.entries(queue.data.counts).map(([status, count]) => `${status}: ${count}`).join(" · ") || "No queued deliveries"}</p><p className="text-sm text-muted-foreground">Provider acceptance is not human receipt. Ambiguous deliveries require operator reconciliation and are not replayed automatically.</p><details><summary>Recent delivery diagnostics</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(queue.data.items, null, 2)}</pre></details></> : <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>}</CardContent></Card>
+      {(sectionFilter === "all" || sectionFilter === "queue") && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Alert delivery queue</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {queue.data ? (
+              <>
+                <p className="text-sm font-medium">
+                  {Object.entries(queue.data.counts)
+                    .map(([status, count]) => `${status}: ${count}`)
+                    .join(" · ") || "No queued deliveries"}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Provider acceptance is not human receipt. Ambiguous deliveries require operator
+                  reconciliation and are not replayed automatically.
+                </p>
+                {(heldRecipients.data?.items?.length ?? 0) > 0 && (
+                  <div className="space-y-2 rounded-md border p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Held recipients ({heldRecipients.data?.items?.length})
+                    </p>
+                    <div className="space-y-2">
+                      {heldRecipients.data!.items.map((r) => (
+                        <div
+                          key={r.recipient_key}
+                          className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-mono">
+                            {r.channel ?? "channel"} · {r.recipient_key.slice(0, 12)}…
+                            {r.last_error ? ` — ${r.last_error}` : ""}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={releaseRecipientMut.isPending}
+                            onClick={() => releaseRecipientMut.mutate(r.recipient_key)}
+                          >
+                            Release hold
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {queue.data.items.length > 0 && (
+                  <div className="overflow-x-auto rounded-md border">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/50 text-left text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">Channel</th>
+                          <th className="px-3 py-2 font-medium">Threat</th>
+                          <th className="px-3 py-2 font-medium">Status</th>
+                          <th className="px-3 py-2 font-medium">Attempts</th>
+                          <th className="px-3 py-2 font-medium">Error</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {queue.data.items.slice(0, 20).map((it: any) => (
+                          <tr key={it.id}>
+                            <td className="px-3 py-1.5 font-medium">{it.channel}</td>
+                            <td className="px-3 py-1.5">{it.threat_type}</td>
+                            <td className="px-3 py-1.5">
+                              <Badge variant="outline">{it.status}</Badge>
+                            </td>
+                            <td className="px-3 py-1.5">{it.attempts}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground max-w-xs truncate">
+                              {it.last_error || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p>{queue.isError ? "Queue status unavailable" : "Loading queue…"}</p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-      <SuppressionRulesPanel canEdit={true} />
+      {(sectionFilter === "all" || sectionFilter === "suppression") && (
+        <SuppressionRulesPanel canEdit={true} />
+      )}
+
+      <div className={sectionFilter === "all" || sectionFilter === "config" ? "" : "hidden"}>
 
       {isLoading ? (
         <div className="grid gap-4">
@@ -1101,6 +1238,7 @@ export default function SettingsPage() {
           </form>
         </Form>
       )}
+      </div>
 
       <ConfirmDialog
         open={revokingConnector !== null}

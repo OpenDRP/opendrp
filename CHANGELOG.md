@@ -11,6 +11,27 @@ with it.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- **Automatic HTTPS Overlay for SMB (`docker-compose.tls.yml`)**: Added optional Caddy + Let's Encrypt overlay (`docker-compose.tls.yml` + `docker/caddy/Caddyfile`) for single-host SMB deployments without an external reverse proxy.
+- **Proactive Platform Self-Monitoring**: Added `AlertService.send_system_notification()` and `check_platform_health_alerts` (scheduled every 15 minutes with per-issue Redis cooldown deduplication via `SELF_MONITORING_ALERTS_ENABLED` / `SELF_MONITORING_COOLDOWN_SECONDS`) to proactively notify configured channels when enabled connectors go silent, provider credentials fail, or alert deliveries stall.
+- **Zero-Key Infostealer Monitoring Out of the Box**: Bundled keyless `breaches-hudsonrock` as the 7th default worker inside `connector-core` (`CONNECTOR_TOKEN_HUDSONROCK`).
+- **Webhook Channel Health on Dashboard**: Added `webhook` (Slack / Teams / Discord / Generic JSON) status and delivery queue summary to `GET /api/v1/alerts/health` and `DashboardPage`.
+- **Bounded Operational Table Retention**: Extended `run_retention_sweep` with `purge_operational_history()` pruning old terminal `jobs` (`JOBS_RETENTION_DAYS=90`) and aged `dns_security_observations` / `source_observations` (`OBSERVATIONS_RETENTION_DAYS=180`).
+- **Settings Section Filter & Held Recipients Recovery UI**: Added section filter tabs, a structured Alert Delivery Queue table, Held Recipients reconciliation (`Release hold` button), and form validation error toasts on channel test buttons in `SettingsPage.tsx`.
+
+### Fixed
+
+- **OIDC SSO Authorization URL Bug (`P0`)**: Fixed `build_oidc_authorization_url()` in `oidc_service.py` to unpack `(auth_endpoint, _)` from `await _validate_outbound_url_async(...)` instead of formatting a 2-tuple into the redirect URL or blocking the event loop on DNS; added `oidc_service.py` to `check_critical_coverage.py`.
+- **Day-0 Connector Bootstrapping (`P0`)**: `scripts/bootstrap_connectors.py` and `connectors/core/main.py` now treat `.env.example` `REPLACE_WITH_*` placeholders as unset tokens; switched connector containers from `restart: on-failure:10` to `restart: unless-stopped`; synced `setup.py`, `Makefile`, `README.md`, and `docs/deployment.md` with `connector-core`.
+- **Reverse-Proxy Forwarding & Rate-Limit Isolation**: Preserved upstream `X-Forwarded-Proto` via `map` in `docker/nginx/default.conf` and included `${OPENDRP_EDGE_SUBNET}` in `frontend`'s `TRUSTED_PROXY_IPS`.
+- **Backup UID, Report Restore & Demo DB Pool**: Switched `backup` container from hardcoded `1000:1000` to `${OPENDRP_UID:-1000}:${OPENDRP_GID:-1000}` + `read_only: true`, added optional report-archive restoration in `scripts/restore.sh` and `pre-restore-*.dump` pruning in `scripts/backup.sh`, and raised `max_connections=80` in `docker-compose.demo.yml`.
+- **Celery Head-of-Line Blocking & Stale Lease Recovery**: Switched `celery-worker` from `-P solo` to `--pool=prefork --concurrency=${REPORT_WORKER_CONCURRENCY:-2} --max-tasks-per-child=200` and added periodic `_recover_stale_connector_jobs()` on the 1-minute scheduler tick.
+- **Weekly Executive Digest & Quick-Start Onboarding**: Wired `send_weekly_executive_digest` to notify enabled alert channels and mark failed renders as `failed`; made Quick-Start Monitoring reachable after initial password/MFA setup when `assets.total === 0` (plus a `Quick-Start` button on `AssetsPage`) and enabled automatic initial scan queueing via `POST /api/v1/assets/quick-onboard`.
+- **Dependabot & Docs Hygiene**: Added all 17 connector Dockerfiles to `.github/dependabot.yml` and removed leftover `AUDIT_CHAIN_KEYS` prose fragments from `docs/upgrading.md` and `docs/security.md`.
+
 ## [0.7.4] - 2026-12-13
 
 ### Security
