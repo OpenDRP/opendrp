@@ -183,7 +183,7 @@ async def test_takedown_rdap_follows_ssrf_checked_redirect_and_liveness_resolves
     mock_client.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("app.core.outbound.ensure_allowed", return_value=("https://rdap.db.ripe.net/ip/193.0.6.139", ("193.0.6.139",))),
+        patch("app.core.outbound.resolve_addresses", return_value=("193.0.6.139",)),
         patch("app.services.takedown_service.httpx.AsyncClient", return_value=mock_client),
     ):
         info = await takedown_service.lookup_ip_rdap("193.0.6.139")
@@ -192,7 +192,7 @@ async def test_takedown_rdap_follows_ssrf_checked_redirect_and_liveness_resolves
     assert info.hosting_org == "RIPE-NCC-NET"
     assert info.hosting_abuse_email == "abuse@ripe.net"
 
-    # Liveness check auto-resolves NXDOMAIN open takedown
+    # Liveness check keeps transient EAI_AGAIN live and auto-resolves EAI_NONAME
     phish = PhishingDomain(
         phishing_domain="dead-phish.invalid",
         matched_asset="acme.com",
@@ -202,7 +202,20 @@ async def test_takedown_rdap_follows_ssrf_checked_redirect_and_liveness_resolves
     db_session.add(phish)
     await db_session.commit()
 
-    with patch("socket.getaddrinfo", side_effect=socket.gaierror(-2, "Name or service not known")):
+    with patch(
+        "socket.getaddrinfo",
+        side_effect=socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution"),
+    ):
+        res_transient = await takedown_service.check_open_takedown_liveness(db_session)
+    assert res_transient["checked"] == 1
+    assert res_transient["resolved"] == 0
+    await db_session.refresh(phish)
+    assert phish.status == "takedown_requested"
+
+    with patch(
+        "socket.getaddrinfo",
+        side_effect=socket.gaierror(socket.EAI_NONAME, "Name or service not known"),
+    ):
         res = await takedown_service.check_open_takedown_liveness(db_session)
 
     assert res["checked"] == 1

@@ -151,9 +151,6 @@ updates:
       - /connectors/base
       - /connectors/dns_security
       - /connectors/dnstwist
-      - /connectors/exposure_endpoints
-      - /connectors/hibp
-      - /connectors/intelligence
       - /connectors/shodan
       - /connectors/telegram_intel
     schedule:

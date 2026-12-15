@@ -597,6 +597,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - reports_store:/workspace/reports_store
+      - ./backups:/backups:ro
     dns:
       - "${OPENDRP_DNS_PRIMARY:-8.8.8.8}"
       - "${OPENDRP_DNS_SECONDARY:-1.1.1.1}"
@@ -706,6 +707,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=16m
     volumes:
       - reports_store:/workspace/reports_store
+      - ./backups:/backups:ro
     dns:
       - "${OPENDRP_DNS_PRIMARY:-8.8.8.8}"
       - "${OPENDRP_DNS_SECONDARY:-1.1.1.1}"
@@ -1003,7 +1005,7 @@ services:
         VITE_CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-}
         # The release the bundle announces. Pinned alongside the image tag in
         # release.yml, so an instance built from a tag reports that tag.
-        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.9.0}
+        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.9.1}
     container_name: opendrp-frontend
     restart: unless-stopped
     mem_limit: 256m

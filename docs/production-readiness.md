@@ -134,6 +134,10 @@ holds every file and each threshold below is still read from it.
 | `app/core/request_rate_limit.py` | 80% |
 | `app/api/deps.py` | 85% |
 | `app/api/v1/routers/auth.py` | 85% |
+| `app/api/v1/routers/auth_common.py` | 80% |
+| `app/api/v1/routers/auth_mfa.py` | 80% |
+| `app/api/v1/routers/auth_oidc.py` | 75% |
+| `app/api/v1/routers/auth_sessions.py` | 80% |
 | `app/services/oidc_service.py` | 75% |
 | `app/services/connector_credentials.py` | 80% |
 | `app/services/ingestion_service.py` | 85% |

@@ -11,6 +11,15 @@ with it.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-14
+
+### Fixed
+
+- **Takedown IP RDAP Lookup (`OutboundBlocked`)**: Fixed `lookup_ip_rdap()` in `backend/app/services/takedown_service.py` to pass `urlsplit(url).hostname` instead of the full URL to `ensure_allowed(..., strict=True)`, restoring global IANA/RIPE/APNIC/ARIN RDAP hosting/abuse enrichment in takedown kits, and updated unit tests to exercise real `ensure_allowed()` hostname validation.
+- **Takedown Liveness DNS Precision**: Narrowed `check_open_takedown_liveness()` so transient DNS resolver errors (`EAI_AGAIN`) no longer falsely auto-close open phishing takedowns; only definitive `NXDOMAIN` (`EAI_NONAME`/`EAI_NODATA`) transitions status to `taken_down`.
+- **Backup Freshness Self-Monitoring Mount**: Mounted `./backups:/backups:ro` in `celery-worker` / `celery-beat` (`docker-compose.yml`) so the >26h backup staleness check in `check_platform_health_alerts` works out of the box in default Compose deployments.
+- **Auth Submodule Coverage & Orphaned Connector Lockfiles**: Added the 4 split auth submodules (`auth_common.py`, `auth_mfa.py`, `auth_oidc.py`, `auth_sessions.py`) to `backend/scripts/check_critical_coverage.py` and `docs/production-readiness.md`, and removed 3 orphaned connector lockfiles (`connectors/hibp/requirements.txt`, `connectors/exposure_endpoints/requirements.txt`, `connectors/intelligence/requirements.txt`) plus their stale Dependabot entries.
+
 ## [0.9.0] - 2026-12-14
 
 ### Added
