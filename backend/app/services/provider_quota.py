@@ -100,6 +100,36 @@ def validate_policy(config: dict) -> None:
             raise ValueError(f"{key} must be an integer {low}..{high}")
 
 
+def _account_limits(policy: dict) -> tuple[int, int]:
+    rpm = int(policy.get("requests_per_minute", LIMITS["requests_per_minute"][2]))
+    ceiling = policy.get("requests_per_minute_ceiling")
+    if ceiling is not None:
+        rpm = min(rpm, int(ceiling))
+    return rpm, int(policy.get("daily_budget", LIMITS["daily_budget"][2]))
+
+
+async def budget_exhausted(account_id: uuid.UUID, policy: dict) -> bool:
+    """Read the two shared windows without reserving a provider request.
+
+    This is a queue optimisation. The atomic reservation immediately before
+    each call remains mandatory, including when a read fails or workers race.
+    """
+    client = RateLimiter._get_client()
+    if client is None:
+        return False
+    rpm, daily = _account_limits(policy)
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    for suffix, window, limit in (("minute", 60000, rpm), ("day", _DAY_WINDOW_MS, daily)):
+        key = f"provider-quota:account:{account_id}:{suffix}"
+        try:
+            count = await client.zcount(key, now - window + 1, now)
+        except Exception:
+            return False
+        if count >= limit:
+            return True
+    return False
+
+
 async def reserve(
     db: AsyncSession, caller: Connector, bucket: str, *, job: Job
 ) -> dict:
@@ -132,6 +162,7 @@ async def reserve(
     account = await db.get(SourceAccount, queued_account_id)
     if (
         account is None
+        or queued_account_id != caller.source_account_id
         or account.source_id != caller.provider
         or (account.policy or {}).get("approved") is not True
     ):
@@ -158,13 +189,7 @@ async def reserve(
     validate_policy(account.policy)
     # Account approval is a live kill switch, but approved quotas are frozen
     # into each queued job so edits affect future scans only.
-    rpm = int(policy.get("requests_per_minute", 10))
-    daily = int(policy.get("daily_budget", 100))
-    # A ceiling the connector declares about its provider's API lowers the
-    # account's window; it never raises it, because the account is the approval.
-    ceiling = policy.get("requests_per_minute_ceiling")
-    if ceiling is not None:
-        rpm = min(rpm, int(ceiling))
+    rpm, daily = _account_limits(policy)
     operations = set((caller.readiness or {}).get("operations") or [])
     if bucket not in operations:
         raise HTTPException(400, "Unsupported operation bucket")

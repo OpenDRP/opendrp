@@ -47,79 +47,76 @@ log() {
     echo "[backup] $*"
 }
 
-run_once() {
-    mkdir -p "$BACKUP_DIR"
-    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-    dump="$BACKUP_DIR/opendrp-${stamp}.dump"
+umask 077
+. "$(dirname "$0")/backup_set.sh"
 
-    log "dumping database '${PGDATABASE}' from ${PGHOST}:${PGPORT} to ${dump}"
-    # --format=custom keeps compression and allows a selective restore;
-    # --no-owner because the restoring instance may use different role names.
-    if ! pg_dump --format=custom --no-owner --file="$dump" "$PGDATABASE"; then
-        log "FAILED: pg_dump exited non-zero; removing the partial file ${dump}"
-        rm -f "$dump"
-        return 1
+run_once() (
+    mkdir -p "$BACKUP_DIR" || exit 1
+    if [ ! -e "$BACKUP_DIR/.monitor-start" ]; then touch "$BACKUP_DIR/.monitor-start" || exit 1; fi
+    case "$BACKUP_KEEP" in ''|*[!0-9]*) exit 1 ;; esac
+    [ "$BACKUP_KEEP" -gt 0 ] || exit 1
+    case "$BACKUP_REPORTS" in 0|1) ;; *) exit 1 ;; esac
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)-v1"
+    stage="$BACKUP_DIR/.building-$stamp"
+    mkdir "$stage" || exit 1
+    trap 'rm -f "$stage/db" "$stage/reports" "$stage/manifest" "$stage/link" "$stage/id" "$stage/before" "$stage/after"; rmdir "$stage"' EXIT
+    dump="$BACKUP_DIR/opendrp-$stamp.dump"
+    archive="$BACKUP_DIR/reports-$stamp.tgz"
+    manifest="$BACKUP_DIR/opendrp-$stamp.manifest"
+    [ ! -e "$dump" ] && [ ! -e "$manifest" ] || exit 1
+
+    if [ "$BACKUP_REPORTS" = 1 ]; then
+        completed_reports "$PGDATABASE" > "$stage/before" || exit 1
     fi
-
-    # The whole point of a backup is the restore. A file that pg_restore cannot
-    # even read its table of contents from is not a backup, and finding that out
-    # during an incident is the worst possible time.
-    if ! pg_restore --list "$dump" >/dev/null 2>&1; then
-        log "FAILED: ${dump} is not a readable archive; left in place for inspection"
-        return 1
-    fi
-
-    if [ "$BACKUP_REPORTS" = "1" ]; then
+    pg_dump --format=custom --no-owner --file="$stage/db" "$PGDATABASE" || exit 1
+    pg_restore --list "$stage/db" >/dev/null || exit 1
+    revision="$(psql -XAt -v ON_ERROR_STOP=1 -d "$PGDATABASE" -c 'SELECT version_num FROM alembic_version')" || exit 1
+    [ -n "$revision" ] || { log "FAILED: migration revision missing"; exit 1; }
+    database="$(file_record "$stage/db")" || exit 1
+    reports=none
+    if [ "$BACKUP_REPORTS" = 1 ]; then
         if [ ! -d "$REPORTS_DIR" ]; then
-            # A store that is not there is not a failed dump, but it is not the
-            # backup the runbook describes either, and the difference has to be
-            # visible: the pass used to say nothing at all and end with "done".
-            # On an installation this means the volume did not mount where
-            # REPORTS_DIR points.
-            log "WARNING: ${REPORTS_DIR} is not a directory, so the report store is NOT in this backup; the database dump is unaffected. See docs/backup-restore.md."
-        else
-            reports_archive="$BACKUP_DIR/reports-${stamp}.tgz"
-            # `-C` + a relative name keeps the archive free of the source path, so
-            # it can be extracted anywhere. The single top-level entry is the
-            # basename of REPORTS_DIR — `reports` on both Compose file sets — and
-            # the runbook's extraction commands depend on that name.
-            if ! tar -czf "$reports_archive" -C "$(dirname "$REPORTS_DIR")" "$(basename "$REPORTS_DIR")" 2>/dev/null; then
-                rm -f "$reports_archive"
-                log "WARNING: could not archive ${REPORTS_DIR}; the database dump is unaffected"
-            elif listing="$(tar -tzf "$reports_archive" 2>/dev/null)"; then
-                # The same rule as the dump's `pg_restore --list`: an archive that
-                # cannot be read back is not a backup. Caught here, at the moment
-                # it is written, rather than in a restore during an incident.
-                entries="$(printf '%s\n' "$listing" | wc -l | tr -d ' ')"
-                log "archived the report store to ${reports_archive} (${entries} entries, readable)"
-            else
-                log "FAILED: ${reports_archive} cannot be listed, so the report store is not in this backup"
-                return 1
-            fi
+            log "FAILED: report store is NOT in this backup. See docs/backup-restore.md."
+            exit 1
         fi
+        # A file that changes while tar reads it must not yield a successful pass.
+        if ! tar -czf "$stage/reports" -C "$(dirname "$REPORTS_DIR")" "$(basename "$REPORTS_DIR")" ||
+           ! tar -tzf "$stage/reports" >/dev/null; then
+            log "FAILED: cannot archive or read back report store"
+            exit 1
+        fi
+        completed_reports "$PGDATABASE" > "$stage/after" || exit 1
+        if ! cmp -s "$stage/before" "$stage/after"; then
+            log "FAILED: completed reports changed during backup. Retry in a quiet window."
+            exit 1
+        fi
+        match_reports "$REPORTS_DIR" "$stage/after" || exit 1
+        reports="$(file_record "$stage/reports")" || exit 1
     fi
-
-    # `latest.dump` is a convenience for restore, not an extra copy: it is a
-    # hard link when the filesystem allows one and a copy otherwise.
-    rm -f "$BACKUP_DIR/latest.dump"
-    ln "$dump" "$BACKUP_DIR/latest.dump" 2>/dev/null || cp "$dump" "$BACKUP_DIR/latest.dump"
-
+    printf 'id=%s\nversion=%s\nrevision=%s\ndatabase=%s\nreports=%s\n' \
+        "$stamp" "${OPENDRP_VERSION:-unknown}" "$revision" "$database" "$reports" > "$stage/manifest" || exit 1
+    printf '%s\n' "$stamp" > "$stage/id" || exit 1
+    ln "$stage/db" "$stage/link" 2>/dev/null || cp "$stage/db" "$stage/link" || exit 1
+    if [ "$BACKUP_REPORTS" = 1 ]; then mv "$stage/reports" "$archive" || exit 1; fi
+    mv "$stage/db" "$dump" || exit 1
+    mv "$stage/manifest" "$manifest" || exit 1
+    mv -f "$stage/link" "$BACKUP_DIR/latest.dump" || exit 1
+    # The sole authoritative pointer changes last, on the same filesystem.
+    mv -f "$stage/id" "$BACKUP_DIR/latest.id" || exit 1
     rotate
-    log "done: ${dump}"
-    return 0
-}
+    log "done: $dump"
+)
 
 rotate() {
-    # Keep the newest BACKUP_KEEP dumps (and their report archives). Sorted by
-    # name: the timestamp format sorts lexicographically in time order. Word
-    # splitting over `ls` is safe here because this script generates every
-    # filename and none of them contains whitespace.
-    kept=0
-    for file in $(ls -1r "$BACKUP_DIR"/opendrp-*.dump 2>/dev/null); do
+    # Always retain the set we just published, even if the clock went back.
+    kept=1
+    printf '%s\n' "$BACKUP_DIR"/opendrp-*.dump | LC_ALL=C sort -r | while IFS= read -r file; do
+        [ -f "$file" ] && [ "$file" != "$dump" ] || continue
+        case "$file" in *-v1.dump) [ -s "${file%.dump}.manifest" ] || continue ;; esac
         kept=$((kept + 1))
         if [ "$kept" -gt "$BACKUP_KEEP" ]; then
             log "pruning ${file}"
-            rm -f "$file"
+            rm -f "$file" "${file%.dump}.manifest"
             stamp="${file##*/opendrp-}"
             rm -f "$BACKUP_DIR/reports-${stamp%.dump}.tgz"
         fi
@@ -127,7 +124,8 @@ rotate() {
 
     # Also bound pre-restore safety copies so repeated restores do not fill disk.
     safety_kept=0
-    for sfile in $(ls -1r "$BACKUP_DIR"/pre-restore-*.dump 2>/dev/null); do
+    printf '%s\n' "$BACKUP_DIR"/pre-restore-*.dump | LC_ALL=C sort -r | while IFS= read -r sfile; do
+        [ -f "$sfile" ] || continue
         safety_kept=$((safety_kept + 1))
         if [ "$safety_kept" -gt 5 ]; then
             log "pruning old safety copy ${sfile}"

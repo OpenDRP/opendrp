@@ -532,6 +532,11 @@ class DNSTwistConnector(ConnectorBase):
             "skipped": skips or None,
             "status": "partial" if errors or skips or truncated else "success",
         }
+        # Only acknowledge the exact setup target after the entire scan
+        # completed without errors, truncation or skipped fuzzers.
+        target = work.get("params", {}).get("primary_domain")
+        if target and target in domains and summary["status"] == "success":
+            summary["checked_domain"] = target
         # Findings were already submitted in batches inside run_domain. Readiness
         # last, so the row reflects this run rather than only the startup state.
         await self.report_readiness()

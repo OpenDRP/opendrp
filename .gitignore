@@ -62,6 +62,10 @@ credentials/
 # These are reproducible records for the team that owns the repository, not
 # committed product docs. Put anything you would not publish in the handbook here.
 docs/internal/
+docs/exec-plans/
+HANDOFF.md
+EXECPLAN.md
+PILOT.md
 
 # Celery Beat persistent schedule
 celerybeat-schedule

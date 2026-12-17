@@ -1,9 +1,24 @@
 import base64
 import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Any, List
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+def maintenance_window(raw: str) -> tuple[datetime, datetime] | None:
+    """Parse a single, explicitly bounded UTC interval for planned downtime."""
+    if not raw:
+        return None
+    try:
+        start, end = (datetime.strptime(part, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+                      for part in raw.split("/"))
+    except ValueError as exc:
+        raise ValueError("Use two UTC timestamps, YYYY-MM-DDTHH:MMZ/YYYY-MM-DDTHH:MMZ") from exc
+    if not timedelta(0) < end - start <= timedelta(days=1):
+        raise ValueError("Maintenance must end after it starts and last at most 24 hours")
+    return start, end
+
 
 _DEFAULT_JWT_SECRET = "change-me-in-production-please-very-long-key"
 _DEFAULT_ENCRYPTION_KEY = "Z0FBQUFBQm1hbmRvbV9rZXlfZm9yX2ZlbmNyeXB0aW9uXzMyYnl0ZXM="
@@ -198,6 +213,7 @@ class Settings(BaseSettings):
     # When true (recommended for single-tenant SMB deployments), keyed provider
     # connectors with configured credentials auto-create and approve a default
     # SourceAccount with safe rate limits instead of blocking until manual UI approval.
+    # Accepted for older installation files. Admission always requires operator approval.
     AUTO_APPROVE_PROVIDER_ACCOUNTS: bool = Field(default=False)
     # Keys that may still *decrypt* stored values but no longer encrypt:
     # comma-separated, newest first, and empty outside a rotation. Together with
@@ -248,6 +264,8 @@ class Settings(BaseSettings):
     # alert channels when a connector goes silent, alert deliveries stall, or
     # a provider credential fails, with per-issue cooldown deduplication.
     SELF_MONITORING_ALERTS_ENABLED: bool = True
+    COLLECTION_MAINTENANCE_UTC: str = ""
+    COLLECTION_GRACE_MINUTES: int = Field(default=60, ge=10, le=10080)
     SELF_MONITORING_COOLDOWN_SECONDS: int = Field(default=21600, ge=300, le=604800)
     # The phishing module's alert budget (WI-07): a candidate's confidence score
     # decides how loudly the channel reports it. At or above the direct threshold
@@ -470,6 +488,12 @@ class Settings(BaseSettings):
             if item.strip()
         )
         return keys
+
+    @field_validator("COLLECTION_MAINTENANCE_UTC")
+    @classmethod
+    def _check_maintenance(cls, value: str) -> str:
+        maintenance_window(value)
+        return value
 
     @field_validator("REQUIRE_MFA_ROLES")
     @classmethod

@@ -760,7 +760,19 @@ async def test_an_unbound_worker_reserves_nothing(monkeypatch):
     assert plane.reservations == []
 
 
-async def test_a_refused_reservation_stops_the_scan_and_names_the_reason(monkeypatch):
+async def test_missing_account_on_a_modern_lease_sends_no_request(monkeypatch):
+    connector = make_connector(monkeypatch)
+    hold_a_lease(connector)
+    plane = install_transport(monkeypatch, lambda request: pytest.fail("Unexpected provider request"))
+    _, summary = await connector.run_scan({
+        "job_id": "job-1", "params": {"source_account_id": None, "domains": ["site.example"]},
+    })
+    assert summary == {"status": "skipped", "skipped": "provider_account_missing"}
+    assert not plane.reservations
+
+
+@pytest.mark.parametrize("key_in_core", [True, False])
+async def test_a_refused_reservation_stops_the_scan_and_names_the_reason(monkeypatch, key_in_core):
     """Exhausted, revoked or disabled: the account's answer ends the scan."""
     connector = make_connector(monkeypatch)
     hold_a_lease(connector)
@@ -769,14 +781,14 @@ async def test_a_refused_reservation_stops_the_scan_and_names_the_reason(monkeyp
         monkeypatch,
         lambda request: asked.append(request.url.path) or httpx.Response(404),
         control=ControlPlane(
-            credential={"configured": True, "api_key": "core-key"},
+            credential={"configured": True, "api_key": "core-key"} if key_in_core else {"configured": False},
             reservation_status=403,
         ),
     )
     connector.submit_findings = AsyncMock(side_effect=lambda job_id, batch: {"accepted": len(batch)})
 
     _, summary = await connector.run_scan(
-        {"job_id": "job-1", "params": {"emails": ["user@example.com"], "domains": []}}
+        {"job_id": "job-1", "params": {"source_account_id": "assigned", "emails": ["user@example.com"], "domains": []}}
     )
 
     assert asked == [], "a provider request was sent after the budget refused one"

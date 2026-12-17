@@ -39,6 +39,8 @@ class TestIssue:
         connector = await ConnectorService(cli_db).get_by_name("connector-hibp")
         assert connector.connector_type == "breaches"
         assert connector.has_token is True
+        assert connector.last_seen_at is None
+        assert not ConnectorService.is_online(connector)
         # Only the digest is stored: the printed value is the operator's copy.
         printed = out.split("CONNECTOR_TOKEN_HIBP=", 1)[1].splitlines()[0].strip()
         assert connector.token_hash == hash_token(printed)

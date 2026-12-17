@@ -86,6 +86,15 @@ if [ -n "${PSQL_SILENT:-}" ]; then
 fi
 for arg in "$@"; do
     case "$arg" in
+        *file_path*)
+            if [ -n "${REPORT_FINISHES:-}" ] && [ -f published ]; then
+                echo generated.pdf
+            else
+                echo "${FIXTURE_PDF:-}"
+            fi
+            touch published ;;
+        *pg_stat_activity*) echo 0 ;;
+        *version_num*) echo 0001_initial_schema ;;
         *information_schema*) printf '12|2|1\\n' ;;
     esac
 done
@@ -188,7 +197,7 @@ def _newest(directory: Path, pattern: str) -> Path | None:
 
 def _backup(tmp_path: Path, *, store: str, tar: str | None = None, reports: str = "1"):
     backups = tmp_path / "backups"
-    backups.mkdir()
+    backups.mkdir(exist_ok=True)
     tools = _tools(tmp_path / "tools", tar=tar)
     result = _run(
         _BACKUP,
@@ -261,12 +270,40 @@ def test_the_report_store_is_archived_under_the_entry_the_runbook_names(tmp_path
     assert "reports/report.pdf" in names, names
 
 
+def test_rotation_retains_previous_complete_set_and_skips_abandoned_dump(tmp_path: Path) -> None:
+    _store(tmp_path / "reports", "report.pdf")
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    for day in range(1, 6):
+        name = f"2020010{day}T000000Z-v1"
+        for template in ("opendrp-{}.dump", "opendrp-{}.manifest", "reports-{}.tgz"):
+            (backups / template.format(name)).write_bytes(b"previous")
+    (backups / "opendrp-20220101T000000Z-v1.dump").write_bytes(b"incomplete")
+    result, _ = _backup(tmp_path, store="reports")
+    assert result.returncode == 0, result.stderr
+    assert len(list(backups.glob("*.manifest"))) == 5
+    assert (backups / "reports-20200102T000000Z-v1.tgz").exists()
+    assert not (backups / "reports-20200101T000000Z-v1.tgz").exists()
+
+
+def test_failed_pass_preserves_last_pointer(tmp_path: Path) -> None:
+    _store(tmp_path / "reports", "report.pdf")
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    (backups / "latest.id").write_text("20200101T000000Z-v1")
+    (backups / "latest.dump").write_bytes(b"previous")
+    result, _ = _backup(tmp_path, store="reports", tar=_BAD_TAR)
+    assert result.returncode != 0
+    assert (backups / "latest.id").read_text() == "20200101T000000Z-v1"
+    assert (backups / "latest.dump").read_bytes() == b"previous"
+
+
 def test_a_store_that_is_not_mounted_is_named_in_the_run(tmp_path: Path) -> None:
     """The dump is still good, but the run must not read as a full backup."""
     result, backups = _backup(tmp_path, store="not-mounted")
 
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _newest(backups, "opendrp-*.dump") is not None
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert not (backups / "latest.dump").exists()
     assert _newest(backups, "reports-*.tgz") is None
     output = result.stdout + result.stderr
     assert "report store is NOT in this backup" in output, output
@@ -356,7 +393,7 @@ def test_an_archive_rooted_elsewhere_than_the_store_is_refused(tmp_path: Path) -
 
 
 def test_a_database_only_backup_says_the_store_was_not_in_it(tmp_path: Path) -> None:
-    result, _ = _verify(tmp_path, archive_name=None)
+    result, _ = _verify(tmp_path, archive_name=None, REQUIRE_REPORT_ARCHIVE="0")
 
     assert result.returncode == 0, result.stdout + result.stderr
     output = result.stdout + result.stderr
@@ -371,12 +408,54 @@ def test_requiring_the_archive_fails_when_a_backup_has_none(tmp_path: Path) -> N
     assert "REQUIRE_REPORT_ARCHIVE" in (result.stdout + result.stderr)
 
 
-def test_the_archive_is_found_beside_latest_dump(tmp_path: Path) -> None:
-    """`make backup-verify` passes no argument, so the dump is `latest.dump`."""
-    result, _ = _verify(tmp_path, dump_name="latest.dump")
+def test_verify_never_drops_an_existing_database(tmp_path: Path) -> None:
+    result, _ = _verify(tmp_path, SCRATCH_DB="existing_fixture", PGDATABASE="existing_fixture")
+    assert result.returncode != 0
+    assert "scratch database name" in result.stdout
 
+
+def test_latest_without_identity_cannot_pick_an_arbitrary_archive(tmp_path: Path) -> None:
+    result, _ = _verify(tmp_path, dump_name="latest.dump")
+    assert result.returncode != 0
+
+
+def test_manifest_matches_and_bad_archive_fails_before_restore(tmp_path: Path) -> None:
+    _store(tmp_path / "reports", "report.pdf")
+    result, backups = _backup(tmp_path, store="reports")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _ARCHIVE_NAME in result.stdout + result.stderr
+    stamp = (backups / "latest.id").read_text().strip()
+    assert (backups / f"opendrp-{stamp}.manifest").exists()
+    variables = {"BACKUP_DIR": "backups", "REPORTS_DIR": "reports", "PGUSER": "opendrp",
+                 "PGPASSWORD": "fixture", "PGHOST": "127.0.0.1"}
+    tools = tmp_path / "tools"
+    check = _run(_VERIFY, tools, cwd=tmp_path, variables=variables)
+    assert check.returncode == 0, check.stdout + check.stderr
+    (backups / f"reports-{stamp}.tgz").write_bytes(b"broken")
+    check = _run(_VERIFY, tools, cwd=tmp_path, variables=variables)
+    assert check.returncode != 0
+    assert "scratch database" not in check.stdout
+
+
+@pytest.mark.parametrize("damage", ["dump", "manifest", "pointer", "reports"])
+def test_invalid_set_stops_restore_before_database_access(tmp_path: Path, damage: str) -> None:
+    _store(tmp_path / "reports", "report.pdf")
+    result, backups = _backup(tmp_path, store="reports")
+    assert result.returncode == 0
+    stamp = (backups / "latest.id").read_text().strip()
+    if damage == "reports":
+        (backups / f"reports-{stamp}.tgz").unlink()
+    elif damage == "pointer":
+        (backups / "latest.id").write_text(_STAMP)
+    else:
+        (backups / f"opendrp-{stamp}.{damage}").write_bytes(b"broken")
+    variables = {
+        "BACKUP_DIR": "backups", "REPORTS_DIR": "reports", "PGUSER": "opendrp",
+        "PGPASSWORD": "fixture", "PGHOST": "127.0.0.1", "PGDATABASE": "fixture",
+        "CONFIRM_RESTORE": "yes",
+    }
+    check = _run(_ROOT / "scripts" / "restore.sh", tmp_path / "tools", cwd=tmp_path, variables=variables)
+    assert check.returncode != 0
+    assert "validation failed before restore" in check.stderr
 
 
 def test_the_database_checks_still_decide_the_result(tmp_path: Path) -> None:
@@ -385,3 +464,54 @@ def test_the_database_checks_still_decide_the_result(tmp_path: Path) -> None:
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert "schema is incomplete" in (result.stdout + result.stderr)
+
+
+def test_verify_matches_all_completed_reports_to_the_restored_store(tmp_path: Path) -> None:
+    result, _ = _verify(tmp_path, FIXTURE_PDF="missing.pdf")
+    assert result.returncode != 0
+    assert "completed report" in result.stdout
+
+
+def test_backup_does_not_publish_with_missing_completed_pdf(tmp_path: Path, monkeypatch) -> None:
+    _store(tmp_path / "reports", "other.pdf")
+    monkeypatch.setenv("FIXTURE_PDF", "missing.pdf")
+    result, backups = _backup(tmp_path, store="reports")
+    assert result.returncode != 0
+    assert not (backups / "latest.id").exists()
+
+
+def test_verify_compares_actual_schema_revision_with_manifest(tmp_path: Path) -> None:
+    _store(tmp_path / "reports", "report.pdf")
+    result, backups = _backup(tmp_path, store="reports")
+    assert result.returncode == 0
+    manifest = next(backups.glob("*.manifest"))
+    manifest.write_text(manifest.read_text().replace("0001_initial_schema", "wrong_revision"), newline="\n")
+    result = _run(_VERIFY, tmp_path / "tools", cwd=tmp_path,
+                  variables={"PGUSER": "opendrp", "PGPASSWORD": "fixture", "BACKUP_DIR": "backups"})
+    assert result.returncode != 0
+    assert "revision" in result.stdout
+
+
+def test_report_finishing_during_backup_rejects_the_pass(tmp_path: Path, monkeypatch) -> None:
+    _store(tmp_path / "reports", "generated.pdf")
+    monkeypatch.setenv("REPORT_FINISHES", "1")
+    result, backups = _backup(tmp_path, store="reports")
+    assert result.returncode != 0
+    assert "completed reports changed" in result.stdout
+    assert not (backups / "latest.id").exists()
+
+
+def test_mismatched_pdf_blocks_restore_before_target_change(tmp_path: Path) -> None:
+    _store(tmp_path / "reports", "other.pdf")
+    result, backups = _backup(tmp_path, store="reports")
+    assert result.returncode == 0
+    variables = {
+        "BACKUP_DIR": "backups", "REPORTS_DIR": "reports", "PGUSER": "opendrp",
+        "PGPASSWORD": "fixture", "PGDATABASE": "fixture", "CONFIRM_RESTORE": "yes",
+        "FIXTURE_PDF": "missing.pdf",
+    }
+    result = _run(_ROOT / "scripts" / "restore.sh", tmp_path / "tools", cwd=tmp_path, variables=variables)
+    assert result.returncode != 0
+    assert "scratch verification failed" in result.stderr
+    assert not list(backups.glob("pre-restore-*"))
+    assert "dropping and recreating" not in result.stdout

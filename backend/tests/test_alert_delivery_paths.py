@@ -565,7 +565,8 @@ class _FailingSmtp:
     phase = "send"
 
     def __init__(self, *_args, **_kwargs) -> None:
-        pass
+        if _FailingSmtp.phase == "connect":
+            raise _FailingSmtp.error
 
     def __enter__(self) -> "_FailingSmtp":
         return self
@@ -645,6 +646,17 @@ class TestSmtpFailureClassification:
         failing_smtp.error = smtplib.SMTPResponseException(421, b"try again later")
         with pytest.raises(AlertDeliveryTransientError, match="SMTP 421"):
             await _send(service, monkeypatch)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["plain", "starttls", "ssl"])
+    async def test_connection_refused_only_retries_before_send(self, service, failing_smtp, monkeypatch, mode):
+        failing_smtp.error = ConnectionRefusedError()
+        failing_smtp.phase = "connect"
+        with pytest.raises(AlertDeliveryTransientError, match="smtp connection refused"):
+            await _send(service, monkeypatch, smtp_security_mode=mode)
+        failing_smtp.phase = "send"
+        with pytest.raises(AlertDeliveryAmbiguousError):
+            await _send(service, monkeypatch, smtp_security_mode=mode)
 
     @pytest.mark.asyncio
     async def test_a_lost_connection_is_ambiguous_not_retried(self, service, failing_smtp, monkeypatch):

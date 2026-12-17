@@ -148,7 +148,7 @@ def test_bootstrap_connectors_treats_placeholder_tokens_as_unset(tmp_path: Path)
     )
 
     def _fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if cmd[:3] == ["docker", "compose", "exec"]:
+        if "exec" in cmd:
             env_var = cmd[-1]
             return subprocess.CompletedProcess(
                 cmd, 0, stdout=f"  {env_var}=issued-{env_var}\n", stderr=""

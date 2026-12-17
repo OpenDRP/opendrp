@@ -25,6 +25,7 @@ from app.services.asset_service import AssetService, asset_type_value
 from app.core.exceptions import ConflictException
 from app.core.manual_rate_limit import SCOPE_ASSETS, enforce_manual_rate_limit
 from app.services.connector_service import ConnectorService
+from app.services.quick_setup import MODULES, latest_setup
 
 router = APIRouter(tags=["Source inventory"])
 
@@ -167,13 +168,23 @@ class PhishingEvidenceResponse(BaseModel):
     response_model=ScanStartResponse,
     response_model_exclude_none=True,
 )
-async def scan(module_id: str, request: Request, db: AsyncSession = Depends(get_db), user=Depends(require_analyse)):
+async def scan(module_id: str, request: Request, db: AsyncSession = Depends(get_db),
+               user=Depends(require_analyse), connector: str | None = Query(None, pattern="^[a-z0-9][a-z0-9-]{0,99}$"),
+               setup_id: uuid.UUID | None = None):
     # The queued Job rows and the event that says the scan was requested are one
     # commit: a scan nobody asked for in the trail must not exist.
+    params = {"trigger": "manual"}
+    details: dict = {}
+    if setup_id:
+        setup = await latest_setup(db, user.id)
+        if setup.get("operation") != str(setup_id) or module_id not in MODULES:
+            raise HTTPException(404, "Setup no longer available")
+        params.update(setup_id=str(setup_id), primary_domain=setup["primary_domain"])
+        details = {"operation": str(setup_id), "module": module_id, "target": connector}
     result = await ConnectorService(db).enqueue_ready_sources(
-        connector_type=module_id, created_by=user.id, title=f"{module_id} scan",
-        params={"trigger": "manual"},
-        audit={"action": "source.scan.queued", "user_id": user.id, "ip_address": extract_ip(request)},
+        connector_type=module_id, connector_name=connector, created_by=user.id, title=f"{module_id} scan",
+        params=params,
+        audit={"action": "source.scan.queued", "details": details, "user_id": user.id, "ip_address": extract_ip(request)},
     )
     if not result["job_ids"]:
         raise HTTPException(409, result)

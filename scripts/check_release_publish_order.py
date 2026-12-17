@@ -1,39 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when the release workflow creates a release tag before the scan passes.
-
-The first v0.2.1 release run built the wrong tree (see
-`scripts/check_release_refs.py`), and the order of the steps turned that into a
-publication rather than a red build: `docker/build-push-action` pushed the
-`<version>` and `latest` tags, *then* Trivy read the pushed image and failed. The
-gate stopped the workflow, but an operator pulling `latest` in the meantime got
-the images the gate had just rejected, and only a re-run replaced them.
-
-The order this gate enforces is the one that makes the scan load-bearing:
-
-  * the `build-and-push` job builds once and pushes exactly one tag,
-    `...-candidate` — a tag no Compose file names and no page documents;
-  * Trivy scans that build's **digest**, not a tag, so the thing reviewed is a
-    single immutable manifest;
-  * `<version>` and `latest` are created afterwards, from that digest, by
-    `docker buildx imagetools create` — a manifest copy, so the bytes under the
-    release tags are the bytes the scan read, attestations included;
-  * nothing else in the job pushes a tag: a second `docker push`, a build that
-    pushes a release tag, or a local build that is pushed later all fail here.
-
-Why not build locally (`load: true`), scan, then push? Because the docker
-exporter cannot carry the SBOM and provenance attestations this release promises
-— BuildKit drops them silently — so that shape would trade a documented
-supply-chain property for the ordering. Pushing one candidate tag is the price of
-keeping both.
-
-Usage
------
-    python scripts/check_release_publish_order.py
-    python scripts/check_release_publish_order.py path/to/workflow.yml
-
-Exit codes: 0 the order holds, 1 it does not (each failure is printed with its
-line number), 2 the workflow cannot be read.
-"""
+"""Check the scan, digest handoff, full-stack smoke and promotion order."""
 
 from __future__ import annotations
 
@@ -204,7 +170,34 @@ def validate_release_order(source: str) -> list[str]:
             f"the {_JOB} job must contain exactly one aquasecurity/trivy-action "
             f"step, found {len(scans)}"
         )
-    if not promotions:
+    split = job_body(source, "promote") is not None
+    if split:
+        checks = {
+            "verify-version": ("python scripts/release_set.py ci",),
+            "build-and-push": ("needs: verify-version", "name: scanned-", "steps.build.outputs.digest"),
+            "smoke-published-images": (
+                "needs: [verify-version, build-and-push]", "pattern: scanned-*",
+                "python scripts/release_set.py prepare", "docker-compose.yml:scanned.json",
+                "--no-build --pull never", "/api/v1/ready",
+            ),
+            "promote": (
+                "needs: [verify-version, smoke-published-images]", "needs.smoke-published-images.outputs.digests",
+                "python scripts/release_set.py ci", "python scripts/release_set.py promote",
+            ),
+            "release": ("needs: [verify-version, promote]",),
+        }
+        for name, required in checks.items():
+            text = "\n".join(line for _, line in job_body(source, name) or [] if not line.lstrip().startswith("#"))
+            for fragment in required:
+                if fragment not in text:
+                    failures.append(f"{name}: missing {fragment}")
+            if name != "promote" and "release_set.py promote" in text:
+                failures.append(f"{name}: premature promotion")
+            if _DOCKER_PUSH.search(text) or _IMAGETOOLS.search(text):
+                failures.append(f"{name}: unexpected direct publication")
+        if len(scans) == 1 and not any("name: scanned-" in step.text for step in steps[scans[0] + 1:]):
+            failures.append("digest handoff must follow the scan")
+    elif not promotions:
         failures.append(
             "no step promotes the scanned digest to the release tags "
             "(docker buildx imagetools create)"
@@ -238,6 +231,8 @@ def validate_release_order(source: str) -> list[str]:
                         "not exist before the scan"
                     )
 
+    if len(scans) == len(builds) == 1 and scans[0] <= builds[0]:
+        failures.append("scan must follow the build")
     scan_index = scans[0] if len(scans) == 1 else None
     if scan_index is not None:
         scan = steps[scan_index]

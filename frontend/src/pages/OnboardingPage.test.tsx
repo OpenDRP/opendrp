@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  postMock,
+  scanMock,
+  latestMock,
   meMock,
   mfaSetupMock,
   mfaEnableMock,
@@ -11,6 +14,9 @@ const {
   toastMock,
   navigateMock,
 } = vi.hoisted(() => ({
+  postMock: vi.fn(),
+  scanMock: vi.fn(),
+  latestMock: vi.fn(),
   meMock: vi.fn(),
   mfaSetupMock: vi.fn(),
   mfaEnableMock: vi.fn(),
@@ -20,7 +26,10 @@ const {
 }));
 
 vi.mock("@/lib/api", () => ({
+  api: { post: postMock },
   endpoints: {
+    scanModule: scanMock,
+    latestSetup: latestMock,
     me: meMock,
     mfaSetup: mfaSetupMock,
     mfaEnable: mfaEnableMock,
@@ -50,8 +59,7 @@ vi.mock("@/store/auth", () => ({
 
 import OnboardingPage from "@/pages/OnboardingPage";
 
-function renderPage() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={queryClient}>
       <OnboardingPage />
@@ -71,6 +79,9 @@ const baseUser = {
 
 describe("OnboardingPage", () => {
   beforeEach(() => {
+    latestMock.mockReset().mockResolvedValue({ scan_results: [] });
+    postMock.mockReset();
+    scanMock.mockReset();
     meMock.mockReset();
     mfaSetupMock.mockReset();
     mfaEnableMock.mockReset();
@@ -86,6 +97,61 @@ describe("OnboardingPage", () => {
     storeState.setSession.mockImplementation((data: any) => {
       storeState.user = data.user;
     });
+  });
+
+  it("shows coverage gaps and retries only the unavailable source", async () => {
+    storeState.user = baseUser;
+    meMock.mockResolvedValue(baseUser);
+    postMock.mockResolvedValue({ data: { setup_id: "setup-one", queued_jobs: [], scan_results: [
+      { module: "dns", connector: "dns-rdap", status: "offline", job_ids: [] },
+    ] } });
+    scanMock.mockResolvedValue({ job_ids: ["one"], sources: [{ connector: "dns-rdap", status: "queued" }] });
+    const user = userEvent.setup();
+    const client = new QueryClient();
+    const page = renderPage(client);
+    await user.type(await screen.findByLabelText("Primary company domain"), "site.example");
+    await user.click(screen.getByRole("button", { name: "Start Monitoring" }));
+    expect(await screen.findByText(/No initial scans queued/)).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalled();
+    page.unmount();
+    latestMock.mockResolvedValue({ setup_id: "setup-one", primary_domain: "site.example", scan_results: [
+      { module: "dns", connector: "dns-rdap", status: "offline", job_ids: [] },
+    ] });
+    renderPage();
+    expect(await screen.findByText(/Last setup for site.example/)).toBeInTheDocument();
+    expect(postMock).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Retry dns-rdap" }));
+    expect(scanMock).toHaveBeenCalledWith("dns", "dns-rdap", "setup-one");
+    expect(await screen.findByText("Initial scans queued.")).toBeInTheDocument();
+  });
+
+  it("only reports domain coverage from explicit job evidence on a fresh page", async () => {
+    storeState.user = baseUser;
+    meMock.mockResolvedValue(baseUser);
+    latestMock.mockResolvedValue({ setup_id: "setup-one", primary_domain: "site.example", scan_results: [
+      { module: "dns", connector: "dns-rdap", status: "queued", job_status: "success", coverage: "unknown" },
+      { module: "phishing", connector: "worker", status: "queued", job_status: "success", coverage: "checked" },
+    ] });
+    renderPage();
+    expect(await screen.findByText("Domain checked by this source")).toBeInTheDocument();
+    expect(screen.getByText("Domain coverage unknown")).toBeInTheDocument();
+    expect(postMock).not.toHaveBeenCalled();
+    expect(scanMock).not.toHaveBeenCalled();
+  });
+
+  it("saves without starting scans when the operator opts out", async () => {
+    storeState.user = baseUser;
+    meMock.mockResolvedValue(baseUser);
+    postMock.mockResolvedValue({data: { primary_domain: "site.example",
+      scan_results: [{ module: "dns", status: "skipped", job_ids: [] }] }});
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(await screen.findByLabelText("Primary company domain"), "site.example");
+    await user.click(screen.getByLabelText("Start initial scans for new assets"));
+    await user.click(screen.getByRole("button", { name: "Save assets" }));
+    expect(await screen.findByText(/You chose to save assets only/)).toBeInTheDocument();
+    expect(postMock).toHaveBeenCalledWith("/assets/quick-onboard", expect.objectContaining({trigger_initial_scan: false}));
+    expect(scanMock).not.toHaveBeenCalled();
   });
 
   it("asks for the account's own password and adopts the rotated session", async () => {

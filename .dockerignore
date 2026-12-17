@@ -5,6 +5,14 @@
 AGENTS.md
 **/AGENTS.md
 
+docs/internal/
+docs/exec-plans/
+**/HANDOFF.md
+**/EXECPLAN.md
+**/PILOT.md
+**/STAND.md
+**/local_pilot.py
+
 # Environment secrets
 .env
 .env.*
@@ -29,12 +37,19 @@ backend/__pycache__/
 backend/.pytest_cache/
 backend/.deps/
 backend/.coverage
+**/.coverage.*
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.log
+**/*.ndjson
+**/*.sqlite3
 **/__pycache__/
 **/*.py[cod]
 *.py[cod]
 
 # Node / Frontend
 frontend/node_modules/
+frontend/coverage/
 frontend/dist/
 frontend/dist-ssr/
 frontend/.vite/

@@ -219,3 +219,19 @@ def test_a_refused_preflight_exits_the_process_with_a_fatal_line(
 
     assert raised.value.code == 1
     assert "[FATAL]" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target, truncated, expected", [
+    ("site.example", False, "site.example"), ("different.example", False, None), ("site.example", True, None)
+])
+async def test_setup_evidence_names_only_a_fully_processed_domain(connector, monkeypatch, target, truncated, expected):
+    from unittest.mock import AsyncMock
+
+    run = AsyncMock(return_value=_module.DomainScan(tally=connector._empty_tally(), truncated=truncated))
+    monkeypatch.setattr(connector, "run_domain", run)
+    monkeypatch.setattr(connector, "report_readiness", AsyncMock())
+    _, result = await connector.run_scan({"job_id": "one", "params": {
+        "domains": ["site.example"], "primary_domain": target,
+    }})
+    assert result.get("checked_domain") == expected

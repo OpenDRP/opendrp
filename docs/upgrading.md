@@ -4,30 +4,13 @@ This document is the operator's checklist for moving a running installation to a
 newer release, and for getting back to the previous one. It describes the
 supported procedure, not every possible one.
 
-The short version:
-
-```bash
-# Set OPENDRP_VERSION=0.9.1 in .env, then run the all-in-one SMB upgrade target:
-make upgrade                    # backup -> pull -> prune old images -> up -d -> health
-```
-
-Or step by step for source builds (`make up` builds locally instead of pulling):
-
-```bash
-make backup                     # 1. an upgrade you cannot undo is a migration
-# 2. set OPENDRP_VERSION to the release you are moving to, in .env
-make up                         # 3. build and start; the API migrates itself
-make health                     # 4. confirm the instance and the API answer
-```
-
-The API container applies pending migrations at startup, serialised by a
-PostgreSQL advisory lock (`backend/scripts/migrate.py`), so two replicas starting
-together cannot race. Moving the schema *before* the API starts is still useful
-for a large migration, and is described in step 4 below.
+Plan a maintenance window. Keep the installation closed to users until the
+automated checks and a test notification have succeeded. The API applies
+migrations under a PostgreSQL advisory lock at startup.
 
 ## Versioning and where a version lives
 
-Releases are Git tags of the form `vX.Y.Z`, published as multi-arch images at
+Releases are Git tags of the form `vX.Y.Z`, published as container images at
 `ghcr.io/<owner>/opendrp/<image>:X.Y.Z`, with an SBOM and build provenance
 attached (see `.github/workflows/release.yml`).
 
@@ -50,7 +33,7 @@ compared with the release.
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.8.0
+OPENDRP_VERSION=0.10.0
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always
@@ -60,6 +43,9 @@ building locally. `latest` is a moving target, and "the same version" stops bein
 statement anyone can check. Pin the version.
 
 ## Before you upgrade
+
+Review named accounts in Settings before switching versions. Existing approvals and limits remain in place. Missing or unapproved accounts require explicit approval, even if an old file sets `AUTO_APPROVE_PROVIDER_ACCOUNTS=true`. Existing Hudson Rock tokens remain active on upgrade. New installations must choose `breaches-hudsonrock` explicitly to send domains to Hudson Rock. Disable the worker and remove its token if this transfer is unwanted.
+
 
 **Take a backup, and know that it restores.** An upgrade is the one operation
 where the previous state is not recoverable from the repository, because the
@@ -93,88 +79,50 @@ python setup.py --check
 It reports settings the template defines and your file does not mention (each
 with a default), keys your file has that the template never documents (a typo is
 silent otherwise), any value still holding a placeholder, and the production
-rules the application enforces at startup — the Fernet key's shape, the audit
-chain key, the cookie flag, the subnet nesting. `--repair` then fills exactly the
+rules the application enforces at startup — the Fernet key's shape, the cookie flag, the subnet nesting. `--repair` then fills exactly the
 empties and placeholders, leaving every value that already works alone.
 
 ## The upgrade
 
-### 1. Stop the writers
+1. Before changing files, record the current application version, image IDs
+   (`docker compose images`), profiles, TLS overlay, schema revision and backup
+   ID. Save the source revision, Compose files, encrypted configuration and
+   secrets separately. Verify an independent off-host copy. Compare a test PDF
+   digest, asset and finding counts, non-default schedules, provider approvals
+   and connector token prefixes before and after the change.
+2. Stop incoming writes, drain pending jobs and deliveries, and close external
+   access. Keep PostgreSQL and Redis running. Start with a healthy installation.
+   Keep the original project name, volumes and profiles. Use the new maintenance
+   scripts and set the target version in `.env`. For an unpublished build set
+   a distinct local image prefix, e.g. `OPENDRP_IMAGE_PREFIX=local/opendrp`.
+3. Run **one** command from the project root. For a source build use
+   `python scripts/upgrade.py --build`. For an available published version use
+   `make upgrade`. Do not pull an unpublished version.
 
-```bash
-docker compose down
-```
+The command compares configured services with running services, includes a
+running Caddy overlay, prepares application images, stops writers and scheduled
+backups, and checks the database for unfinished jobs, reports and deliveries.
+If the queue has not drained, migration stops. Resume the unchanged version
+under maintenance, reconcile outstanding work and repeat the checks.
 
-Not strictly required for every release, but it removes the window in which an
-old worker writes rows that a new schema cannot represent. For a small
-installation the downtime is seconds; for a two-replica deployment this is the
-step that makes the migration a single, unambiguous event.
+The command saves a full snapshot labelled with the original version under
+`backups/pre-upgrade/`. It verifies the exact timestamped set before starting
+the new version and prints the verified dump path. Regular scheduled backups
+rotate separately. The pre-upgrade directory has its own rotation on subsequent
+upgrades using the same `BACKUP_KEEP` count. Keep the verified set off-host.
 
-### 2. Set the target version
+The command keeps existing images and data services. It waits up to five minutes
+per startup group and checks API version, database, Redis and audit readiness
+before starting workers. Worker and Beat health checks and a fresh heartbeat
+from each enabled connector with a token are required. A disabled standalone
+dnstwist container stays stopped. A final API version and readiness check runs
+after restoring the selected profiles and TLS. No tokens are reissued.
 
-```dotenv
-OPENDRP_VERSION=0.8.0
-```
-
-### 3. Start the new images
-
-An installation that runs published images moves to them first:
-
-```bash
-docker compose -f docker-compose.yml pull
-```
-
-A source installation builds the images from the tree instead. This checkout is
-one: 0.9.1 declares its version, and the images a `pull` would fetch for it come
-from the release run on tag `v0.9.1`, so `make up` is what builds and starts the
-stack here.
-
-```bash
-docker compose -f docker-compose.yml build
-```
-
-Then start the stack, either way:
-
-```bash
-docker compose -f docker-compose.yml up -d
-```
-
-The API container runs `python -m scripts.migrate` before it serves a request:
-that script takes a PostgreSQL advisory lock, runs `alembic upgrade head`, and
-releases it, so two replicas starting at the same instant serialise instead of
-both deciding the same migration is pending. Nothing else is needed for an
-ordinary upgrade.
-
-### 4. Moving the schema ahead of the API (optional, for large migrations)
-
-For a migration that rewrites a lot of rows it is worth applying it while the old
-API is still running and the new one is not yet started, so the window in which
-the API is unavailable is not sized by the migration. After the pull or the build
-above and before `up`:
-
-```bash
-docker compose -f docker-compose.yml run --rm backend python -m scripts.migrate
-```
-
-Then confirm and start:
-
-```bash
-docker compose -f docker-compose.yml run --rm backend alembic current   # the new head
-make up
-make health                                                             # API + container status
-```
-
-If a migration fails, stop here and restore rather than improvising:
-`CONFIRM_RESTORE=yes make restore FILE=backups/<dump>`. A partially applied
-migration is a state neither release supports.
-
-### 5. Verify the instance
-
-- `GET /api/v1/health` reports the version you intended (`jq .version`).
-- Sign in, open **Dashboard**, and confirm one connector reports a recent
-  heartbeat (**Settings → Connectors**).
-- The audit page shows new records — which also confirms the audit writer, the
-  most load-bearing table in the schema, survived the upgrade.
+After the checks, sign in through the usual HTTPS address. Compare the saved
+values and verify a scheduled job and exactly one test delivery at a controlled
+receiver. Do not reopen on a failed check. Keep the pre-upgrade copy outside
+automatic retention. Test both a successful transition and a readiness failure
+on an isolated copy before scheduling production maintenance.
 
 ## The schema and its single revision
 
@@ -319,7 +267,7 @@ connector is named `<module>-<provider>` — `phishing-dnstwist`, `phishing-shod
 `dns-tlsprobe`, `dns-virustotal`, `dns-shodan`, `dns-netlas` — with a `-<task>` suffix where one provider serves
 several sources, as in `exposure-netlas-endpoints`, and the module id is the word
 the job type uses (`dns.rdap`, not `dns_security.rdap`). Compose service names
-follow the label (`connector-phishing-dnstwist`, `connector-dns-rdap`).
+follow the label (`connector-phishing-dnstwist`, `connector-core`).
 
 Each seeded row also carries its earlier label as an alias, and the first alias is
 what the source identity is derived from: a connector image that registers under
@@ -566,30 +514,29 @@ The user API changed with it: the `toggle-active` operation on a user
 
 ## Rolling back
 
-Rolling back is two moves — the images, then the schema — in that order.
+Keep traffic closed. Record the failing phase and sanitized diagnostics.
+If failure occurred before migration and all containers are unchanged, check
+the old configuration and restart the stopped containers. Otherwise:
 
-```bash
-docker compose down
-# set OPENDRP_VERSION back to the previous release in .env
-docker compose up -d
-docker compose exec backend alembic downgrade <target-revision>
-```
-
-Notes:
-
-- The target is the revision the previous release ends at. With a single baseline
-  revision there is nothing between `head` and `base` to step back to, so the
-  schema route and the data route are the same decision: if you are unsure,
-  restore the backup from the first step instead. That is the only path guaranteed
-  to reproduce the previous state exactly, including the data written since the
-  upgrade.
-- A downgrade can be destructive for exactly the same reasons the upgrade was: a
-  revision that adds a column usually drops it in `downgrade()`, and the data it
-  held goes with it. Check the revision's `downgrade()` before relying on it.
-- `0001_initial_schema` is the floor: downgrading below it drops the whole
-  schema. From 0.1.0 the supported way back to an earlier release is the backup.
-- Never run a matching downgrade while workers are writing. Stop the stack first,
-  as above.
+1. Stop every application process including connectors, worker, Beat and
+   backup. Preserve the failed installation and its logs for diagnosis. Retain
+   any changes made since the snapshot separately for manual reconciliation.
+2. Use the saved Compose project, old images by recorded ID, profiles, TLS
+   configuration and keys. Verify schema compatibility before starting the API.
+   If in doubt, restore the exact verified pre-upgrade database and matching
+   reports to isolated clean volumes using [the recovery procedure](backup-restore.md).
+   With the current maintenance scripts, select the exact recorded dump using
+   `CONFIRM_RESTORE=yes make restore FILE=backups/pre-upgrade/opendrp-20260913T041500Z-v1.dump`
+   with your own timestamp. Use the saved application images only after the
+   restored data has passed verification.
+   Never downgrade the baseline to `base`, which drops the schema.
+3. Use a fresh dedicated Redis volume for the restored installation. Keep
+   prior queues isolated. Reconcile pending database jobs and deliveries against
+   receiver records with outbound access blocked before enabling workers.
+4. Repeat the readiness, sign-in, protected-setting, PDF and schedule checks
+   against the original version. Route a synthetic notification to a test sink,
+   confirm one receipt, and only then reopen. Record recovery duration and
+   the latest change recovered.
 
 ## Rotating secrets
 
@@ -700,13 +647,13 @@ cost of those sessions.
   (`PUT /api/v1/connectors/accounts/{account_id}/api-key`), where the ciphertext is
   covered by the `rewrap` above. Rotate them at the provider, update whichever of
   the two holds the key, and recreate the affected connector:
-  `docker compose up -d connector-phishing-shodan`.
+  `docker compose up -d connector-pro`.
 
 Both cases need a *recreate*, not a restart: Compose fixes a container's
 environment when it creates it, so `docker compose restart` keeps the value the
 container started with (the same reason the Compose file's own comments give
 `up -d` rather than `restart`). For a provider-key change in the tooling
-stack, use `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate connector-breaches-hibp connector-phishing-shodan`.
+stack, use `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate connector-pro`.
 
 Connector scan jobs use a lease and active heartbeat. Upgrading or restarting a
 connector can therefore recover an interrupted job automatically. The job is

@@ -318,17 +318,9 @@ is about what the toolchain was allowed to hide rather than about the bug itself
    enum/UUID/JSON column semantics, NULL-unique constraints) is covered by the
    dedicated migration round-trip and the production-integration module, both of
    which require a live database and are therefore separate targets. The
-   advisory-lock migration path is unit-tested for ordering, but its behaviour
-   under two genuinely concurrent containers is only exercised by
-   `make verify-replicas`.
-3. **The two-replica proof is a local scenario, not a CI job.** CI validates the
-   Compose shape (`docker compose -f docker-compose.yml -f
-   docker-compose.replicas.yml config`, plus a check that `container_name` and
-   the published port are still released) because running the full stack twice
-   in the workflow would cost more than the assertion is worth today.
-   `make verify-replicas` performs the real check — login on one replica, token
-   and refresh cookie used against the other, CSRF enforced on the replica that
-   never issued the cookie, and the audit row visible from both.
+   advisory-lock migration path is unit-tested for ordering.
+3. **Deployment scope.** Validate one organization on a single Compose host.
+   A healthy API alone does not establish delivery, collection or recovery.
 4. **CodeQL runs on public repositories, not private forks without GHAS.**
    The workflow is committed and gated on `github.event.repository.private == false`
    (since GitHub Advanced Security is required for private repos). Now that
@@ -446,32 +438,11 @@ is about what the toolchain was allowed to hide rather than about the bug itself
     are deliberately no single-use recovery codes: a second, printable credential
     is its own thing to leak, and the CLI keeps recovery at the same privilege
     level as the database.
-13. **The audit chain detects; it cannot prevent.** An attacker with write access
-    to `drp_audit_logs` *and* read access to the deployment's environment can
-    rewrite history and re-sign it, and the pass will hold. What the chain makes
-    expensive is the case it is meant to cover: an insider with database access
-    only, a `psql` clean-up, a restore of a partial table. The independent witness
-    is the SIEM's copy of the stdout stream, which is why the two are worth keeping
-    in different accounts.
-14. **The chain key is not recoverable, and dropping it is silent.** Retiring a
-    key from `AUDIT_CHAIN_PREVIOUS_KEYS` while entries it signed are still
-    retained makes those entries unverifiable, which is reported as
-    `unknown_key_id` — indistinguishable, to a reader, from a key that was never
-    configured. The rotation procedure in `docs/upgrading.md` keeps both keys in
-    place across the change for exactly this reason.
-15. **A restore moves the chain backwards.** A dump taken before the last entries
-    restores their absence, and a verification afterwards reports the tip as
-    missing until the next entries are written. This is the expected outcome of a
-    restore rather than an incident, but it is not distinguishable from a deletion
-    by the pass alone; the SIEM copy is what separates the two.
-16. **The chain's PostgreSQL path is not covered by the SQLite suite.** The
-    position sequence (`nextval('drp_audit_logs_seq_seq')`) and the
-    transaction-scoped advisory lock around appends are PostgreSQL-only and are
-    therefore exercised by the migration round-trip and `make verify-replicas`,
-    not by `make test-backend` (same caveat as limitation 2). The chain logic
-    itself — the link, the gap detection, the retention watermark, the refusal of
-    an unsigned row and key rotation — is covered by `tests/test_audit_chain.py`
-    on SQLite.
+13. **Audit retention.** Audit events are stored in PostgreSQL and emitted as
+    structured logs. Retain a separate external copy for integrity checks.
+14. **Restoring data.** Check the matching report archive and keys on a clean host.
+15. **Source coverage.** Check completed collections separately from heartbeats.
+16. **Delivery.** Confirm receipt at a controlled mailbox, including duplicate checks.
 17. **The suite is green in one process, and the tests a green run skips are the
     ones this host cannot host.** The whole suite ran once, in a single process, on
     2026-10-23: 3,569 passed, 16 skipped and none failed in 1:38:44. The skips are
@@ -557,9 +528,8 @@ async def main():
 asyncio.run(main())
 PY
 
-# The installation, then the two-replica proof (see limitation 3)
+# The installation
 make up
-ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='...' make verify-replicas
 
 # Frontend
 cd frontend && npm run typecheck && npx vitest run && npm run build

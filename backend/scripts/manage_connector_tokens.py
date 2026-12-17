@@ -77,7 +77,7 @@ async def cmd_issue(name: str, connector_type: str, env_var: str | None) -> None
         if existing is None:
             # Provisioning creates the row: the connector cannot register
             # itself before a credential exists.
-            existing = await svc.register(name=clean, connector_type=connector_type)
+            existing = await svc.register(name=clean, connector_type=connector_type, provisioning=True)
             print(f"[INFO] Registered connector '{clean}' (type={connector_type}).")
         elif existing.connector_type != connector_type:
             print(

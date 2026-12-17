@@ -32,7 +32,16 @@ env/
 
 # Test & Coverage
 .pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.log
+**/*.ndjson
+**/*.sqlite3
+**/*.dump
+**/*.secret
 .coverage
+.coverage.*
+coverage*.json
 htmlcov/
 .tox/
 
@@ -47,3 +56,11 @@ _tmp_*
 # Local reports storage
 reports_store/*.pdf
 !reports_store/.gitkeep
+
+**/HANDOFF.md
+**/EXECPLAN.md
+**/PILOT.md
+**/STAND.md
+**/local_pilot.py
+**/docs/internal/**
+**/docs/exec-plans/**

@@ -1,42 +1,5 @@
-# Release pipeline.
-#
-# A tag is the point where several claims have to become true at once: the code
-# says one version, the images are the ones that version was built from, and an
-# operator pulling `0.2.0` gets bytes somebody can audit. This workflow is what
-# turns `git tag` into that, rather than into a label on a commit.
-#
-# It runs on `v*` tags and does six things, in order:
-#
-#   1. Verifies the tag against `backend/app/__init__.py`. A tag that disagrees
-#      with the code would publish images whose `/api/v1/health` reports a
-#      version no release note describes.
-#   2. Builds every image Compose references and pushes it under one tag only:
-#      `<version>-candidate`, with per-image SBOM and build provenance
-#      attestations. Attestations are what let an operator check *which* workflow
-#      and source revision produced an image without trusting this repository's
-#      word for it.
-#   3. Scans that candidate digest for known vulnerabilities and fails the
-#      release on an unfixed HIGH or CRITICAL finding. Nothing a release is
-#      known by exists yet, so a failed scan publishes no release.
-#   4. Promotes the scanned digest to `<version>` and `latest`. A copy, not a
-#      rebuild: the bytes under the release tags are the bytes the scan read,
-#      attestations included.
-#   5. Pulls the tags it just promoted onto a clean runner, raises the stack from
-#      those images and asserts the API reports the version the tag names. Steps
-#      2-4 prove what the images *are*; only this one proves they *run*.
-#   6. Publishes the GitHub release with the notes taken from `CHANGELOG.md`, so
-#      the curated entry — not a generated commit list — is what a user reads.
-#
-# Steps 2-4 are in that order because they were not. The first v0.2.1 run pushed
-# `<version>` and `latest`, and only then failed on Trivy: the gate stopped the
-# workflow after the publication, so the vulnerable images stayed reachable by
-# `latest` until someone re-ran the release. A gate that runs after the thing it
-# gates is a report, not a gate. `scripts/check_release_publish_order.py` fails
-# CI if a release tag is created before the scan.
-#
-# Actions are pinned to commit SHAs; Dependabot updates them (see
-# .github/dependabot.yml).
-
+# Verify main CI, scan immutable candidates and smoke-test the full set
+# before promoting versioned tags and finally latest.
 name: Release
 
 on:
@@ -56,14 +19,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-opendrp
   cancel-in-progress: false
 
 jobs:
   verify-version:
     name: Tag matches the code
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
+      commit: ${{ steps.version.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
       release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
@@ -83,6 +50,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Require successful main CI for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_set.py ci
       - name: Fail if Compose images are missing from the release matrix
         run: |
           set -euo pipefail
@@ -95,6 +66,8 @@ jobs:
         run: python scripts/check_version_consistency.py
       - id: version
         name: Fail if the tag does not name the code's version
+        env:
+          REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           version=$(python - <<'PY'
@@ -108,7 +81,7 @@ jobs:
           PY
           )
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            release_tag="${{ inputs.release_tag }}"
+            release_tag="${REQUESTED_TAG}"
           else
             release_tag="${GITHUB_REF_NAME}"
           fi
@@ -124,6 +97,7 @@ jobs:
             echo "::error::release tag ${release_tag} does not exist"
             exit 1
           fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
 
@@ -165,6 +139,8 @@ jobs:
           # The images are built from the tagged tree, not from a branch that
           # happens to share the tag's name.
           ref: refs/tags/${{ needs.verify-version.outputs.release_tag }}
+      - name: Refuse a moved tag
+        run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
 
       - name: Compute lower-case image prefix
         id: prefix
@@ -228,43 +204,27 @@ jobs:
           severity: HIGH,CRITICAL
           vuln-type: os,library
 
-      # Two tags per image: the exact release, and `latest`. Compose defaults to
-      # `latest` and pins with OPENDRP_VERSION=<release>, so both are needed —
-      # but the release tag is the one to deploy, and `latest` exists only so an
-      # unpinned `make up` is not a broken reference.
-      #
-      # `imagetools create` copies the manifest instead of rebuilding it, so this
-      # costs one registry call: the layers are already there from the candidate
-      # push, and the attestation manifests travel with the index. It is also the
-      # reason the scan can name a digest at all — the promoted tag and the
-      # scanned digest are the same bytes by construction, not by convention.
-      - name: Promote the scanned digest to the release tags
+      - name: Record only the digest that passed Trivy
         env:
-          IMAGE: ${{ steps.prefix.outputs.value }}/${{ matrix.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
-          VERSION: ${{ needs.verify-version.outputs.version }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create \
-            --tag "${IMAGE}:${VERSION}" \
-            --tag "${IMAGE}:latest" \
-            "${IMAGE}@${DIGEST}"
+        run: printf '%s\n' "$DIGEST" > "${{ matrix.image }}.digest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanned-${{ matrix.image }}
+          path: ${{ matrix.image }}.digest
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
-  # Everything above proves what the published images are: built from the tagged
-  # tree, scanned, and copied to the release tags. None of it proves they start.
-  # v0.2.3 was checked by hand on a workstation — `docker compose pull`, then
-  # `up -d --wait`, then `/api/v1/health` answering with its own version — and
-  # that check is what this job makes automatic. It is also a gate on the notes:
-  # `release` waits for it, so a release is not published for images nobody has
-  # seen run.
   smoke-published-images:
-    name: Start the published images
+    name: Smoke-test scanned candidates
     needs: [verify-version, build-and-push]
     runs-on: ubuntu-latest
-    # Five containers and two datastores on a fresh runner. The manual pass this
-    # replaces reached healthy in about two minutes; the bound is for the step
-    # that stops returning, not for a healthy run.
     timeout-minutes: 25
+    outputs:
+      digests: ${{ steps.prepare.outputs.digests }}
+      images: ${{ steps.prepare.outputs.images }}
+      prefix: ${{ steps.prepare.outputs.prefix }}
     env:
       # The images the release matrix publishes, named once for the whole job: the
       # pull below and the digest guard after it read this list, so a connector
@@ -285,6 +245,8 @@ jobs:
           # job qualifies its own checkout: the smoke has to read the Compose file
           # the release was built from, not one a branch happens to carry.
           ref: refs/tags/${{ needs.verify-version.outputs.release_tag }}
+      - name: Refuse a moved tag
+        run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -316,75 +278,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pull every image the release published
-        # Compose is the list: `config --images` resolves the image of every
-        # service, and `--profile '*'` turns on the profiles the connectors sit
-        # behind (`shodan`, `hibp`, `netlas`, `netlas-endpoints`,
-        # `shodan-endpoints`). Without that wildcard `docker compose pull` fetched
-        # only the six images of the active profiles and said nothing, and the
-        # guard below reported four published images as missing — how this job
-        # failed on its first real run, at 0.2.4. Reading the set from Compose also
-        # means a new connector is covered by the Compose file alone, rather than
-        # by a second list in this workflow that has to be kept in step.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scanned-*
+          merge-multiple: true
+          path: digests
+      - name: Pin every Compose service to its scanned digest
+        id: prepare
+        run: |
+          python scripts/release_set.py prepare
+          echo "images=$RELEASE_IMAGES" >> "$GITHUB_OUTPUT"
+          echo "prefix=$OPENDRP_IMAGE_PREFIX" >> "$GITHUB_OUTPUT"
+          echo "COMPOSE_FILE=docker-compose.yml:scanned.json" >> "$GITHUB_ENV"
+      - name: Pull exact candidate digests including all optional profiles
         run: |
           set -euo pipefail
-          docker compose --profile '*' config --images \
-            | sort -u \
-            | xargs -r -n1 docker pull
-
-      - name: Refuse an image that was built instead of pulled
-        # The smoke has to test the artifact and not the source tree. A locally
-        # built image carries no `RepoDigest` — only a registry can supply one —
-        # so this is what separates "the published image starts" from "an image
-        # with the same name starts". It also catches a name that pulled
-        # successfully while Compose resolved a different one.
-        run: |
-          set -euo pipefail
-          python3 - "${{ needs.verify-version.outputs.version }}" <<'PY'
-          import json, os, subprocess, sys
-
-          version = sys.argv[1]
-          prefix = os.environ["OPENDRP_IMAGE_PREFIX"]
-          images = os.environ["RELEASE_IMAGES"].split()
-          problems = []
-          for image in images:
-              reference = f"{prefix}/{image}:{version}"
-              inspected = subprocess.run(
-                  ["docker", "image", "inspect", reference],
-                  capture_output=True,
-                  text=True,
-              )
-              if inspected.returncode != 0:
-                  problems.append(f"{reference}: not present on this runner")
-                  continue
-              digests = json.loads(inspected.stdout)[0].get("RepoDigests") or []
-              # A `RepoDigests` entry names the repository without the tag
-              # (`ghcr.io/owner/opendrp/backend@sha256:…`), so comparing it with
-              # the tagged reference reports a pulled image as locally built —
-              # which is how this guard first failed against a real 0.2.3 pull.
-              repository = f"{prefix}/{image}@"
-              if not any(digest.startswith(repository) for digest in digests):
-                  problems.append(
-                      f"{reference}: has no registry digest, so it was built locally "
-                      "rather than pulled"
-                  )
-          if problems:
-              sys.exit("\n".join(problems))
-          print(f"smoke: {len(images)} images carry a registry digest at {version}")
-          PY
-
-      - name: Raise the stack from the published images
-        # `--wait` is the assertion: every service named here has a healthcheck,
-        # and Compose exits non-zero when one of them never reports healthy. The
-        # connector containers are deliberately absent — a connector needs a
-        # core-issued token (`docs/deployment.md` step 6) and the provider ones an
-        # API key, so a fresh installation shows them restarting by design. Their
-        # images are pulled and digest-checked above; what is proven here is that
-        # the images an operator starts on their first run do start.
+          docker compose --profile '*' config --images | sort -u | xargs -r -n1 docker pull
+      - name: Start the core from the same manifests without rebuilding
         run: >-
-          docker compose up -d --wait --wait-timeout 600
-          postgres redis backend celery-worker celery-beat
-          frontend
+          docker compose up -d --wait --wait-timeout 600 --no-build --pull never
+          postgres redis backend celery-worker celery-beat frontend
 
       - name: Assert the API reports the version the tag names
         # The failure this catches is a release whose images were built from a
@@ -450,12 +363,40 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  promote:
+    needs: [verify-version, smoke-published-images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.verify-version.outputs.release_tag }}
+      - name: Refuse a moved tag
+        run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Recheck main and promote only the tested digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENDRP_IMAGE_PREFIX: ${{ needs.smoke-published-images.outputs.prefix }}
+          OPENDRP_VERSION: ${{ needs.verify-version.outputs.version }}
+          RELEASE_IMAGES: ${{ needs.smoke-published-images.outputs.images }}
+          SCANNED_DIGESTS: ${{ needs.smoke-published-images.outputs.digests }}
+        run: |
+          python scripts/release_set.py ci
+          python scripts/release_set.py promote
+
   release:
     name: Publish the release
-    # The notes wait for the smoke: a release note is a claim that these images
-    # work, and the job above is the only one that reads the published artifact
-    # rather than the tree it came from.
-    needs: [verify-version, build-and-push, smoke-published-images]
+    needs: [verify-version, promote]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -465,6 +406,8 @@ jobs:
           # The release notes come from the tagged tree, not from a branch that
           # happens to share the tag's name.
           ref: refs/tags/${{ needs.verify-version.outputs.release_tag }}
+      - name: Refuse a moved tag
+        run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
       - name: Extract the notes for this version from CHANGELOG.md
         run: |
           set -euo pipefail

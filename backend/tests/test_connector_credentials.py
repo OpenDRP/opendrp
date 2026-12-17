@@ -268,6 +268,7 @@ class TestCredentialAdminApi:
         assert body["connector"]["has_token"] is True
         assert body["connector"]["token_prefix"].startswith("connec_")
         assert len(body["connector"]["token_prefix"]) <= TOKEN_PREFIX_LEN
+        assert body["connector"]["last_seen_at"] is None
         # The freshly issued token authenticates the connector straight away.
         poll = await client.get(
             "/api/v1/connectors/me/work", headers=_headers(token, "connector-hibp")

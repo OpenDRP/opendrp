@@ -43,8 +43,10 @@ _VALIDATORS: dict[str, str] = {
     # --- credentials and keys -------------------------------------------------
     "JWT_SECRET_KEY": "placeholder refused, `len >= 32`; production refuses a shipped or derived value",
     "ENCRYPTION_KEY": "must be a valid Fernet key (import-time check); production refuses a shipped value",
+    "AUTO_APPROVE_PROVIDER_ACCOUNTS": "Value ignored. Explicit account approval is required.",
     "ENCRYPTION_PREVIOUS_KEYS": "comma-separated, each must be a valid Fernet key",
     "JWT_PREVIOUS_SECRET_KEYS": "comma-separated; in production each needs `len >= 32` and no placeholder",
+    "COLLECTION_MAINTENANCE_UTC": "Optional [UTC maintenance window](observability.md), up to 24 hours",
     "METRICS_TOKEN": "empty disables the endpoint; production needs `len >= 32` and no placeholder",
     "JWT_ALGORITHM": "allowlist HS256/HS384/HS512, upper-cased",
     "AUTH_COOKIE_SECURE": "production refuses `false`",

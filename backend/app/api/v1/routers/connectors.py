@@ -1389,7 +1389,7 @@ async def provision_connector(
     clean = normalize_connector_name(payload.name)
     conn = await svc.get_by_name(clean)
     if conn is None:
-        conn = await svc.register(name=clean, connector_type=payload.connector_type)
+        conn = await svc.register(name=clean, connector_type=payload.connector_type, provisioning=True)
     elif conn.connector_type != payload.connector_type:
         raise BadRequestException(
             f"connector '{clean}' is already registered as type '{conn.connector_type}'"

@@ -158,6 +158,7 @@ async def test_platform_health_self_monitoring_alerts_and_deduplicates(db_sessio
     raw_health_task = scheduler_tasks.check_platform_health_alerts_task.__wrapped__.__wrapped__
     with (
         patch("app.core.database.AsyncSessionLocal", fake_session_cm),
+        patch.object(scheduler_tasks, "_reported_issues", return_value=set()),
         patch.object(scheduler_tasks, "_acquire_self_monitoring_cooldown", side_effect=_fake_cooldown),
         patch("app.services.alert_service.AlertService.send_system_notification", notify_mock),
     ):
@@ -273,7 +274,7 @@ async def test_alerts_health_includes_webhook_channel(client, db_session, auth_h
 async def test_quick_onboard_triggers_initial_scans_when_enabled(client, auth_headers_admin):
     with patch(
         "app.services.connector_service.ConnectorService.enqueue_ready_sources",
-        AsyncMock(return_value={"job_ids": ["job-1"], "sources": ["phishing-dnstwist"]}),
+        AsyncMock(return_value={"job_ids": ["job-1"], "sources": [{"connector": "phishing-dnstwist", "status": "queued", "job_ids": ["job-1"]}]}),
     ) as enqueue_mock:
         resp = await client.post(
             "/api/v1/assets/quick-onboard",
@@ -285,3 +286,77 @@ async def test_quick_onboard_triggers_initial_scans_when_enabled(client, auth_he
     assert len(data["created_assets"]) == 3
     assert len(data["queued_jobs"]) >= 1
     assert enqueue_mock.await_count >= 1
+
+
+@pytest.mark.asyncio
+async def test_onboarding_isolates_failure_and_reports_gaps(client, auth_headers_admin):
+    calls = []
+
+    async def enqueue(**kwargs):
+        module = kwargs["connector_type"]
+        calls.append(module)
+        if module == "dns":
+            raise RuntimeError("private failure")
+        if module == "phishing":
+            return {"job_ids": ["accepted"], "sources": [{"connector": "worker", "status": "queued"}]}
+        return {"job_ids": [], "sources": []}
+
+    with patch("app.services.connector_service.ConnectorService.enqueue_ready_sources", side_effect=enqueue):
+        for active, domain in [(True, "site.example"), (False, "skip.example")]:
+            res = await client.post("/api/v1/assets/quick-onboard", headers=auth_headers_admin,
+                                    json={"primary_domain": domain, "trigger_initial_scan": active})
+            assert res.status_code == 201
+            assert "private failure" not in res.text
+            result = res.json()
+            states = {s["module"]: s["status"] for s in result["scan_results"]}
+            if active:
+                assert result["queued_jobs"] == ["accepted"]
+                assert states["dns"] == "error"
+                assert states["brand_abuse"] == "no_source"
+                assert states["phishing"] == "queued"
+            else:
+                assert set(states.values()) == {"skipped"}
+    assert len(calls) == 5
+
+
+@pytest.mark.asyncio
+async def test_quick_setup_history_is_private_and_requires_exact_evidence(client, auth_headers_admin, auth_headers_analyst, db_session):
+    worker = Connector(name="setup-check", connector_type="dns", default_job_type="dns.setup",
+                       status="enabled", last_seen_at=datetime.now(timezone.utc))
+    db_session.add(worker)
+    await db_session.commit()
+    url = "/api/v1/assets/quick-onboard"
+    response = await client.post(url, headers=auth_headers_admin, json={"primary_domain": "site.example"})
+    assert response.status_code == 201
+    setup = response.json()
+    job_id = next(s for s in setup["scan_results"] if s["connector"] == worker.name)["job_ids"][0]
+
+    async def reload():
+        result = await client.get(url + "/latest", headers=auth_headers_admin)
+        assert result.status_code == 200
+        history = result.json()
+        assert history["setup_id"] == setup["setup_id"]
+        return next(s for s in history["scan_results"] if s["connector"] == worker.name)
+
+    assert (await reload())["coverage"] == "unknown"
+    assert (await client.get(url + "/latest", headers=auth_headers_analyst)).json()["scan_results"] == []
+    retry = "/api/v1/modules/dns/scan?connector=setup-check&setup_id=" + setup["setup_id"]
+    assert (await client.post(retry, headers=auth_headers_analyst)).status_code == 404
+    job = await db_session.get(Job, uuid.UUID(job_id))
+    job.finished_at = datetime.now(timezone.utc)
+    for status, checked, proof in [("success", "other.example", "unknown"),
+                                   ("partial", "site.example", "unknown"),
+                                   ("success", "site.example", "checked")]:
+        job.status = status
+        job.result_summary = {"checked_domain": checked}
+        await db_session.commit()
+        row = await reload()
+        assert row["coverage"] == proof
+        assert row["job_status"] == status
+    job.params = {**job.params, "domains": ["other.example"]}
+    await db_session.commit()
+    assert (await reload())["coverage"] == "unknown"
+    result = await client.post(retry, headers=auth_headers_admin)
+    assert result.status_code == 202
+    row = await reload()
+    assert row["job_ids"] == result.json()["job_ids"] and row["coverage"] == "unknown"

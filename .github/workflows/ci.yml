@@ -1,22 +1,12 @@
 name: CI
 
 on:
-  # `main` pushes and pull requests only. A tag is a release: `release.yml`
-  # verifies the tag against the code, builds and scans the images and publishes
-  # the notes, and it is the workflow that has to be green before anything is
-  # published. Running this suite again on the tag push bought nothing — the same
-  # commit had just run it as a branch — and cost a second ~50-minute run beside
-  # the release, which is why v0.2.1 had two CI runs in flight at once.
-  #
-  # A branch push bought nothing either, for the same reason one layer over: a
-  # branch that has a pull request ran the suite twice, once for `push` on the
-  # head and once for `pull_request` on the merge commit, and those are the same
-  # tree whenever the pull request is mergeable. Pushing `release/0.2.4` started
-  # both copies within seconds of each other, as every Dependabot branch does.
-  # `main` keeps its push run because a merge there raises no pull-request event.
+  # The release workflow requires the successful push run for its exact SHA.
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "27 3 * * 1"
 
 permissions:
   contents: read
@@ -27,7 +17,7 @@ permissions:
 # what makes the superseded run the same group as its replacement: `github.ref`
 # of a pull request is the merge ref, which changes with every new commit.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -332,6 +322,74 @@ jobs:
             -e REQUIRE_REPORT_ARCHIVE=1 \
             postgres:17-alpine sh /backup-scripts/verify_restore.sh
 
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OPENDRP_IMAGE_PREFIX: local/upgrade-ci
+      E2E_ADMIN_EMAIL: upgrade@example.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4433e9d7de0818515571dd1d4985adb6a58d4d01 # v0.9.1
+          path: previous
+          persist-credentials: false
+      - name: Build the previous release on a fresh runner
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          python3 setup.py --non-interactive --public-url http://127.0.0.1
+          password="Ci!9$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          OPENDRP_VERSION=0.9.1 docker compose --env-file "$PWD/.env" -f ../previous/docker-compose.yml build backend frontend connector-core
+      - name: Create the original administrator, asset, connector and PDF
+        working-directory: candidate
+        env:
+          OPENDRP_VERSION: 0.9.1
+        run: |
+          set -euo pipefail
+          docker compose up -d --wait --wait-timeout 300 --no-build postgres redis backend celery-worker celery-beat frontend
+          docker compose exec -T backend python -m scripts.manage_admin create -e "$E2E_ADMIN_EMAIL" -p "$E2E_ADMIN_PASSWORD"
+          docker compose exec -T backend python -m scripts.manage_admin onboarding-off -e "$E2E_ADMIN_EMAIL"
+          python3 scripts/bootstrap_connectors.py --connectors dns-tlsprobe --apply
+          python3 .github/check_upgrade.py seed 0.9.1 "$RUNNER_TEMP/proof.json"
+      - name: Upgrade with the shipped command and verify data
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          python3 scripts/upgrade.py --build
+          target=$(sed -n 's/^OPENDRP_VERSION=//p' .env)
+          python3 .github/check_upgrade.py verify "$target" "$RUNNER_TEMP/proof.json"
+      - name: Check readiness during concurrent PDF generation at two inventory sizes
+        working-directory: candidate
+        run: |
+          target=$(sed -n 's/^OPENDRP_VERSION=//p' .env)
+          python3 .github/check_upgrade.py load "$target" "$RUNNER_TEMP/proof.json"
+      - name: Recover the pre-upgrade snapshot on fresh volumes and an empty broker
+        working-directory: candidate
+        env:
+          OPENDRP_VERSION: 0.9.1
+        run: |
+          set -euo pipefail
+          docker compose down
+          cat > "$RUNNER_TEMP/restore.json" <<'JSON'
+          {"volumes":{"postgres_data":{"name":"ci-restore-db"},"redis_data":{"name":"ci-restore-redis"},"reports_store":{"name":"ci-restore-reports"}}}
+          JSON
+          export COMPOSE_FILE="docker-compose.yml:$RUNNER_TEMP/restore.json"
+          docker compose up -d --wait postgres redis
+          docker compose create --no-build backend
+          test "$(docker compose exec -T postgres psql -XAt -U opendrp -d opendrp -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = 0
+          test "$(docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli DBSIZE')" = 0
+          snapshot=$(cat backups/pre-upgrade/latest.id)
+          BACKUP_REPORTS_MOUNT_MODE=rw docker compose run --rm --no-deps -e CONFIRM_RESTORE=yes backup sh /backup-scripts/restore.sh "/backups/pre-upgrade/opendrp-$snapshot.dump"
+          docker compose up -d --no-build --pull never --wait --wait-timeout 300 backend celery-worker celery-beat frontend connector-core
+          python3 .github/check_upgrade.py rollback 0.9.1 "$RUNNER_TEMP/proof.json"
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -346,7 +404,7 @@ jobs:
         # package-lock.json is committed so CI and image builds use the exact dependency graph.
         run: npm ci --no-audit --no-fund
       - name: Run frontend tests with coverage
-        run: npm run test:coverage
+        run: npm run test:coverage -- --maxWorkers=2
       - name: Typecheck and build frontend
         run: npm run build
 
@@ -359,6 +417,22 @@ jobs:
           set -euo pipefail
           docker compose --profile '*' --env-file .env.example -f docker-compose.yml config --format json > /tmp/opendrp-compose-release.json
           python scripts/check_release_images.py /tmp/opendrp-compose-release.json
+      - name: Build and exercise the optional Telegram image offline
+        run: |
+          docker build -f connectors/telegram_intel/Dockerfile -t local/telegram-ci .
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m \
+            -e PYTHONDONTWRITEBYTECODE=1 -i local/telegram-ci python - <<'PY'
+          import asyncio, main, os
+          assert os.geteuid() != 0
+          worker = main.TelegramIntelConnector({
+              "CORE_URL": "http://backend:8000", "CONNECTOR_NAME": "leaks-telegram",
+              "CONNECTOR_TYPE": "leaks", "CONNECTOR_JOB_TYPE": "leaks.telegram",
+              "CONNECTOR_FINDING_KIND": "secret_leak", "CONNECTOR_TOKEN": "offline",
+              "CONNECTOR_ASSET_TYPES": "domain,email_account,keyword_domain,brand_name",
+          })
+          rows, result = asyncio.run(worker.run_scan({}))
+          assert not rows and result["status"] == "skipped" and result["channels_polled"] == 0
+          PY
       - name: Verify the release checks a tag out by a ref no branch can shadow
         # A version branch and its tag shared a name here. `ref: v0.2.1`
         # resolved to the branch, and the v0.2.1 release was built from it — with
@@ -463,6 +537,11 @@ jobs:
         # connector containers are deliberately absent -- the smoke *is* the
         # connector, which is what keeps the run independent of any provider.
         run: docker compose up -d --build postgres redis backend celery-worker celery-beat frontend
+      - name: Start a local SMTP inbox on the worker network
+        run: |
+          docker run -d --name mailpit --network opendrp-net --network-alias mailpit.test \
+            -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8025/api/v1/messages >/dev/null
       - name: Wait for the API and the frontend to answer
         run: |
           set -euo pipefail
@@ -492,6 +571,8 @@ jobs:
           docker compose exec -T backend python -m scripts.manage_admin onboarding-off -e "$E2E_ADMIN_EMAIL"
       - name: Run the end-to-end smoke
         env:
+          E2E_SMTP_HOST: mailpit.test
+          E2E_MAILPIT_URL: http://127.0.0.1:8025
           E2E_ADMIN_EMAIL: e2e-smoke@example.com
           E2E_ADMIN_PASSWORD: E2eSmokePass!2345
           E2E_FRONTEND_URL: http://127.0.0.1:3000
@@ -535,7 +616,9 @@ jobs:
         run: docker compose logs --no-color --tail=200
       - name: Tear the stack down
         if: always()
-        run: docker compose down -v
+        run: |
+          docker rm -f mailpit || true
+          docker compose down -v
 
   # Repository hygiene. An over-broad ignore rule removes source from a clone
   # without failing anything locally, which is how frontend/src/lib was once
@@ -737,3 +820,21 @@ jobs:
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+
+  ci-required:
+    if: always()
+    needs: [backend-static, backend-tests, backend, production-integration, upgrade, frontend, release-image-coverage, compose, e2e, repo-hygiene, secrets, codeql, security]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every mandatory job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          results = json.loads(os.environ["RESULTS"])
+          failed = {job: data["result"] for job, data in results.items() if data["result"] != "success"}
+          if not results or failed:
+              raise SystemExit(f"Missing or unsuccessful CI jobs: {failed}")
+          PY

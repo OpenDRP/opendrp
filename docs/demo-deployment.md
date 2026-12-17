@@ -10,7 +10,7 @@ two Celery processes (`celery-worker` and `celery-beat`). On a 1 GB RAM VPS, `do
 - consolidate Celery Beat + `default,reports,alerts` queues into a single `celery-worker` process (saving ~205 MiB RAM);
 - tune PostgreSQL (`shared_buffers=32MB`, `max_connections=40`, `192m` cap) and Redis (`--maxmemory 48mb`, `64m` cap);
 - enable `DEMO_MODE=true` for one-click read-only sign-in (`demo@opendrp.dev` with role `viewer`) while blocking password changes, MFA enrolment, and session revocation on that shared account;
-- start the 4 default keyless connectors (`dnstwist`, `rdap`, `resolver`, `tlsprobe`) plus `connector-phishing-shodan` and `connector-breaches-hibp`.
+- provision seven keyless workers in `connector-core` and `connector-phishing-dnstwist`, plus Shodan and HIBP in `connector-pro` (profile `pro`). Check provider credentials and account approval before enabling collection.
 
 ## 1. Provision the VPS (Ubuntu/Debian)
 
@@ -76,7 +76,7 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml pull
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --wait
 
 # Bootstrap connector tokens into .env and recreate connector containers
-python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,phishing-shodan,breaches-hibp --apply
+python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,threat-feeds-open,phishing-ctlogs,brand-appstore,phishing-shodan,breaches-hibp --apply
 ```
 
 Create the admin, read-only demo viewer, and starter demo assets in one command (`DEMO_MODE=true` is required):
@@ -85,7 +85,7 @@ Create the admin, read-only demo viewer, and starter demo assets in one command 
 docker compose -f docker-compose.yml -f docker-compose.demo.yml exec -T backend python -m scripts.seed_demo
 ```
 
-Note: every run of `Deploy Demo` performs a full hard reset (`docker compose down -v --remove-orphans`) on the demo VPS, re-bootstraps the 6 connector tokens (`--rotate --apply`), runs `python -m scripts.seed_demo` to recreate `demo@opendrp.dev` plus the starter demo assets (`hibp-integration-tests.com`, `pwned`, `Have I Been Pwned`), and prunes unused images (`docker image prune -f`). Optional `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` entries in `.env` will automatically recreate the private admin account on every deploy.
+Note: every run of `Deploy Demo` performs a full hard reset (`docker compose down -v --remove-orphans`) on the demo VPS, re-bootstraps the 9 connector tokens (`--rotate --apply`), runs `python -m scripts.seed_demo` to recreate `demo@opendrp.dev` plus the starter demo assets (`hibp-integration-tests.com`, `pwned`, `Have I Been Pwned`), and prunes unused images (`docker image prune -f`). Optional `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` entries in `.env` will automatically recreate the private admin account on every deploy.
 
 ## 4. Configure GitHub Actions SSH CD
 
@@ -114,4 +114,4 @@ Create a GitHub Environment named **`demo`** in **Settings → Environments** wi
 | `DEMO_ADMIN_EMAIL` | *(Optional)* Private admin account email provisioned by `seed_demo` on every deploy (overrides `.env` on the VPS) |
 | `DEMO_ADMIN_PASSWORD` | *(Optional)* Private admin account password provisioned by `seed_demo` on every deploy (overrides `.env` on the VPS) |
 
-Remove the local private key `opendrp_demo_cd` once saved in GitHub Secrets. Every successful `Release` tag run will now automatically deploy `docker-compose.yml` + `docker-compose.demo.yml` to the VPS and prune unused images (`docker image prune -f`) to stay within the 20 GB SSD budget.
+Remove the local private key `opendrp_demo_cd` once saved in GitHub Secrets. For each published regular release, the workflow checks out its exact tag before copying files. A manual `latest` request resolves to the latest published release. The smoke check reports provider failures as warnings and fails on application errors, version drift, degraded audit, or silent connectors. This workflow resets demo volumes and must only target the disposable demo host. Every successful `Release` tag run will now automatically deploy `docker-compose.yml` + `docker-compose.demo.yml` to the VPS and prune unused images (`docker image prune -f`) to stay within the 20 GB SSD budget.

@@ -257,11 +257,11 @@ describe("SettingsPage", () => {
     fireEvent.change(await screen.findByLabelText("New account provider"), { target: { value: "netlas" } });
     fireEvent.change(screen.getByLabelText("New account name"), { target: { value: "account-2" } });
     fireEvent.change(screen.getByLabelText("Credential reference"), { target: { value: "NETLAS_API_KEY_SECOND" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    fireEvent.click(screen.getByText("Create account", { selector: "button" }));
     await waitFor(() => expect(createSourceAccountMock).toHaveBeenCalledWith({ source_id: "netlas", name: "account-2", credential_ref: "NETLAS_API_KEY_SECOND" }));
     expect(screen.getByText(/secret ref: NETLAS_API_KEY/)).toBeInTheDocument();
     expect(screen.getByLabelText("Credential reference")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Approve quota" })[0]);
+    fireEvent.click(screen.getByText("Approve quota", { selector: "button" }));
     await waitFor(() => expect(approveSourceAccountMock).toHaveBeenCalledWith("account-1", { approved: true, requests_per_minute: 10, daily_budget: 100 }));
     fireEvent.change(screen.getByLabelText("Account for netlas-exposure"), { target: { value: "account-1" } });
     await waitFor(() => expect(bindConnectorAccountMock).toHaveBeenCalledWith("netlas-one", "account-1"));
@@ -275,6 +275,8 @@ describe("SettingsPage", () => {
     }]);
     renderPage();
     await screen.findByRole("heading", { name: "Opt-in intelligence setup" });
+    expect(screen.getByText(/netlas may receive queries for hostname, ip/)).toBeInTheDocument();
+    expect(screen.getByText(/Turn off this worker/)).toBeInTheDocument();
     expect(screen.getByText(/Provider key: unknown/)).toBeInTheDocument();
     expect(screen.getByText(/configured but not yet validated/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Enable for first validation" }));
@@ -462,15 +464,15 @@ describe("SettingsPage", () => {
 
   it("preserves disabled schedules on unrelated saves and explicitly enables them", async () => {
     getSettingsMock.mockResolvedValue({ ...settings, schedule_phishing: null, schedule_breaches: null, schedule_dns_security: null });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderPage();
     await screen.findByDisplayValue("smtp.example.com");
-    expect(screen.getByRole("switch", { name: "Enable phishing schedule" })).not.toBeChecked();
-    await user.click(screen.getByRole("switch", { name: "Enable email alerts" }));
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(screen.getByLabelText("Enable phishing schedule")).not.toBeChecked();
+    await user.click(screen.getByLabelText("Enable email alerts"));
+    await user.click(await screen.findByText("Save settings", { selector: "button" }));
     await waitFor(() => expect(updateSettingsMock).toHaveBeenCalledWith({ email_alerts_enabled: true, expected_version: 7 }));
-    await user.click(screen.getByRole("switch", { name: "Enable phishing schedule" }));
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByLabelText("Enable phishing schedule"));
+    await user.click(await screen.findByText("Save settings", { selector: "button" }));
     await waitFor(() => expect(updateSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ schedule_phishing: { days: [1, 2, 3, 4, 5], hour: 2, minute: 30 } })));
   });
 

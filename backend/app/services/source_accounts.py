@@ -83,7 +83,8 @@ async def set_api_key(db, account_id, api_key):
         raise BadRequestException("Invalid API key format")
     account = await _account_by_id(db, account_id)
     account.api_key_encrypted = encrypt_value(api_key)
-    account.api_key_hint = mask_value(api_key, keep_first=0, keep_last=4)
+    # The hint column is VARCHAR(16). Only the full ciphertext stores the key.
+    account.api_key_hint = mask_value(api_key[-16:], keep_first=0, keep_last=4)
     await db.flush()
     return account
 

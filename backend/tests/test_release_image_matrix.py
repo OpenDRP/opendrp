@@ -249,7 +249,7 @@ def test_smoke_job_without_the_shared_list_is_reported() -> None:
 
 def test_smoke_job_whose_list_no_step_reads_is_reported() -> None:
     source = _release().replace(
-        'images = os.environ["RELEASE_IMAGES"].split()', 'images = ["backend"]'
+        'echo "images=$RELEASE_IMAGES"', 'echo "images=backend"'
     )
 
     failures = _GATE.validate_published_image_list(source)

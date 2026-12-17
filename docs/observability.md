@@ -1,7 +1,25 @@
 # Observability and SIEM integration
 
-How OpenDRP emits telemetry, where it goes, and how to get it into a SIEM
-without losing the audit trail's meaning on the way.
+## Detecting missed collection
+
+Run an independent probe outside the application host. Poll `/api/v1/ready` every 30 seconds and scrape the authenticated `/api/v1/metrics` endpoint. Deliver probe failures through a channel that stays up when OpenDRP, its Redis instance or its local mail relay is down. Check that the probe itself is reporting. A missing scrape must trigger an alarm.
+
+| Signal | Suggested initial rule | Operator action |
+|---|---|---|
+| Host or API unavailable | Two consecutive failed readiness checks or missing scrapes | Check the machine, network, database and broker |
+| Beat or worker stopped | `opendrp_schedule_tick_age_seconds < 0` or above 180 for three minutes | Inspect the Beat and worker container health and the default queue |
+| Delivery backlog | `opendrp_alert_deliveries_oldest_pending_seconds > 300` | Check the alerts queue, channel and recipient holds |
+| Local backup | `opendrp_backup_healthy == 0` or persistently unknown after the first scheduled backup | Inspect the local manifest and verify a restore separately |
+| Connector silent or absent | Compare `opendrp_connector_silence_seconds` and the expected connector list against the configured timeout | Check registration and the last heartbeat |
+| No fresh successful scan | Compare `opendrp_connector_success_age_seconds` with the source schedule and grace period | Review Jobs and the source's error or approval status |
+
+The tick gauge measures completion of the once-per-minute scheduling task. A negative age means no usable observation. A tick proves that the scheduling task ran. Check per-source results and the alerts queue separately. Backup state comes from the worker's read-only mount. A value of 1 means the latest local set passed freshness and metadata checks, 0 means a problem, and -1 means unknown, stale monitoring data or external management. Monitor external backups independently.
+
+The health task checks every 15 minutes. It distinguishes a missing first heartbeat, loss of contact and an overdue collection after `COLLECTION_GRACE_MINUTES`. The success-age gauge is -1 before first success. Compare the expected set against the scrape so a missing series also alerts. A source success alone cannot establish per-asset coverage.
+
+The scheduler looks back over the current UTC minute and nine previous minutes. After longer outages, review missed cycles and retry only the affected connector through the module scan API with its `connector` filter. An active job blocks a duplicate. Request budgets and provider approvals still apply. The next health check reports resolution after an acknowledged warning clears.
+
+For planned work, set `COLLECTION_MAINTENANCE_UTC` to one UTC interval such as `2027-02-01T02:00Z/2027-02-01T02:45Z`. The end is exclusive and the maximum duration is 24 hours. Recreate the API, worker and Beat containers consistently. The scheduler skips ticks during the interval and excludes occurrences inside it from catch-up. Manual scans remain available. Collection alarms pause without clearing known incidents. Use `opendrp_collection_maintenance == 1` to mute the matching external collection rules. Readiness, scheduling, backup, disk and delivery checks still matter. Review Jobs after the interval and remove the setting at the next configuration change.
 
 ## Where logs go, and why there is no `/var/log/opendrp`
 
@@ -225,7 +243,7 @@ error or after retries are exhausted, the report becomes `failed`, the Job becom
 `completed` and its Job becomes `success` in the same database transaction.
 
 The report outcome audit intent is committed transactionally through an outbox,
-then appended to the signed audit chain. If audit persistence is temporarily
+then appended to the audit log. If audit persistence is temporarily
 unavailable, the intent remains in the outbox with retry scheduling; the retention
 worker retries delivery. Search for `report.generate.retry`,
 `report.generate.completed` and `report.generate.failed` with `details.report_id`
@@ -415,7 +433,7 @@ recent history without a round trip to the SIEM.
 | `GET /api/v1/health` | the API process is up; deliberately dependency-free |
 | `GET /api/v1/ready` | PostgreSQL and Redis are reachable |
 | `GET /api/v1/connectors/health` | connector liveness; `CONNECTOR_HEALTH_STALE_AFTER_SECONDS` (default 120) bounds silence. `online` and the `degraded`/`unknown` health states use the same UTC heartbeat threshold; stored naive timestamps are interpreted as UTC. The two are not synonyms: `health` is the overall verdict and reports a provider error as `failed`, while `online` stays true if that worker still checks in — which is why the DNS page gates its Rescan on `online`, and the dashboard card prints `online` beside `last_seen_at`. The same response carries what the worker last declared about its provider credentials — `credentials_configured`, `credential_state` (`valid`/`invalid`/`unsupported`/`unknown`, a closed vocabulary) and `provider_error` (a fixed list) with `checked_at` — plus `last_success_at`/`last_success_age_seconds`, when collection last completed. The derived fields are served to every role; the raw `readiness` document is administrator-only |
-| `docker compose ps` | container healthchecks: `backend`/`frontend` by HTTP, `celery-worker` by broker round trip, `celery-beat` and the connectors by liveness file, `backup` by dump age |
+| `docker compose ps` | container healthchecks: `backend`/`frontend` by HTTP, `celery-worker` by broker round trip, `celery-beat` and the connectors by liveness file, `backup` by the age of the last committed backup pointer |
 | `audit.retention.purged` with `truncated: true` | the sweep is not keeping up; raise `RETENTION_MAX_BATCHES_PER_RUN` or shorten retention |
 | `report.generate.abandoned` | a report had been `generating` for twice the generation timeout with no worker behind it, so the sweep returned it to `failed`; `details.report_ids` names the first fifty. One is a killed worker or a lost message; a row of them means the report queue or the worker pool is being lost, and until they were repaired they counted against `REPORT_QUEUE_MAX_PENDING` |
 | `GET /api/v1/audit/logs` | paginated append-only audit trail (admin-only) |
@@ -541,8 +559,7 @@ up", which is the question that goes unanswered until a person notices.
 
 The endpoint is **off until you turn it on**. With `METRICS_TOKEN` empty it
 answers `404` rather than `403`: an installation that scrapes nothing publishes
-nothing about its backlog, its connectors or how far its audit chain has been
-verified, and a `403` would still confirm the route exists. Set a random token in
+nothing about its backlog or its connectors, and a `403` would still confirm the route exists. Set a random token in
 `.env` (32 characters or more; production refuses anything shorter) and present
 it as `X-Metrics-Token`, or as `Authorization: Bearer <token>` so Prometheus's own
 `authorization` block works:

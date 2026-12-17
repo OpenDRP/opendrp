@@ -303,7 +303,7 @@ services:
       OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
       OIDC_GROUP_ROLE_MAP: ${OIDC_GROUP_ROLE_MAP:-}
       OIDC_ALLOWED_DOMAINS: ${OIDC_ALLOWED_DOMAINS:-}
-      AUTO_APPROVE_PROVIDER_ACCOUNTS: ${AUTO_APPROVE_PROVIDER_ACCOUNTS:-true}
+      AUTO_APPROVE_PROVIDER_ACCOUNTS: ${AUTO_APPROVE_PROVIDER_ACCOUNTS:-false}
       DEMO_VIEWER_EMAIL: ${DEMO_VIEWER_EMAIL:-demo@opendrp.dev}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Only the API serves the scrape endpoint; the workers carry the same
@@ -321,7 +321,6 @@ services:
       # amplifying load on PostgreSQL and the SIEM pipeline. 0 disables it.
       AUTHENTICATED_RATE_LIMIT_PER_MINUTE: ${AUTHENTICATED_RATE_LIMIT_PER_MINUTE:-600}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000"]}
-      CONNECTOR_HEALTH_STALE_AFTER_SECONDS: ${CONNECTOR_HEALTH_STALE_AFTER_SECONDS:-120}
       CONNECTOR_JOB_LEASE_SECONDS: ${CONNECTOR_JOB_LEASE_SECONDS:-180}
       CONNECTOR_JOB_MAX_ATTEMPTS: ${CONNECTOR_JOB_MAX_ATTEMPTS:-3}
       ALERT_HEALTH_CHECK_TIMEOUT_SECONDS: ${ALERT_HEALTH_CHECK_TIMEOUT_SECONDS:-15}
@@ -338,6 +337,9 @@ services:
       ALERT_HISTORY_RETENTION_DAYS: ${ALERT_HISTORY_RETENTION_DAYS:-90}
       JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-90}
       OBSERVATIONS_RETENTION_DAYS: ${OBSERVATIONS_RETENTION_DAYS:-180}
+      CONNECTOR_HEALTH_STALE_AFTER_SECONDS: ${CONNECTOR_HEALTH_STALE_AFTER_SECONDS:-120}
+      COLLECTION_GRACE_MINUTES: ${COLLECTION_GRACE_MINUTES:-60}
+      COLLECTION_MAINTENANCE_UTC: ${COLLECTION_MAINTENANCE_UTC:-}
       SELF_MONITORING_ALERTS_ENABLED: ${SELF_MONITORING_ALERTS_ENABLED:-true}
       SELF_MONITORING_COOLDOWN_SECONDS: ${SELF_MONITORING_COOLDOWN_SECONDS:-21600}
       # How loudly the phishing module reports a scored candidate: at or above
@@ -535,6 +537,11 @@ services:
       ALERT_HISTORY_RETENTION_DAYS: ${ALERT_HISTORY_RETENTION_DAYS:-90}
       JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-90}
       OBSERVATIONS_RETENTION_DAYS: ${OBSERVATIONS_RETENTION_DAYS:-180}
+      CONNECTOR_HEALTH_STALE_AFTER_SECONDS: ${CONNECTOR_HEALTH_STALE_AFTER_SECONDS:-120}
+      BACKUP_MONITOR_MODE: ${BACKUP_MONITOR_MODE:-local}
+      BACKUP_INTERVAL_SEC: ${BACKUP_INTERVAL_SEC:-86400}
+      COLLECTION_GRACE_MINUTES: ${COLLECTION_GRACE_MINUTES:-60}
+      COLLECTION_MAINTENANCE_UTC: ${COLLECTION_MAINTENANCE_UTC:-}
       SELF_MONITORING_ALERTS_ENABLED: ${SELF_MONITORING_ALERTS_ENABLED:-true}
       SELF_MONITORING_COOLDOWN_SECONDS: ${SELF_MONITORING_COOLDOWN_SECONDS:-21600}
       # How loudly the phishing module reports a scored candidate: at or above
@@ -675,6 +682,9 @@ services:
       ALERT_HISTORY_RETENTION_DAYS: ${ALERT_HISTORY_RETENTION_DAYS:-90}
       JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-90}
       OBSERVATIONS_RETENTION_DAYS: ${OBSERVATIONS_RETENTION_DAYS:-180}
+      CONNECTOR_HEALTH_STALE_AFTER_SECONDS: ${CONNECTOR_HEALTH_STALE_AFTER_SECONDS:-120}
+      COLLECTION_GRACE_MINUTES: ${COLLECTION_GRACE_MINUTES:-60}
+      COLLECTION_MAINTENANCE_UTC: ${COLLECTION_MAINTENANCE_UTC:-}
       SELF_MONITORING_ALERTS_ENABLED: ${SELF_MONITORING_ALERTS_ENABLED:-true}
       SELF_MONITORING_COOLDOWN_SECONDS: ${SELF_MONITORING_COOLDOWN_SECONDS:-21600}
       # How loudly the phishing module reports a scored candidate: at or above
@@ -1005,7 +1015,7 @@ services:
         VITE_CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-}
         # The release the bundle announces. Pinned alongside the image tag in
         # release.yml, so an instance built from a tag reports that tag.
-        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.9.1}
+        VITE_APP_VERSION: ${OPENDRP_VERSION:-0.10.0}
     container_name: opendrp-frontend
     restart: unless-stopped
     mem_limit: 256m
@@ -1100,6 +1110,7 @@ services:
       PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      OPENDRP_VERSION: ${OPENDRP_VERSION:-dev}
       BACKUP_DIR: /backups
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       BACKUP_INTERVAL_SEC: ${BACKUP_INTERVAL_SEC:-86400}
@@ -1119,11 +1130,13 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      # A backup service that quietly stopped running is the classic way a
-      # recovery fails, and Docker would happily report the container as healthy
-      # while nothing was being written. This fails when no dump was produced
-      # recently — set BACKUP_MAX_AGE_MIN above BACKUP_INTERVAL_SEC / 60.
-      test: ["CMD-SHELL", "find /backups -maxdepth 1 -name 'opendrp-*.dump' -mmin -${BACKUP_MAX_AGE_MIN:-1560} 2>/dev/null | grep -q . || exit 1"]
+      # Match the scheduler's grace period unless the operator overrides it.
+      test:
+        - CMD-SHELL
+        - >-
+          age=${BACKUP_MAX_AGE_MIN:-0};
+          if [ "$$age" -eq 0 ]; then age=$$(( (BACKUP_INTERVAL_SEC + 59) / 60 + 120 )); fi;
+          find /backups -maxdepth 1 -name latest.id -mmin "-$$age" 2>/dev/null | grep -q .
       interval: 30m
       timeout: 10s
       retries: 3

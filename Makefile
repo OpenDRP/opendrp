@@ -42,7 +42,7 @@ help:
 	@echo "  destroy         ⚠️  Stop + DELETE ALL volumes (postgres_data, redis_data, reports_store)"
 	@echo "  build           Build images only ($(COMPOSE) build)"
 	@echo "  pull-prod       Pull the release images this .env pins (no build)"
-	@echo "  upgrade         Safe single-command upgrade: backup -> pull -> prune old images -> up -d -> health"
+	@echo "  upgrade         Upgrade a running installation during maintenance (see docs/upgrading.md)"
 	@echo "  restart         down + up (restart all services)"
 	@echo "  clean           Remove caches, coverage reports and frontend build output"
 	@echo ""
@@ -166,13 +166,8 @@ up-tools:
 pull-prod:
 	$(COMPOSE) pull
 
-# Safe single-command SMB upgrade: backup first, pull the version pinned in .env,
-# reclaim dangling image layers so a small VPS disk never fills mid-upgrade, then
-# recreate services and verify API health.
-upgrade: backup pull-prod
-	@docker image prune -f >/dev/null 2>&1 || true
-	$(COMPOSE) up -d
-	@$(MAKE) health
+upgrade:
+	python scripts/upgrade.py
 
 # The test and lint targets exec into the tooling stack, because pytest, ruff and
 # mypy live in that image and not in the shipped one. Without this, running one
@@ -368,7 +363,7 @@ backup:
 	$(COMPOSE) run --rm -e BACKUP_ONCE=1 backup
 
 backup-verify:
-	$(COMPOSE) run --rm backup sh /backup-scripts/verify_restore.sh
+	$(COMPOSE) run --rm -e REQUIRE_REPORT_ARCHIVE backup sh /backup-scripts/verify_restore.sh
 
 # Destructive by design: refuses without CONFIRM_RESTORE=yes, refuses while any
 # other client is connected, and takes a safety copy first. The two switches are
@@ -379,8 +374,8 @@ backup-verify:
 #   make restore FILE=backups/opendrp-20260913T041500Z.dump
 restore:
 	@test -n "$(FILE)" || (echo "Usage: make restore FILE=<dump>  (CONFIRM_RESTORE=yes is demanded by the script)" && exit 2)
-	BACKUP_REPORTS_MOUNT_MODE=rw $(COMPOSE) run --rm -e CONFIRM_RESTORE -e RESTORE_SKIP_SAFETY_COPY backup \
-		sh /backup-scripts/restore.sh /backups/$(notdir $(FILE))
+	BACKUP_REPORTS_MOUNT_MODE=rw $(COMPOSE) run --rm -e CONFIRM_RESTORE -e REQUIRE_REPORT_ARCHIVE -e RESTORE_SKIP_SAFETY_COPY backup \
+		sh /backup-scripts/restore.sh /backups/$(if $(filter backups/pre-upgrade/%,$(FILE)),pre-upgrade/)$(notdir $(FILE))
 
 # --- Restart ------------------------------------------------------------------
 restart: down up

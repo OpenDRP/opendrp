@@ -14,6 +14,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -57,12 +59,6 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
         service="connector-core",
     ),
     ConnectorSpec(
-        name="breaches-hudsonrock",
-        connector_type="breaches",
-        env_var="CONNECTOR_TOKEN_HUDSONROCK",
-        service="connector-core",
-    ),
-    ConnectorSpec(
         name="dns-rdap",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RDAP",
@@ -84,6 +80,12 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
 
 #: Optional / keyed / opt-in connectors supported by Docker Compose profiles or settings.
 OPTIONAL_CONNECTORS: tuple[ConnectorSpec, ...] = (
+    ConnectorSpec(
+        name="breaches-hudsonrock",
+        connector_type="breaches",
+        env_var="CONNECTOR_TOKEN_HUDSONROCK",
+        service="connector-core",
+    ),
     ConnectorSpec(
         name="breaches-hibp",
         connector_type="breaches",
@@ -187,8 +189,46 @@ ALL_CONNECTORS: dict[str, ConnectorSpec] = {
 }
 
 
+def disclosure(spec: ConnectorSpec) -> str:
+    """Describe outbound data without reading the installation or its secrets."""
+    public = {
+        "phishing-dnstwist": "DNS resolvers receive domain variations",
+        "threat-feeds-open": "public feed downloads, local matching",
+        "phishing-ctlogs": "crt.sh receives domain or brand queries",
+        "brand-appstore": "Apple receives brand queries",
+        "breaches-hudsonrock": "Hudson Rock receives domains",
+        "dns-ctlogs": "certificate transparency services receive domains",
+        "dns-rdap": "registration services receive domains",
+        "dns-resolver": "DNS resolvers receive domain queries",
+        "dns-tlsprobe": "monitored hosts receive TLS handshakes",
+    }
+    if spec.name in public:
+        return public[spec.name] + " (no API key, provider limits apply)"
+    destinations = {
+        "breaches-hibp": "HIBP receives domains and email addresses",
+        "phishing-shodan": "Shodan receives domain and brand queries",
+        "dns-shodan": "Shodan receives domain queries",
+        "dns-virustotal": "VirusTotal receives domain queries",
+        "phishing-netlas": "Netlas receives domain and brand queries",
+        "dns-netlas": "Netlas receives domain queries",
+        "exposure-netlas": "Netlas receives host and IP queries",
+        "exposure-netlas-endpoints": "Netlas receives endpoint queries",
+        "exposure-shodan-endpoints": "Shodan receives endpoint queries",
+    }
+    if spec.name in destinations:
+        return destinations[spec.name] + " (API key and explicit account approval required; review per-minute and daily budgets in Settings)"
+    return {
+        "leaks-github": "GitHub receives domain and keyword queries (check access token and API limits)",
+        "leaks-telegram": "Telegram receives channel requests (session credentials and service limits apply)",
+        "brand-youtube": "YouTube receives brand searches (API key and provider quota)",
+        "brand-search": "Search service receives brand searches (check API credentials and plan limits)",
+        "brand-apify": "Apify receives brand searches (token and paid usage limits)",
+        "intel-opencti": "OpenCTI receives feed requests (token and configured service limits)",
+    }[spec.name]
+
+
 def select_connectors(names: Sequence[str] | None) -> list[ConnectorSpec]:
-    """Return the connectors requested by ``names``, or the 4 default keyless ones."""
+    """Return the connectors requested by ``names``, or the default keyless ones."""
     if not names:
         return list(DEFAULT_CONNECTORS)
 
@@ -206,7 +246,9 @@ def select_connectors(names: Sequence[str] | None) -> list[ConnectorSpec]:
             if key not in seen:
                 seen.add(key)
                 selected.append(spec)
-    return selected or list(DEFAULT_CONNECTORS)
+    if not selected:
+        raise ValueError("Select at least one connector")
+    return selected
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -247,13 +289,23 @@ def upsert_env_values(path: Path, updates: dict[str, str]) -> None:
         stripped = line.strip()
         if stripped and not stripped.startswith("#") and "=" in stripped:
             key = stripped.partition("=")[0].strip()
-            if key in remaining:
-                rendered.append(f"{key}={remaining.pop(key)}")
+            if key in updates:
+                if key in remaining:
+                    rendered.append(f"{key}={remaining.pop(key)}")
                 continue
         rendered.append(line)
     for key, value in remaining.items():
         rendered.append(f"{key}={value}")
-    path.write_text("\n".join(rendered) + "\n", encoding="utf-8")
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".env.bootstrap-")
+    temp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write("\n".join(rendered) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def _run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -281,74 +333,49 @@ def bootstrap_connectors(
     """Issue or rotate connector tokens and write them to ``env_file``."""
     specs = list(connectors)
     existing = parse_env_file(env_file)
-    updates: dict[str, str] = {}
     issued: list[str] = []
     skipped: list[str] = []
-    services_to_recreate: list[str] = []
+    services = list(dict.fromkeys(spec.service for spec in specs))
+    current = existing.get("COMPOSE_PROFILES", "").strip("\"'")
+    profiles = [p.strip() for p in current.split(",") if p.strip()]
+    added = [profile for profile in ("pro", "telegram-intel")
+             if f"connector-{profile}" in services and profile not in profiles]
+    if not dry_run and added:
+        upsert_env_values(env_file, {"COMPOSE_PROFILES": ",".join(profiles + added)})
 
+    compose = ["docker", "compose", "--env-file", str(env_file)]
     for spec in specs:
-        already_set = not _is_placeholder_token(existing.get(spec.env_var))
-        if already_set and not rotate:
+        if not _is_placeholder_token(existing.get(spec.env_var)) and not rotate:
             skipped.append(spec.name)
             continue
-
-        action = "rotate" if (rotate or already_set) else "issue"
-        cmd = [
-            "docker",
-            "compose",
-            "exec",
-            "-T",
-            "backend",
-            "python",
-            "-m",
-            "scripts.manage_connector_tokens",
-            action,
-            spec.name,
-        ]
-        if action == "issue":
-            cmd.extend(["--type", spec.connector_type])
-        cmd.extend(["--env", spec.env_var])
-
-        if dry_run:
-            issued.append(spec.name)
-            services_to_recreate.append(spec.service)
-            continue
-
-        try:
-            proc = runner(cmd)
-        except subprocess.CalledProcessError as exc:
-            err_text = f"{exc.stdout or ''}\n{exc.stderr or ''}"
-            if action == "rotate" and "is not registered" in err_text:
-                issue_cmd = [
-                    "docker",
-                    "compose",
-                    "exec",
-                    "-T",
-                    "backend",
-                    "python",
-                    "-m",
-                    "scripts.manage_connector_tokens",
-                    "issue",
-                    spec.name,
-                    "--type",
-                    spec.connector_type,
-                    "--env",
-                    spec.env_var,
-                ]
-                proc = runner(issue_cmd)
-            else:
-                raise
-        combined = f"{proc.stdout or ''}\n{proc.stderr or ''}"
-        updates[spec.env_var] = extract_token_from_output(combined, spec.env_var)
+        if not dry_run:
+            prefix = [*compose, "exec", "-T", "backend", "python", "-m",
+                      "scripts.manage_connector_tokens"]
+            issue = [*prefix, "issue", spec.name, "--type", spec.connector_type, "--env", spec.env_var]
+            try:
+                try:
+                    proc = runner([*prefix, "rotate", spec.name, "--env", spec.env_var] if rotate else issue)
+                except subprocess.CalledProcessError as exc:
+                    if not rotate or "is not registered" not in f"{exc.stdout} {exc.stderr}":
+                        raise
+                    proc = runner(issue)
+                token = extract_token_from_output(f"{proc.stdout}\n{proc.stderr}", spec.env_var)
+                upsert_env_values(env_file, {spec.env_var: token})
+            except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+                raise RuntimeError(
+                    f"Could not confirm the saved credential for {spec.name}. "
+                    "Check backend availability and token status. If issued but lost, "
+                    f"recover only this worker with --connectors {spec.name} --rotate --apply."
+                ) from exc
         issued.append(spec.name)
-        services_to_recreate.append(spec.service)
 
-    if not dry_run and updates:
-        upsert_env_values(env_file, updates)
-
-    unique_services = list(dict.fromkeys(services_to_recreate))
+    # Apply the full selection even after a failed up or an interrupted run.
+    unique_services = services if apply else list(dict.fromkeys(s.service for s in specs if s.name in issued))
     if apply and not dry_run and unique_services:
-        runner(["docker", "compose", "up", "-d", *unique_services])
+        try:
+            runner([*compose, "up", "-d", "--wait", "--wait-timeout", "180", *unique_services])
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise RuntimeError("Credentials saved. Retry --apply with the same selection without --rotate.") from exc
 
     return {
         "issued": issued,
@@ -390,13 +417,20 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Recreate updated connector containers automatically via `docker compose up -d`.",
     )
+    parser.add_argument("--include-defaults", action="store_true", help="Add the default keyless workers to the selection.")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        connectors = select_connectors(args.connectors)
+        names = args.connectors or []
+        if args.include_defaults:
+            names = [*(spec.name for spec in DEFAULT_CONNECTORS), *names]
+        connectors = select_connectors(names)
+        print("Review selected services before applying. Disable individual workers in Settings.")
+        for spec in connectors:
+            print(f"  {spec.name} ({spec.service}) - {disclosure(spec)}")
         summary = bootstrap_connectors(
             env_file=args.env_file,
             connectors=connectors,
@@ -407,14 +441,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ValueError, RuntimeError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or exc.stdout or str(exc)).strip()
-        print(f"[ERROR] Command failed ({' '.join(exc.cmd)}): {detail}", file=sys.stderr)
-        return exc.returncode or 1
+    except OSError:
+        print("[ERROR] Cannot read or update the installation file.", file=sys.stderr)
+        return 2
 
     mode = "DRY-RUN" if args.dry_run else "OK"
     print(f"[{mode}] issued={summary['issued']} skipped={summary['skipped']}")
-    if summary["services"] and not (args.apply and not args.dry_run):
+    if args.dry_run:
+        print("After review, replace --dry-run with --apply to provision and check the selected services.")
+    elif summary["services"] and not args.apply:
         print("Next step: docker compose up -d " + " ".join(summary["services"]))
     return 0
 

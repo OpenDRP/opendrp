@@ -15,7 +15,7 @@
 # Typical use, in this order:
 #
 #   docker compose stop backend celery-worker celery-beat connector-phishing-dnstwist \
-#                        connector-phishing-shodan connector-breaches-hibp
+#                        connector-pro connector-telegram-intel
 #   make restore FILE=backups/opendrp-20260913T041500Z.dump
 #   docker compose up -d
 #
@@ -29,6 +29,7 @@ PGDATABASE="${PGDATABASE:?PGDATABASE must be set}"
 : "${PGPASSWORD:?PGPASSWORD must be set}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 
+umask 077
 export PGPASSWORD
 
 log() {
@@ -46,9 +47,15 @@ if [ "${CONFIRM_RESTORE:-}" != "yes" ]; then
        Re-run as:  CONFIRM_RESTORE=yes make restore FILE=<dump>"
 fi
 
+case "$PGDATABASE" in
+    ''|postgres|template0|template1) fail "select the application database" ;;
+esac
+
 dump="${1:-$BACKUP_DIR/latest.dump}"
-if [ ! -f "$dump" ]; then
-    fail "no dump at ${dump}"
+. "$(dirname "$0")/backup_set.sh"
+resolve_backup_set || fail "backup set validation failed before restore"
+if [ -n "$reports_archive" ]; then
+    [ -d "${REPORTS_DIR:-/reports}" ] && [ -w "${REPORTS_DIR:-/reports}" ] || fail "report store is not writable"
 fi
 if ! pg_restore --list "$dump" >/dev/null 2>&1; then
     fail "${dump} is not a readable archive; nothing was changed"
@@ -62,14 +69,18 @@ others="$(psql --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
          WHERE datname = current_database()
            AND pid <> pg_backend_pid()
            AND backend_type = 'client backend';
-    " 2>/dev/null || echo 0)"
+    ")" || fail "could not check active connections"
+case "$others" in ''|*[!0-9]*) fail "invalid connection count" ;; esac
 
 if [ "${others:-0}" -gt 0 ]; then
     fail "${others} other client connection(s) to '${PGDATABASE}'.
        Stop the services that hold them first, then restore:
          docker compose stop backend celery-worker celery-beat \\
-                              connector-core connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp"
+                              connector-core connector-phishing-dnstwist connector-pro connector-telegram-intel"
 fi
+
+# Verify this exact timestamp, even if a new latest.id appears concurrently.
+sh "$(dirname "$0")/verify_restore.sh" "$dump" || fail "scratch verification failed before restore"
 
 if [ "${RESTORE_SKIP_SAFETY_COPY:-0}" != "1" ]; then
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -83,50 +94,31 @@ if [ "${RESTORE_SKIP_SAFETY_COPY:-0}" != "1" ]; then
 fi
 
 log "dropping and recreating '${PGDATABASE}'"
-# FORCE for the same reason as in verify_restore.sh: a lingering connection must
-# not be able to block a restore the operator has explicitly confirmed.
+# Fail if a new client connected after the initial check. Quote the database
+# identifier through psql and stop on errors in either statement.
 psql --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
     --dbname=postgres --no-psqlrc --quiet \
-    --command="DROP DATABASE IF EXISTS ${PGDATABASE} WITH (FORCE)" >/dev/null
+    --set=ON_ERROR_STOP=1 --set=target="$PGDATABASE" <<'SQL' >/dev/null
+DROP DATABASE :"target";
+SQL
 psql --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
     --dbname=postgres --no-psqlrc --quiet \
-    --command="CREATE DATABASE ${PGDATABASE}" >/dev/null
+    --set=ON_ERROR_STOP=1 --set=target="$PGDATABASE" <<'SQL' >/dev/null
+CREATE DATABASE :"target";
+SQL
 
 log "restoring ${dump}"
 pg_restore --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
     --dbname="$PGDATABASE" --no-owner --exit-on-error "$dump" \
     || fail "pg_restore reported an error; the database is in a partial state.
-       The safety copy can be restored with RESTORE_SKIP_SAFETY_COPY=1 make restore FILE=<pre-restore dump>"
+       The safety copy can be restored with REQUIRE_REPORT_ARCHIVE=0 CONFIRM_RESTORE=yes make restore FILE=<pre-restore dump>"
 
-# Optionally restore matching report-store archive when /reports is writable.
-reports_archive="${2:-}"
-if [ -z "$reports_archive" ]; then
-    resolved_dump="$dump"
-    if [ -L "$dump" ]; then
-        resolved_dump="$(readlink -f "$dump" 2>/dev/null || printf '%s' "$dump")"
-    fi
-    base_name="$(basename "$resolved_dump")"
-    case "$base_name" in
-        opendrp-*.dump)
-            stamp="${base_name#opendrp-}"
-            candidate="$BACKUP_DIR/reports-${stamp%.dump}.tgz"
-            [ -f "$candidate" ] && reports_archive="$candidate"
-            ;;
-        latest.dump)
-            candidate="$(ls -1t "$BACKUP_DIR"/reports-*.tgz 2>/dev/null | head -n 1 || true)"
-            [ -n "$candidate" ] && [ -f "$candidate" ] && reports_archive="$candidate"
-            ;;
-    esac
-fi
-if [ -n "$reports_archive" ] && [ -f "$reports_archive" ]; then
-    if [ -d "${REPORTS_DIR:-/reports}" ] && [ -w "${REPORTS_DIR:-/reports}" ]; then
-        log "restoring report artifacts from ${reports_archive} into ${REPORTS_DIR:-/reports}"
-        tar -xzf "$reports_archive" --strip-components=1 -C "${REPORTS_DIR:-/reports}" \
-            || fail "failed to extract report archive ${reports_archive}"
-    else
-        log "NOTE: matching report archive found (${reports_archive}) but ${REPORTS_DIR:-/reports} is not writable; extract it manually if needed."
-    fi
+# The same manifest and archive were validated before touching the database.
+if [ -n "$reports_archive" ]; then
+    log "restoring report artifacts from $reports_archive"
+    tar -xzf "$reports_archive" --strip-components=1 -C "${REPORTS_DIR:-/reports}" \
+        || fail "failed to extract report archive $reports_archive; keep writers stopped"
 fi
 
-log "restored. Start the platform again: docker compose up -d"
+log "restored. Reconcile pending work with a clean broker before starting workers."
 log "Then confirm: make health && make backup-verify"

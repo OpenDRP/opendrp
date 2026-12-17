@@ -104,6 +104,25 @@ def test_platform_health_alerts_detect_low_disk_and_stale_backup(
     assert "hours old" in joined
 
 
+def test_local_backup_requires_fresh_complete_manifest(tmp_path):
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    old = (now - timedelta(hours=4)).timestamp()
+    os.utime(tmp_path, (old, old))
+    check = scheduler_tasks.backup_issue
+    assert check(tmp_path, now, 3600, True)[0] == "backup_missing"
+    stamp = now.strftime("%Y%m%dT%H%M%SZ-v1")
+    (tmp_path / "latest.id").write_text(stamp)
+    assert check(tmp_path, now, 3600, True)[0] == "backup_incomplete"
+    record = "2 " + "a" * 64
+    (tmp_path / f"opendrp-{stamp}.manifest").write_text(
+        f"id={stamp}\nversion=0.9.1\nrevision=0001_initial_schema\ndatabase={record}\nreports={record}\n"
+    )
+    (tmp_path / f"opendrp-{stamp}.dump").write_bytes(b"ok")
+    (tmp_path / f"reports-{stamp}.tgz").write_bytes(b"ok")
+    assert check(tmp_path, now, 3600, True) is None
+    assert check(tmp_path, now + timedelta(hours=4), 3600, True)[0] == "backup_stale"
+
+
 def test_setup_derives_public_domain_and_factors_report_worker_concurrency():
     answers = setup_wizard.Answers(
         public_url="https://drp.acme.example",

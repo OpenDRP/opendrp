@@ -178,7 +178,7 @@ sum, not a promise about what the stack will use.
 | `frontend` | `256m` | `0.5` | `128` |
 | `backup` | `512m` | `0.5` | `128` |
 
-The zero-key workers (`connector-core` bundling 7 zero-key connectors + `connector-phishing-dnstwist`) start with the installation. Optional keyed/extended HTTP connectors live in a single unified container (`connector-pro`, enabled via `COMPOSE_PROFILES=pro`), Telegram monitoring runs under `COMPOSE_PROFILES=telegram-intel`, and scheduled backups run under `COMPOSE_PROFILES=backup`. `scripts/check_compose_healthchecks.py` compares every row above against `docker-compose.yml` on each build: a limit changed in one place and not the other fails CI instead of being discovered during an incident.
+The zero-key workers (`connector-core` six default workers plus optional Hudson Rock + `connector-phishing-dnstwist`) start with the installation. Optional keyed/extended HTTP connectors live in a single unified container (`connector-pro`, enabled via `COMPOSE_PROFILES=pro`), Telegram monitoring runs under `COMPOSE_PROFILES=telegram-intel`, and scheduled backups run under `COMPOSE_PROFILES=backup`. `scripts/check_compose_healthchecks.py` compares every row above against `docker-compose.yml` on each build: a limit changed in one place and not the other fails CI instead of being discovered during an incident.
 
 Sums by set. "Base" is the always-on set: the services above that are in no
 profile. Each further line adds the set it names.
@@ -272,15 +272,11 @@ for the length of an upgrade), a `pg_dump`, an operator's session, and the slots
 PostgreSQL reserves for superusers.
 
 With the shipped defaults (`DB_POOL_SIZE=20`, `DB_MAX_OVERFLOW=10`,
-`UVICORN_WORKERS=1`) that is 140 of the 200. The two-replica shape of
-[upgrading.md](upgrading.md) adds a second API process and takes the total to
-170, which leaves 30 for a maintenance window. Raising `UVICORN_WORKERS` costs 30
+`UVICORN_WORKERS=1`) that is 140 of the 200. Raising `UVICORN_WORKERS` costs 30
 per worker and is the change most likely to exceed the budget.
 
 `python setup.py --check` prints the sum and warns when it does not fit the 200
-`docker-compose.yml` starts PostgreSQL with, naming the variables to lower. It
-reads `.env`, so it cannot see API replicas: a two-replica deployment has to add
-`30` to the number itself, and the 170 above is that arithmetic already done. The
+`docker-compose.yml` starts PostgreSQL with, naming the variables to lower. The
 Settings page **Applied runtime configuration** shows the pool size the running
 backend actually read, which is the other half of the answer — what it read, not
 what the file said.
@@ -329,7 +325,7 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `OIDC_DEFAULT_ROLE` | `viewer` | type only |
 | `OIDC_GROUP_ROLE_MAP` | *(empty)* | type only |
 | `OIDC_ALLOWED_DOMAINS` | *(empty)* | type only |
-| `AUTO_APPROVE_PROVIDER_ACCOUNTS` | `false` | type only |
+| `AUTO_APPROVE_PROVIDER_ACCOUNTS` | `false` | Value ignored. Explicit account approval is required. |
 | `ENCRYPTION_PREVIOUS_KEYS` | *(empty)* | comma-separated, each must be a valid Fernet key |
 | `JWT_PREVIOUS_SECRET_KEYS` | *(empty)* | comma-separated; in production each needs `len >= 32` and no placeholder |
 | `REPORTS_STORE_DIR` | `/workspace/reports_store` | resolved with `realpath`; every artifact read is contained by it |
@@ -346,6 +342,8 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `ALERT_HISTORY_RETENTION_DAYS` | `90` | `0 <= value <= 3650` |
 | `ALERT_AGGREGATION_DELAY_SECONDS` | `10` | `0 <= value <= 300` |
 | `SELF_MONITORING_ALERTS_ENABLED` | `true` | type only |
+| `COLLECTION_MAINTENANCE_UTC` | *(empty)* | Optional [UTC maintenance window](observability.md), up to 24 hours |
+| `COLLECTION_GRACE_MINUTES` | `60` | `10 <= value <= 10080` |
 | `SELF_MONITORING_COOLDOWN_SECONDS` | `21600` | `300 <= value <= 604800` |
 | `ALERT_CONFIDENCE_DIRECT` | `60` | must stay above `ALERT_CONFIDENCE_DIGEST` |
 | `ALERT_CONFIDENCE_DIGEST` | `30` | must stay below `ALERT_CONFIDENCE_DIRECT` |

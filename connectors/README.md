@@ -457,20 +457,12 @@ present and null for a viewer.
 
 ## Enabling connectors
 
-Connectors are enabled by defining their container in `docker-compose.yml`
-(fourteen connector services ship pre-configured) and controlled at runtime from
-the **Settings → Connectors** panel. Five of them are part of the installation,
-because they need no provider credential: `connector-phishing-dnstwist`,
-`connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs` and
-`connector-dns-tlsprobe`. The
-other nine are gated by a Compose profile, so a keyed worker is never created
-until the operator asks for it: `connector-phishing-shodan` and
-`connector-dns-shodan` by `shodan`,
-`connector-breaches-hibp` by `hibp`, `connector-phishing-netlas`,
-`connector-dns-netlas` and `connector-exposure-netlas` by `netlas`,
-`connector-exposure-netlas-endpoints` by `netlas-endpoints`,
-`connector-exposure-shodan-endpoints` by `shodan-endpoints` and
-`connector-dns-virustotal` by `virustotal`.
+The default installation uses `connector-phishing-dnstwist` and
+`connector-core`. The latter hosts six default workers plus Hudson Rock
+when explicitly selected. Optional HTTP workers use `connector-pro` (profile
+`pro`). The separate `connector-telegram-intel` uses profile `telegram-intel`.
+Use `python scripts/bootstrap_connectors.py --dry-run` to review credentials,
+then `--apply` to provision them. Check each worker in **Settings → Connectors**.
 
 Connector-specific secrets are passed via `.env` (never hardcoded):
 
@@ -521,12 +513,12 @@ about our own addresses as well as their names.
 
 | Identity | Service | Core token variable |
 |---|---|---|
-| `dns-rdap` | `connector-dns-rdap` | `CONNECTOR_TOKEN_DNS_RDAP` |
-| `dns-resolver` | `connector-dns-resolver` | `CONNECTOR_TOKEN_DNS_RESOLVER` |
-| `dns-ctlogs` | `connector-dns-ctlogs` | `CONNECTOR_TOKEN_DNS_CTLOGS` |
-| `dns-tlsprobe` | `connector-dns-tlsprobe` | `CONNECTOR_TOKEN_DNS_TLSPROBE` |
-| `dns-virustotal` | `connector-dns-virustotal` | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` |
-| `dns-shodan` | `connector-dns-shodan` | `CONNECTOR_TOKEN_DNS_SHODAN` |
+| `dns-rdap` | `connector-core` | `CONNECTOR_TOKEN_DNS_RDAP` |
+| `dns-resolver` | `connector-core` | `CONNECTOR_TOKEN_DNS_RESOLVER` |
+| `dns-ctlogs` | `connector-pro` | `CONNECTOR_TOKEN_DNS_CTLOGS` |
+| `dns-tlsprobe` | `connector-core` | `CONNECTOR_TOKEN_DNS_TLSPROBE` |
+| `dns-virustotal` | `connector-pro` | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` |
+| `dns-shodan` | `connector-pro` | `CONNECTOR_TOKEN_DNS_SHODAN` |
 
 For each desired source, issue a credential with `--type dns`, save its
 one-time output in the corresponding local `.env` entry, configure provider
@@ -536,8 +528,7 @@ the module is `dns`. The setup wizard does not yet
 select these optional workers.
 
 ```bash
-docker compose exec -T backend python -m scripts.manage_connector_tokens issue dns-ctlogs --type dns --env CONNECTOR_TOKEN_DNS_CTLOGS
-docker compose up -d --build --wait connector-dns-ctlogs                            # no profile: keyless, part of the installation
+python scripts/bootstrap_connectors.py --connectors dns-ctlogs --apply
 ```
 
 CT's optional `DNS_SECURITY_CTLOGS_API_TOKEN` is a **provider** Bearer token,
@@ -572,8 +563,8 @@ that the domain owns it.
 
 | Identity | Service | Profile | Provider | Core token variable | Job type |
 |---|---|---|---|---|---|
-| `exposure-netlas-endpoints` | `connector-exposure-netlas-endpoints` | `netlas-endpoints` | `netlas` | `CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS` | `exposure.netlas-endpoints` |
-| `exposure-shodan-endpoints` | `connector-exposure-shodan-endpoints` | `shodan-endpoints` | `shodan` | `CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS` | `exposure.shodan-endpoints` |
+| `exposure-netlas-endpoints` | `connector-pro` | `pro` | `netlas` | `CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS` | `exposure.netlas-endpoints` |
+| `exposure-shodan-endpoints` | `connector-pro` | `pro` | `shodan` | `CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS` | `exposure.shodan-endpoints` |
 
 Both declare the `endpoint_lookup` capability, charge the `lookup` quota bucket
 before every request, and carry a bounded per-scan policy: `max_requests` and

@@ -48,9 +48,7 @@ npm run test:coverage
 npm run build          # typecheck + production build
 ```
 
-CI runs these gates and both test suites on every branch push and pull request,
-with two exceptions: `make seed-demo` and `make verify-replicas` are local diagnostics, and
-the `compose` job validates the two-replica file set's shape without starting it.
+CI runs on pull requests, pushes to main and a weekly schedule. The required `ci-required` check evaluates every job, including an upgrade from 0.9.1, concurrent report generation and recovery on fresh volumes. Wait for the main push run to pass before tagging the same commit. The release workflow checks the exact SHA, tests the scanned digests together and verifies all version tags before updating `latest`. Keep `make seed-demo` for local diagnostics.
 Running the rest locally first is the fastest way to get a change merged, and it
 is the only way to see the failures that CI reports as a fenced log block.
 
@@ -149,7 +147,6 @@ way, on `INTEGRATION_DATABASE_URL`.
 | `make backup` | One pass: `pg_dump` plus the report store, into `./backups` | no |
 | `make backup-verify` | Restore the newest dump into a throwaway database and check it | no |
 | `make restore FILE=<dump>` | Restore a dump over the live database (destructive) | no |
-| `make verify-replicas` | Start two API replicas and prove they share state | no |
 | `make clean` | Remove `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `htmlcov`, `.coverage`, `coverage-critical.json`, `*.pyc`, `*.pyo`, `*.tsbuildinfo` and stale `celerybeat-schedule*` files | no |
 | `make tools-check` | Internal prerequisite of the targets below: fail if the tooling stack is not running | — |
 | `make test-backend` | Backend suite (unit + API) | yes |
@@ -203,7 +200,6 @@ container, so their equivalents start with
 | `make backup` | `docker compose run --rm -e BACKUP_ONCE=1 backup` |
 | `make backup-verify` | `docker compose run --rm backup sh /backup-scripts/verify_restore.sh` |
 | `make check-compose` | `python scripts/check_compose_healthchecks.py docker-compose.yml` |
-| `make verify-replicas` | `docker compose -f docker-compose.yml -f docker-compose.replicas.yml up -d --build`, then that same file set with `--profile verify run --rm replica-check` |
 
 The coverage and integration targets are the same commands with extra flags; read
 them from the `Makefile` if you need the exact form.

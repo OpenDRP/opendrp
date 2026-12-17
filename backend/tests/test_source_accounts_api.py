@@ -128,6 +128,13 @@ class TestAccountRefusals:
         assert stored.api_key_hint and stored.api_key_hint.endswith("1234")
         assert stored.api_key_encrypted
 
+        from app.core.crypto import decrypt_value
+
+        for key in ("abcd", "x" * 28 + "1234", "x" * 508 + "1234"):
+            stored = await set_api_key(db_session, account.id, key)
+            assert stored.api_key_hint == ("****" if len(key) == 4 else "*" * 12 + "1234")
+            assert decrypt_value(stored.api_key_encrypted) == key
+
         cleared = await clear_api_key(db_session, account.id)
         assert cleared.api_key_encrypted is None and cleared.api_key_hint is None
 
