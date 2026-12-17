@@ -473,6 +473,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        USER_UID: ${OPENDRP_UID:-1000}
+        USER_GID: ${OPENDRP_GID:-1000}
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/backend:${OPENDRP_VERSION:-latest}
     container_name: opendrp-celery-worker
     restart: unless-stopped
@@ -626,6 +629,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        USER_UID: ${OPENDRP_UID:-1000}
+        USER_GID: ${OPENDRP_GID:-1000}
     image: ${OPENDRP_IMAGE_PREFIX:-ghcr.io/opendrp/opendrp}/backend:${OPENDRP_VERSION:-latest}
     container_name: opendrp-celery-beat
     restart: unless-stopped

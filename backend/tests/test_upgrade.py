@@ -126,3 +126,16 @@ def test_late_readiness_failure_stops_all_writers():
     with pytest.raises(upgrade.UpgradeError):
         upgrade.upgrade(late)
     assert "stop" in stack.calls[-1] and "celery-worker" in stack.calls[-1]
+
+
+def test_backup_permissions_checked_before_downtime():
+    stack = Stack()
+
+    def denied(*args):
+        if "mktemp /backups/pre-upgrade" in args[-1]:
+            raise upgrade.UpgradeError("read-only directory")
+        return stack(*args)
+
+    with pytest.raises(upgrade.UpgradeError, match="Cannot write"):
+        upgrade.upgrade(denied)
+    assert not any("stop" in call or "pull" in call for call in stack.calls)

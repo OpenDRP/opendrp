@@ -343,6 +343,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 setup.py --non-interactive --public-url http://127.0.0.1
+          # The worker mounts backups before the first backup. Avoid a root-owned
+          # bind directory and use the same UID for both report writers.
+          install -d -m 0700 backups
+          printf '\nOPENDRP_UID=%s\nOPENDRP_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
           password="Ci!9$(openssl rand -hex 16)"
           echo "::add-mask::$password"
           echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
@@ -541,7 +545,7 @@ jobs:
         run: |
           docker run -d --name mailpit --network opendrp-net --network-alias mailpit.test \
             -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8025/api/v1/messages >/dev/null
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 --retry-max-time 45 http://127.0.0.1:8025/api/v1/messages >/dev/null
       - name: Wait for the API and the frontend to answer
         run: |
           set -euo pipefail

@@ -210,6 +210,8 @@ The production file provides limits for memory, CPU and process count. These are
 
 ## 4. Create an off-host backup destination
 
+On Linux, create `backups/` before the first Compose start. The worker mounts this directory read-only and Docker can otherwise create it as root. Use mode `0700` and give ownership to the backup service UID and GID (`OPENDRP_UID` and `OPENDRP_GID`, both default to 1000). Keep these IDs consistent with the report store and application image. Check existing ownership before changing it.
+
 Create or configure encrypted off-host storage for the `backups/` directory before the first production start. A local Docker volume is not a disaster recovery plan.
 
 After the first successful startup, run and verify a backup:

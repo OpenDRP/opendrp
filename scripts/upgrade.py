@@ -64,6 +64,14 @@ def upgrade(command=run, *, build=False, wait=300):
     apps = sorted(running - {"postgres", "redis", "backup", "caddy"})
     stopped = sorted(running - {"postgres", "redis"})
     print(f"Preparing {previous} -> {target}. Active services: {', '.join(sorted(running))}")
+    # Verify bind permissions as the actual backup user while the old stack
+    # can still serve requests. Docker may have created this directory as root.
+    try:
+        compose("run", "--rm", "--no-deps", "backup", "sh", "-ec",
+                'umask 077; mkdir -p /backups/pre-upgrade; '
+                'probe=$(mktemp /backups/pre-upgrade/.write-test.XXXXXX); rm "$probe"')
+    except UpgradeError as exc:
+        raise UpgradeError("Cannot write the pre-upgrade backup. Check backups/ and OPENDRP_UID/GID before retrying.") from exc
     compose("build" if build else "pull", *apps)
     up = ["up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", str(wait)]
     phase = "stopping services"
