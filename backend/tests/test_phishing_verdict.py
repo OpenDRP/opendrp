@@ -217,13 +217,16 @@ class TestRouting:
         assert loud.status == "resolved" and quiet.status == "resolved"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("arrival_pending", [False, True])
     async def test_a_confirmation_below_the_threshold_still_alerts(
-        self, db_session, client, auth_headers_analyst, mailbox
+        self, db_session, client, auth_headers_analyst, mailbox, arrival_pending
     ):
         """The confirmation is a message, not only a flag on a row."""
         await configured_email(db_session)
         low = await candidate(db_session, "nearly-ours.example", 0)
         await db_session.commit()
+        if arrival_pending:
+            await arrival(db_session, low)
 
         response = await client.patch(
             f"/api/v1/phishing/threats/{low.id}",

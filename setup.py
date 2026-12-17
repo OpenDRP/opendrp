@@ -143,16 +143,12 @@ SENSITIVE_KEYS = frozenset(GENERATED_KEYS) | frozenset(
     ROTATION_PREVIOUS_KEY.values()
 )
 
-#: Connector name -> the task type its credential is issued for, and the connector
-#: label it is provisioned as. The key is what the wizard asks about (the
-#: provider); the label is the `CONNECTOR_NAME` and the Compose service suffix, so
-#: the commands this wizard prints name a service that exists. dnstwist needs no
-#: account; the other two are useless without an API key, which is why the wizard
-#: asks about them separately.
-CONNECTORS: Dict[str, Dict[str, str]] = {
-    "dnstwist": {"type": "phishing", "label": "phishing-dnstwist"},
-    "shodan": {"type": "phishing", "label": "phishing-shodan"},
-    "hibp": {"type": "breaches", "label": "breaches-hibp"},
+# Map wizard choices to worker names. The bootstrap registry resolves the
+# Compose service, profile and credential variable for each worker.
+CONNECTORS = {
+    "dnstwist": "phishing-dnstwist",
+    "shodan": "phishing-shodan",
+    "hibp": "breaches-hibp",
 }
 
 #: The Compose file set an installation runs, and the only file set this wizard
@@ -1686,51 +1682,18 @@ def next_steps(answers: Answers, target: Path) -> List[str]:
         )
 
     if answers.connectors:
-        steps.append(
-            [
-                "Bootstrap all default keyless connectors (`connector-core` + `dnstwist`) in one step:",
-                "     python scripts/bootstrap_connectors.py --apply",
-            ]
-        )
-
-    if answers.connectors:
-        issue = ["Issue a credential per connector (each token is shown once):"]
-        for name in answers.connectors:
-            if has_make:
-                issue.append(
-                    f"     make connector-token NAME={CONNECTORS[name]['label']} "
-                    f"TYPE={CONNECTORS[name]['type']}"
-                )
-            else:
-                issue.append(
-                    f"     {compose} exec -T backend python -m "
-                    f"scripts.manage_connector_tokens issue {CONNECTORS[name]['label']} "
-                    f"--type {CONNECTORS[name]['type']} "
-                    f"--env CONNECTOR_TOKEN_{name.upper().replace('-', '_')}"
-                )
-        skipped = [name for name in CONNECTORS if name not in answers.connectors]
-        if skipped:
-            issue.append(
-                f"     (not enabled: {', '.join(skipped)} - start those containers "
-                "once you add an API key)"
-            )
-        if not has_make:
-            workers = " ".join(
-                f"connector-{CONNECTORS[name]['label']}" for name in answers.connectors
-            )
-            issue.append("")
-            issue.append(
-                "     Each command prints `CONNECTOR_TOKEN_<NAME>=<token>` once. "
-                f"Paste it into {target.name} in place of that variable's "
-                "placeholder, then recreate the workers so they read it:"
-            )
-            issue.append(f"     {compose} up -d {workers}")
-            issue.append(
-                "     `up -d` is what applies it, not `docker compose restart`: a "
-                "container keeps the environment it was created with, so a restart "
-                "leaves the placeholder in place."
-            )
-        steps.append(issue)
+        selected = dict.fromkeys(CONNECTORS[name] for name in answers.connectors)
+        options = ["--connectors", ",".join(selected)]
+        if target.name != ".env":
+            options.extend(["--env-file", f'"{target}"'])
+        steps.append([
+            "Review destinations, data and provider limits before issuing any credentials:",
+            "     python scripts/bootstrap_connectors.py " + " ".join(options) + " --dry-run",
+            "     Check the worker list before applying. Existing connections are preserved.",
+            "     The helper saves each token and the selected profiles,",
+            "     then recreates the selected services. Retry the same command after interruption.",
+            "     python scripts/bootstrap_connectors.py " + " ".join(options) + " --apply",
+        ])
 
     steps.append(
         [
@@ -2073,6 +2036,8 @@ def answers_from_args(args: argparse.Namespace) -> Answers:
         answers.connectors = tuple(
             name.strip() for name in args.connectors.split(",") if name.strip()
         )
+    if any(name not in CONNECTORS for name in answers.connectors):
+        raise SystemExit("Unknown connector selection. See --help.")
     if args.shodan_api_key:
         answers.api_keys["SHODAN_API_KEY"] = args.shodan_api_key
     if args.hibp_api_key:

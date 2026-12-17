@@ -15,6 +15,7 @@ import type {
   QueryParams,
   RevokedSessions,
   ScanStartResult,
+  SetupHistory,
   TestEmailResult,
   TestTelegramResult,
   TestWebhookResult,
@@ -471,7 +472,11 @@ export const endpoints = {
       // Handled above: the local session goes either way.
     }
   },
-  scanModule: (module: string) => api.post<ScanStartResult>(`/modules/${encodeURIComponent(module)}/scan`).then((r) => r.data),
+  latestSetup: () => api.get<SetupHistory>("/assets/quick-onboard/latest").then((r) => r.data),
+  scanModule: (module: string, connector?: string, setupId?: string) => api.post<ScanStartResult>(
+    `/modules/${encodeURIComponent(module)}/scan`,
+    ...(connector || setupId ? [undefined, { params: { connector, setup_id: setupId } }] as const : [] as const)
+  ).then((r) => r.data),
   listExposure: (params: { page: number; size: number; source?: string }) =>
     api.get<ExposurePage>("/exposure/observations", { params }).then((r) => r.data),
   updateExposure: (id: string, status: "observed" | "investigating" | "resolved") =>

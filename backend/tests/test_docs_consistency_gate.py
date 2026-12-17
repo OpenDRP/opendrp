@@ -99,6 +99,19 @@ def test_the_shipped_documentation_tree_is_clean() -> None:
 # ==============================================================================
 # Links
 # ==============================================================================
+def test_compose_service_in_executable_example(tmp_path: Path) -> None:
+    root = _checkout(tmp_path, {
+        "docker-compose.yml": "services:\n  backend:\n    image: local\nvolumes:\n  old-worker:\n",
+        "README.md": (
+            "```bash\ndocker compose -f docker-compose.yml up -d backend old-worker\n"
+            "docker compose exec -T backend python -m scripts.example\n```\n"
+        ),
+    })
+    errors = gate.check(root)
+    assert len(errors) == 1
+    assert "old-worker" in errors[0]
+
+
 def test_a_link_that_points_nowhere_is_reported(tmp_path: Path) -> None:
     root = _checkout(
         tmp_path,

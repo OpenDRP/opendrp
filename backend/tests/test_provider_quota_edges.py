@@ -428,3 +428,19 @@ def test_a_cap_outside_the_documented_range_is_refused():
         validate_policy({"certificate_requests_per_minute": 9999})
     with pytest.raises(ValueError, match="requests_per_minute_ceiling"):
         validate_policy({"requests_per_minute_ceiling": 0})
+
+
+@pytest.mark.asyncio
+async def test_account_switch_invalidates_old_lease(db_session, monkeypatch):
+    caller, _, job = await ready(db_session)
+    replacement = account()
+    db_session.add(replacement)
+    await db_session.flush()
+    caller.source_account_id = replacement.id
+    await db_session.commit()
+    client = AsyncMock()
+    monkeypatch.setattr(RateLimiter, "_get_client", lambda: client)
+    with pytest.raises(HTTPException) as exc:
+        await reserve(db_session, caller, "search", job=job)
+    assert exc.value.status_code == 403
+    client.eval.assert_not_called()

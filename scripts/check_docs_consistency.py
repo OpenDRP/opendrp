@@ -718,6 +718,54 @@ def _page_exists(root: Path, source: Path, name: str) -> bool:
     return any(candidate.exists() for candidate in candidates)
 
 
+def check_compose_examples(root: Path, files: Sequence[Path]) -> List[str]:
+    """Check literal service arguments in shell examples against Compose declarations."""
+    services = set()
+    for compose in root.glob("docker-compose*.yml"):
+        inside = False
+        for line in _read(compose).splitlines():
+            if re.match(r"^\w", line):
+                inside = line.startswith("services:")
+            match = re.match(r"^  ([a-z0-9_-]+):", line)
+            if inside and match:
+                services.add(match.group(1))
+    if not services:
+        return []
+    errors = []
+    for path in files:
+        fenced = False
+        for number, line in enumerate(_read(path).replace("\\\n", " ").splitlines(), 1):
+            if line.strip().startswith("```"):
+                fenced = not fenced
+                continue
+            if not fenced or "docker compose " not in line:
+                continue
+            tokens = line.partition("docker compose ")[2].partition("#")[0].split()
+            action = None
+            skip = False
+            for token in tokens:
+                if skip:
+                    skip = False
+                    continue
+                if token in {"-f", "--file", "--profile", "-p", "--project-name", "-e", "--env",
+                             "--tail", "--since", "--timeout", "--env-file", "--scale", "--wait-timeout"}:
+                    skip = True
+                elif token.startswith("-"):
+                    continue
+                elif action is None:
+                    if token not in {"up", "run", "exec", "logs", "stop", "restart", "build", "pull", "start"}:
+                        break
+                    action = token
+                elif not re.fullmatch(r"[a-z][a-z0-9_-]*", token):
+                    break
+                else:
+                    if token not in services:
+                        errors.append(f"{path.relative_to(root)}:{number}: unknown Compose service `{token}`")
+                    if action in {"run", "exec"}:
+                        break
+    return errors
+
+
 def check(root: Path) -> List[str]:
     files = documents(root)
     if not files:
@@ -731,6 +779,7 @@ def check(root: Path) -> List[str]:
     failures.extend(check_fences(root, files))
     failures.extend(check_tables(root, files))
     failures.extend(check_named_pages(root, files))
+    failures.extend(check_compose_examples(root, files))
     return failures
 
 

@@ -657,6 +657,7 @@ export default function SettingsPage() {
               <CardContent className="space-y-3">
                 {(connectors || []).some((connector: Connector) => connector.provider) && <IntelligenceSetupWizard
                   connectors={(connectors || []).filter((connector: Connector) => !!connector.provider)}
+                  accounts={sourceAccounts || []}
                   selectedId={setupConnectorId}
                   onSelect={setSetupConnectorId}
                   onIssue={id => connectorTokenMut.mutate({ id })}

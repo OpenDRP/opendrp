@@ -6,7 +6,9 @@ scans when the current UTC time matches. A Redis dedup guard prevents
 double-firing within the same minute (e.g. after a beat restart).
 """
 
+import os
 import secrets
+from pathlib import Path
 import asyncio
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -14,6 +16,8 @@ from datetime import datetime, timedelta, timezone
 import structlog
 
 from app.core.celery_app import async_task, celery_app
+from app.core.config import maintenance_window, settings
+from app.services.collection_health import collection_issue, in_maintenance, last_due, schedule_matches, scheduler_sample
 
 log = structlog.get_logger()
 
@@ -31,36 +35,6 @@ _SCHEDULE_TTL = 60.0
 _dedup_token: ContextVar[str | None] = ContextVar(
     "scheduler_dedup_token", default=None
 )
-
-
-def schedule_matches(spec: dict, now: datetime) -> bool:
-    """True when ``now`` matches the schedule spec.
-
-    Spec: {"days": [0-6] (0=Sunday, cron-style), "hour": 0-23, "minute": 0-59} in UTC.
-    """
-    if not isinstance(spec, dict):
-        return False
-    days = spec.get("days")
-    if not isinstance(days, list) or not days:
-        return False
-    raw_hour = spec.get("hour")
-    raw_minute = spec.get("minute")
-    if raw_hour is None or raw_minute is None:
-        return False
-    try:
-        hour = int(raw_hour)
-        minute = int(raw_minute)
-    except (TypeError, ValueError):
-        return False
-    try:
-        normalized_days = [int(day) for day in days]
-    except (TypeError, ValueError):
-        return False
-    if any(day < 0 or day > 6 for day in normalized_days):
-        return False
-    # Python: Monday=0..Sunday=6 -> cron-style: Sunday=0..Saturday=6.
-    cron_dow = (now.weekday() + 1) % 7
-    return cron_dow in normalized_days and now.hour == hour and now.minute == minute
 
 
 def _redis_dedup_key(module: str, now: datetime) -> str:
@@ -159,13 +133,17 @@ async def _load_schedules() -> dict:
         from app.models import Module
         modules = set((await db.execute(select(Module.id).where(Module.enabled.is_(True)))).scalars().all())
         schedules = {module_id: spec for module_id, spec in (row.schedules or {}).items() if module_id in modules} if row else {}
-        data = {
+        data: dict = {
             "schedule_phishing": dict(row.schedule_phishing) if row and row.schedule_phishing else None,
             "schedule_breaches": dict(row.schedule_breaches) if row and row.schedule_breaches else None,
             "schedule_dns_security": dict(row.schedule_dns_security) if row and row.schedule_dns_security else None,
             "schedule_exposure": dict(row.schedule_exposure) if row and row.schedule_exposure else None,
             "schedules": schedules,
         }
+        for field, tasks in MODULE_TASKS.items():
+            if tasks[0][1] not in modules:
+                data[field] = None
+        data["enabled_modules"] = modules
         for module_id in modules - {"phishing", "breaches", "dns", "exposure"}:
             schedules.setdefault(module_id, None)
         for module_id, spec in schedules.items():
@@ -242,6 +220,90 @@ def _release_self_monitoring_cooldown(issue_key: str) -> None:
                 pass
 
 
+def backup_issue(directory, now: datetime, interval: int, required: bool) -> tuple[str, str] | None:
+    """Cheap metadata check. Full archive hashes are checked by restore verification."""
+    import re
+
+    try:
+        pointer = directory / "latest.id"
+        limit = interval + 7200
+        if pointer.is_file():
+            stamp = pointer.read_text(encoding="ascii").strip()
+            if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-v1", stamp):
+                raise ValueError("backup id")
+            manifest = directory / f"opendrp-{stamp}.manifest"
+            fields = dict(line.split("=", 1) for line in manifest.read_text(encoding="ascii").splitlines())
+            if fields["id"] != stamp or not fields["revision"] or not fields["version"]:
+                raise ValueError("wrong backup id")
+            for key, filename in (("database", f"opendrp-{stamp}.dump"), ("reports", f"reports-{stamp}.tgz")):
+                size, digest = fields[key].split()
+                if not re.fullmatch("[a-f0-9]{64}", digest) or int(size) <= 0 or (directory / filename).stat().st_size != int(size):
+                    raise ValueError("incomplete backup")
+            when = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ-v1").replace(tzinfo=timezone.utc)
+        elif required:
+            marker = directory / ".monitor-start"
+            age = now.timestamp() - (marker if marker.exists() else directory).stat().st_mtime
+            if age > limit or any(directory.glob("opendrp-*.dump")):
+                return "backup_missing", "No committed backup set. Check the first backup, its manifest and latest.id."
+            return None
+        else:
+            latest = max((p.stat().st_mtime for p in directory.glob("opendrp-*.dump")), default=None)
+            if latest is None:
+                return None
+            when = datetime.fromtimestamp(latest, tz=timezone.utc)
+        age = (now - when).total_seconds()
+        if age > limit:
+            return "backup_stale", f"Latest PostgreSQL backup is {age / 3600:.1f} hours old. Check backup scheduling."
+        if age < -300:
+            raise ValueError("future backup")
+    except (OSError, KeyError, ValueError):
+        return "backup_incomplete", "Backup metadata or a required component is unreadable or incomplete."
+    return None
+
+
+def _record_tick() -> None:
+    """Use the worker's read-only backup mount. The API has no dump access."""
+    now = datetime.now(timezone.utc)
+    mode = os.environ.get("BACKUP_MONITOR_MODE", "auto")
+    directory = Path(os.environ.get("BACKUP_MONITOR_DIR", "/backups"))
+    backup = -1
+    try:
+        if mode != "external" and (mode == "local" or directory.is_dir()):
+            problem = backup_issue(directory, now, int(os.environ.get("BACKUP_INTERVAL_SEC", "86400")), mode == "local")
+            if problem:
+                backup = 0
+            elif (directory / "latest.id").is_file():
+                backup = 1
+    except (OSError, ValueError):
+        backup = 0
+    scheduler_sample((int(now.timestamp()), backup))
+
+
+def _reported_issues(update: tuple[set[str], set[str]] | None = None) -> set[str]:
+    """Persist only acknowledged issue identifiers across worker restarts."""
+    import redis as redis_lib
+    from app.core.config import settings
+
+    key = "selfmon:reported"
+    try:
+        with redis_lib.Redis.from_url(settings.REDIS_URL, decode_responses=True,
+                                      socket_connect_timeout=1, socket_timeout=1) as client:
+            if update is None:
+                return set(client.smembers(key))
+            added, cleared = update
+            with client.pipeline() as pipe:
+                if added:
+                    pipe.sadd(key, *added)
+                if cleared:
+                    pipe.srem(key, *cleared)
+                    pipe.delete(*(f"selfmon:{item}" for item in cleared))
+                pipe.expire(key, 30 * 86400)
+                pipe.execute()
+    except redis_lib.RedisError:
+        log.warning("self_monitoring_state_unavailable")
+    return set()
+
+
 @celery_app.task(name="check_platform_health_alerts", ignore_result=True)
 @async_task
 async def check_platform_health_alerts_task(self=None, _now: datetime | None = None) -> dict:
@@ -260,29 +322,28 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
 
     now = _now or datetime.now(timezone.utc)
     stale_seconds = int(getattr(core_settings, "CONNECTOR_HEALTH_STALE_AFTER_SECONDS", 300) or 300)
-    heartbeat_cutoff = now - timedelta(seconds=stale_seconds)
+    schedules = await _load_schedules()
+    specs = {tasks[0][1]: schedules.get(key) for key, tasks in MODULE_TASKS.items()}
+    specs.update(schedules.get("schedules") or {})
+    window = maintenance_window(core_settings.COLLECTION_MAINTENANCE_UTC)
+    paused = in_maintenance(now, window)
+    due = {module: last_due(spec, now, core_settings.COLLECTION_GRACE_MINUTES, window)
+           for module, spec in specs.items() if spec}
     stuck_cutoff = now - timedelta(minutes=10)
     recent_fail_cutoff = now - timedelta(hours=1)
     issues: list[tuple[str, str]] = []
 
     async with AsyncSessionLocal() as db:
-        stale_connectors = (
-            await db.execute(
-                select(Connector).where(
-                    Connector.status == ConnectorStatus.ENABLED,
-                    Connector.last_seen_at.is_not(None),
-                    Connector.last_seen_at < heartbeat_cutoff,
-                )
-            )
-        ).scalars().all()
-        for conn in stale_connectors:
-            seen_str = conn.last_seen_at.isoformat() if conn.last_seen_at else "never"
-            issues.append(
-                (
-                    f"connector_offline:{conn.name}",
-                    f"Connector '{conn.name}' ({conn.connector_type}) has not reported a heartbeat since {seen_str}.",
-                )
-            )
+        enabled_modules = schedules.get("enabled_modules")
+        connectors = (await db.scalars(select(Connector))).all()
+        enabled = [conn for conn in connectors if conn.status == ConnectorStatus.ENABLED
+                   and (enabled_modules is None or conn.connector_type in enabled_modules)]
+        for conn in enabled:
+            if paused:
+                continue
+            problem = collection_issue(conn, now, stale_seconds, due)
+            if problem:
+                issues.append(problem)
 
         bad_accounts = (
             await db.execute(
@@ -292,9 +353,16 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
             )
         ).scalars().all()
         for acc in bad_accounts:
+            # Do not nag about an account whose only consumers are disabled.
+            # Keep reporting unbound account errors during provisioning.
+            bound = [c for c in connectors if c.source_account_id == acc.id or (
+                not c.source_account_id and c.provider == acc.source_id and (c.quota_group or "default") == acc.name
+            )]
+            if bound and not any(c in enabled for c in bound):
+                continue
             issues.append(
                 (
-                    f"source_account:{acc.source_id}:{acc.access_state}",
+                    f"source_account:{acc.source_id}:{acc.id}:{acc.access_state}",
                     f"Provider account '{acc.name}' ({acc.source_id}) is failing with '{acc.access_state}'.",
                 )
             )
@@ -347,9 +415,7 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
             )
 
         # Disk-space guard on the report store (or root filesystem fallback).
-        import os
         import shutil
-        from pathlib import Path
 
         disk_target = Path(core_settings.REPORTS_STORE_DIR)
         if not disk_target.exists():
@@ -369,26 +435,14 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
         except OSError:
             pass
 
-        # Backup freshness check when a backup directory with dumps is present.
-        backup_dir_raw = os.environ.get("BACKUP_MONITOR_DIR", "/backups").strip()
-        if backup_dir_raw:
-            backup_dir = Path(backup_dir_raw)
-            if backup_dir.is_dir():
-                dumps = sorted(
-                    backup_dir.glob("opendrp-*.dump"),
-                    key=lambda p: p.stat().st_mtime,
-                    reverse=True,
-                )
-                if dumps:
-                    newest_mtime = datetime.fromtimestamp(dumps[0].stat().st_mtime, tz=timezone.utc)
-                    age_hours = (now - newest_mtime).total_seconds() / 3600.0
-                    if age_hours > 26.0:
-                        issues.append(
-                            (
-                                "backup_stale",
-                                f"Latest PostgreSQL backup '{dumps[0].name}' is {age_hours:.1f} hours old (threshold: 26h). Check `docker compose logs backup`.",
-                            )
-                        )
+        mode = os.environ.get("BACKUP_MONITOR_MODE", "auto")
+        directory = Path(os.environ.get("BACKUP_MONITOR_DIR", "/backups"))
+        if mode != "external" and (mode == "local" or directory.is_dir()):
+            problem = await asyncio.to_thread(
+                backup_issue, directory, now, int(os.environ.get("BACKUP_INTERVAL_SEC", "86400")), mode == "local"
+            )
+            if problem:
+                issues.append(problem)
 
         fresh_issues: list[str] = []
         fresh_keys: list[str] = []
@@ -398,6 +452,14 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
                 fresh_issues.append(message)
                 fresh_keys.append(key)
 
+        reported = await asyncio.to_thread(_reported_issues)
+        cleared = reported.difference(key for key, _ in issues)
+        if paused:
+            # Muting collection is not evidence of recovery.
+            cleared = {key for key in cleared if not key.startswith(
+                ("collection_overdue:", "connector_offline:", "first_heartbeat:")
+            )}
+        fresh_issues.extend(f"Resolved or disabled: {key}" for key in sorted(cleared))
         notified = {"email": False, "telegram": False, "webhook": False}
         if fresh_issues:
             body = "OpenDRP detected platform health issue(s) requiring attention:\n\n" + "\n".join(
@@ -412,6 +474,8 @@ async def check_platform_health_alerts_task(self=None, _now: datetime | None = N
             if not any(notified.values()):
                 for key in fresh_keys:
                     await asyncio.to_thread(_release_self_monitoring_cooldown, key)
+            else:
+                await asyncio.to_thread(_reported_issues, (set(fresh_keys), cleared))
             log.warning("platform_health_alert_sent", count=len(fresh_issues), notified=notified)
 
     return {"status": "checked", "issues": [m for _, m in issues], "alerted": fresh_issues, "notified": notified}
@@ -447,7 +511,10 @@ async def refresh_scan_schedules_task(self=None, _now: datetime | None = None) -
             scheduled_modules.append((module_key, [("connector_type", str(module_id))]))
             schedules[module_key] = spec
     occurrences = [(module, tasks, now.replace(second=0, microsecond=0) - timedelta(minutes=delay)) for module, tasks in scheduled_modules for delay in range(10)]
+    window = maintenance_window(settings.COLLECTION_MAINTENANCE_UTC)
     for module, tasks, occurrence in occurrences:
+        if in_maintenance(now, window) or in_maintenance(occurrence, window):
+            continue
         spec = schedules.get(module)
         if not spec or not schedule_matches(spec, occurrence):
             continue
@@ -498,4 +565,5 @@ async def refresh_scan_schedules_task(self=None, _now: datetime | None = None) -
                 await asyncio.to_thread(_release_dedup, module, occurrence, token)
             log.error("schedule_enqueue_failed", module=module, err=str(e)[:200])
         log.info("scheduled_scan_fired", module=module, tasks=fired)
+    await asyncio.to_thread(_record_tick)
     return {"fired": fired, "checked_at": now.isoformat()}

@@ -316,30 +316,9 @@ async def update_threat(
             commit=False,
         )
         if decided_at is not None and t.verdict == "confirmed" and previous_verdict != "confirmed":
-            # A confirmation is a message, not only a flag: the candidate may sit below
-            # the alert threshold (that is usually why somebody looked at it), and a
-            # decision nobody hears about until the next scan is a decision the channel
-            # has not made. The event goes through the ordinary outbox and the ordinary
-            # routing, which is what makes the verdict outrank the score there.
-            from app.services.ingestion_events import record_event
+            from app.services.ingestion_events import record_phishing_confirmation
 
-            await record_event(
-                db,
-                kind="notification",
-                module="phishing",
-                entity_id=t.id,
-                # ``finding_id`` is the key the delivery path reads the stored candidate
-            # by (WI-01/W0.2): the message is rendered from the row, so a confirmation
-            # arrives with the same facts — age, registrar, score, signals — as the
-            # alert a scan would have sent. Without it the event would be delivered
-            # from the payload alone, which carries no facts at all.
-            payload={
-                "rule": "phishing.verdict.confirmed",
-                "verdict": "confirmed",
-                "finding_id": str(t.id),
-            },
-                dedup=f"verdict-confirmed-{int(decided_at.timestamp())}",
-            )
+            await record_phishing_confirmation(db, t.id, decided_at)
     await db.commit()
     return PhishingThreatResponse.from_row(
         t,
@@ -357,7 +336,7 @@ async def bulk_verdict_threats(
 ):
     """Apply a confirm, reject, or allowlist decision to a batch of phishing candidates."""
     from app.models.suppression import SuppressionRule
-    from app.services.ingestion_events import record_event
+    from app.services.ingestion_events import record_phishing_confirmation
     from app.services.suppression_service import (
         apply_rule_to_existing_phishing,
         normalize_suppression_pattern,
@@ -400,18 +379,7 @@ async def bulk_verdict_threats(
                 row.status = "resolved"
             updated += 1
             if verdict == "confirmed" and previous_verdict != "confirmed":
-                await record_event(
-                    db,
-                    kind="notification",
-                    module="phishing",
-                    entity_id=row.id,
-                    payload={
-                        "rule": "phishing.verdict.confirmed",
-                        "verdict": "confirmed",
-                        "finding_id": str(row.id),
-                    },
-                    dedup=f"verdict-confirmed-{int(now.timestamp())}",
-                )
+                await record_phishing_confirmation(db, row.id, now)
     else:
         # allowlist: create/reuse SuppressionRule per selected candidate and suppress matching rows
         seen_patterns: set[tuple[str, str]] = set()

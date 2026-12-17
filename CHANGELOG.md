@@ -11,6 +11,16 @@ with it.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-17
+
+### Changed
+
+- Release builds require successful CI on the tagged main commit. All candidate images pass scanning and the core stack starts from their digests before version tags are published.
+- Connector setup saves each issued token and can resume after interruption. New installations select Hudson Rock explicitly. Existing provider refusals are preserved even when a legacy auto-approval setting is present.
+- Quick onboarding shows queued jobs and unavailable sources separately. Operators can retry an individual source and review missing heartbeats and overdue collections.
+- Backups pair the database and report store by ID and verify sizes and checksums. For older backups choose an explicit timestamp. See [recovery](docs/backup-restore.md).
+- Upgrades retain old images and check version, readiness, audit and connector activity during a maintenance window. See [upgrading](docs/upgrading.md).
+
 ## [0.9.1] - 2026-12-14
 
 ### Fixed

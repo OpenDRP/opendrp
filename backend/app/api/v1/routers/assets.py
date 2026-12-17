@@ -21,6 +21,7 @@ from app.api.deps import (
 )
 from app.core.audit import AuditLogger
 from app.models.user import User
+from app.services.quick_setup import MODULES, InitialScanResult, SetupHistory, setup_history, source_result
 from app.core.exceptions import (
     BadRequestException,
     ConflictException,
@@ -982,12 +983,14 @@ class QuickOnboardRequest(BaseModel):
 
 
 class QuickOnboardResponse(BaseModel):
+    setup_id: str
     primary_domain: str
     suggested_brand: str
     suggested_keyword: str
     created_assets: list[str]
     skipped_existing: list[str]
     queued_jobs: list[str] = Field(default_factory=list)
+    scan_results: list[InitialScanResult] = Field(default_factory=list)
 
 
 def _derive_brand_suggestions(domain: str) -> tuple[str, str]:
@@ -998,6 +1001,13 @@ def _derive_brand_suggestions(domain: str) -> tuple[str, str]:
     keyword = "".join(ch for ch in label if ch.isalnum() or ch == "-").strip("-")
     brand = " ".join(part.capitalize() for part in keyword.split("-") if part) or clean
     return brand, keyword
+
+
+@router.get("/quick-onboard/latest", response_model=SetupHistory)
+async def latest_onboarding(
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(require_analyse),
+) -> SetupHistory:
+    return await setup_history(db, current_user.id)
 
 
 @router.post("/quick-onboard", response_model=QuickOnboardResponse, status_code=201)
@@ -1054,39 +1064,59 @@ async def quick_onboard_assets(
         )
         created.append(f"{a_type.value}:{a_val}")
 
+    operation = str(uuid.uuid4())
+    skip_reason = "skipped" if not body.trigger_initial_scan else (None if created else "existing")
     await AuditLogger.emit(
         db,
         action="onboarding.quick_setup",
         ip_address=extract_ip(request),
         user_id=current_user.id,
-        details={"primary_domain": raw_domain, "created": created, "skipped": skipped},
+        details={"primary_domain": raw_domain, "created": created, "skipped": skipped,
+                 "operation": operation, "skip_reason": skip_reason},
+        require_persistence=True, commit=False,
     )
     await db.commit()
 
-    queued_jobs: list[str] = []
-    if body.trigger_initial_scan and created:
-        try:
-            from app.services.connector_service import ConnectorService
+    import structlog
+    from app.services.connector_service import ConnectorService
 
-            svc = ConnectorService(db)
-            for ctype in ("phishing", "dns", "breaches", "threat_feeds", "brand_abuse"):
-                res = await svc.enqueue_ready_sources(
-                    connector_type=ctype,
-                    created_by=current_user.id,
-                    title=f"Initial onboarding {ctype} scan",
-                    params={"trigger": "quick_onboard", "primary_domain": raw_domain},
-                )
-                queued_jobs.extend(str(jid) for jid in res.get("job_ids", []))
-            if queued_jobs:
-                await db.commit()
-        except Exception:
+    queued_jobs: list[str] = []
+    results: list[InitialScanResult] = []
+    actor_id = current_user.id
+    for module in MODULES:
+        if skip_reason:
+            results.append(InitialScanResult(module=module, status=skip_reason))
+            continue
+        try:
+            # Each module commits its own jobs and audit event. A later rollback
+            # expires ORM objects, so only carry scalar identifiers across calls.
+            res = await ConnectorService(db).enqueue_ready_sources(
+                connector_type=module,
+                created_by=actor_id,
+                title=f"Initial onboarding {module} scan",
+                params={"trigger": "quick_onboard", "primary_domain": raw_domain, "setup_id": operation},
+                audit={"action": "source.scan.queued", "user_id": actor_id,
+                       "ip_address": extract_ip(request), "details": {"operation": operation, "module": module}},
+            )
+        except Exception as exc:
             await db.rollback()
+            structlog.get_logger().warning("onboarding_enqueue_failed", module=module,
+                                          operation=operation, error_type=type(exc).__name__)
+            results.append(InitialScanResult(module=module, status="error"))
+            continue
+        queued_jobs.extend(str(jid) for jid in res.get("job_ids", []))
+        sources = res.get("sources") or []
+        if not sources:
+            results.append(InitialScanResult(module=module, status="no_source"))
+        results.extend(source_result(module, source) for source in sources)
 
     return QuickOnboardResponse(
+        setup_id=operation,
         primary_domain=raw_domain,
         suggested_brand=brand_val,
         suggested_keyword=kw_val,
         created_assets=created,
         skipped_existing=skipped,
         queued_jobs=queued_jobs,
+        scan_results=results,
     )

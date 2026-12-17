@@ -27,10 +27,70 @@ select_connectors = _MOD.select_connectors
 upsert_env_values = _MOD.upsert_env_values
 
 
-def test_select_connectors_defaults_to_keyless_four_and_rejects_unknown() -> None:
+def test_bootstrap_resumes_after_second_issue_fails(tmp_path: Path) -> None:
+    path = tmp_path / ".env"
+    path.write_text("# keep\nOTHER=unchanged\n", encoding="utf-8")
+    first, second = DEFAULT_CONNECTORS[:2]
+    issued = []
+
+    def runner(cmd):
+        issued.append(cmd[-1])
+        if len(issued) == 2:
+            raise subprocess.CalledProcessError(2, cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[-1]}=fixture", stderr="")
+
+    with pytest.raises((RuntimeError, subprocess.CalledProcessError)):
+        bootstrap_connectors(env_file=path, connectors=[first, second], runner=runner)
+    assert path.read_text(encoding="utf-8") == f"# keep\nOTHER=unchanged\n{first.env_var}=fixture\n"
+    bootstrap_connectors(env_file=path, connectors=[first, second], runner=runner)
+    assert issued == [first.env_var, second.env_var, second.env_var]
+
+
+@pytest.mark.parametrize("failure", range(1, len(DEFAULT_CONNECTORS) + 1))
+def test_resume_after_each_interruption(tmp_path, failure):
+    path = tmp_path / ".env"
+    issued = []
+
+    def runner(cmd):
+        if len(issued) == failure:
+            raise OSError("interrupted")
+        if "up" in cmd:
+            return subprocess.CompletedProcess(cmd, 0)
+        issued.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[-1]}=fixture", stderr="")
+
+    with pytest.raises(RuntimeError):
+        bootstrap_connectors(env_file=path, connectors=DEFAULT_CONNECTORS, runner=runner, apply=True)
+    failure = -1
+    bootstrap_connectors(env_file=path, connectors=DEFAULT_CONNECTORS, runner=runner, apply=True)
+    assert issued == [item.env_var for item in DEFAULT_CONNECTORS]
+
+
+def test_bootstrap_failed_save_leaves_previous_file(tmp_path, monkeypatch):
+    path = tmp_path / ".env"
+    path.write_text("EXISTING=keep\n", encoding="utf-8")
+    first = DEFAULT_CONNECTORS[0]
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(RuntimeError, match=first.name) as error:
+        bootstrap_connectors(
+            env_file=path, connectors=[first],
+            runner=lambda cmd: subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[-1]}=sensitive", stderr=""),
+        )
+    assert "sensitive" not in str(error.value)
+    assert path.read_text(encoding="utf-8") == "EXISTING=keep\n"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_select_connectors_defaults_to_keyless_workers_and_rejects_unknown() -> None:
     defaults = select_connectors(None)
     assert [spec.name for spec in defaults] == [spec.name for spec in DEFAULT_CONNECTORS]
-    assert len(defaults) == 8
+    assert len(defaults) == 7
+    assert "breaches-hudsonrock" not in {spec.name for spec in defaults}
+    assert select_connectors(["breaches-hudsonrock"])[0].service == "connector-core"
 
     subset = select_connectors(["phishing-dnstwist,breaches-hibp", "phishing-dnstwist"])
     assert [spec.name for spec in subset] == ["phishing-dnstwist", "breaches-hibp"]
@@ -90,7 +150,7 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
 
     def _fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
-        if cmd[:3] == ["docker", "compose", "exec"]:
+        if "exec" in cmd:
             env_var = cmd[-1]
             return subprocess.CompletedProcess(
                 cmd, 0, stdout=f"     {env_var}=issued-{env_var}\n", stderr=""
@@ -119,11 +179,13 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
     assert summary == {
         "issued": ["dns-rdap"],
         "skipped": ["phishing-dnstwist"],
-        "services": ["connector-core"],
+        "services": ["connector-phishing-dnstwist", "connector-core"],
     }
-    assert calls[0][:7] == [
+    assert calls[0][:9] == [
         "docker",
         "compose",
+        "--env-file",
+        str(env_file),
         "exec",
         "-T",
         "backend",
@@ -131,7 +193,8 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
         "-m",
     ]
     assert "issue" in calls[0]
-    assert calls[1] == ["docker", "compose", "up", "-d", "connector-core"]
+    assert calls[1] == ["docker", "compose", "--env-file", str(env_file), "up", "-d", "--wait", "--wait-timeout", "180",
+                        "connector-phishing-dnstwist", "connector-core"]
     assert "CONNECTOR_TOKEN_DNSTWIST=already-present" in env_file.read_text(encoding="utf-8")
     assert "CONNECTOR_TOKEN_DNS_RDAP=issued-CONNECTOR_TOKEN_DNS_RDAP" in env_file.read_text(
         encoding="utf-8"
@@ -149,3 +212,26 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
     assert "CONNECTOR_TOKEN_DNSTWIST=issued-CONNECTOR_TOKEN_DNSTWIST" in env_file.read_text(
         encoding="utf-8"
     )
+
+
+def test_apply_retry_preserves_credentials_and_profiles(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("COMPOSE_PROFILES=backup\n", encoding="utf8")
+    selected = select_connectors(["breaches-hibp,phishing-shodan"])
+    calls = []
+
+    def runner(cmd):
+        calls.append(cmd)
+        if "up" in cmd:
+            if len(calls) == 3:
+                raise subprocess.CalledProcessError(1, cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[-1]}=fixture", stderr="")
+
+    with pytest.raises(RuntimeError, match="Retry"):
+        bootstrap_connectors(env_file=path, connectors=selected, apply=True, runner=runner)
+    bootstrap_connectors(env_file=path, connectors=selected, apply=True, runner=runner)
+    assert len(calls) == 4
+    assert calls[-2] == calls[-1]
+    assert calls[-1][-6:] == ["up", "-d", "--wait", "--wait-timeout", "180", "connector-pro"]
+    assert "COMPOSE_PROFILES=backup,pro" in path.read_text(encoding="utf8")

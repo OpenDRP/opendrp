@@ -646,22 +646,16 @@ class HibpConnector(ConnectorBase):
     #: The two buckets this worker may reserve an account's provider quota against
     #: (see the module-level ``OPERATIONS``, which explains what each one names).
     OPERATIONS = ("lookup", "search")
-    #: The environment key is the fallback for installations without an account;
-    #: ``credentials_configured`` is overridden below because a key fetched from
-    #: the core is not visible in ``self.env``.
+    #: A key can come from the environment or the assigned account.
     CREDENTIAL_ENV = ("HIBP_API_KEY",)
 
     def __init__(self) -> None:
         super().__init__()
-        #: The environment variable stays the fallback for every installation that
-        #: has one, which is what makes binding a source account an operator's
-        #: decision rather than an upgrade requirement (F-15).
+        #: Keep the environment key as a fallback when the core has no key.
         self._env_api_key = self.env.get("HIBP_API_KEY", "").strip()
         self.api_key = self._env_api_key
-        #: True only while the core has handed this worker an account's key. It is
-        #: what makes the account's budget the authority: reserving provider quota
-        #: against an installation that has no account would be a refusal, not a
-        #: safety measure (WI-04).
+        #: A managed key or an explicit account on the lease requires a
+        #: successful quota reservation before every provider request.
         self._account_bound = False
         self.credential_state = "unknown"
         self.provider_error: str | None = None
@@ -797,9 +791,8 @@ class HibpConnector(ConnectorBase):
     async def _reserve(self, bucket: str) -> bool:
         """Charge one provider request to the account's budget, or stop asking.
 
-        Without an account this is a no-op: the environment key is not a budget the
-        platform can see, and inventing one would refuse scans on installations that
-        never configured a source account. With one, a refusal is the account's own
+        Only work with no account field and no managed key skips this
+        step. With an account, a refusal is the account's own
         answer — exhausted, revoked, disabled — and the scan stops and says so,
         rather than spending past it.
         """
@@ -1861,6 +1854,13 @@ class HibpConnector(ConnectorBase):
         self._stopped_short = False
 
         params = work.get("params") or {}
+        # The lease identifies the quota account independently of where its
+        # credential lives. A key supplied by the environment still spends
+        # the assigned budget. Older cores omitted the field altogether.
+        if "source_account_id" in params:
+            if not params["source_account_id"]:
+                return [], {"status": "skipped", "skipped": "provider_account_missing"}
+            self._account_bound = True
         emails = params.get("emails") or []
         domains = params.get("domains") or []
         # Targeted jobs are created by the API with an explicit snapshot.
@@ -2234,8 +2234,7 @@ class HibpConnector(ConnectorBase):
                 for domain, reason in sorted(self._domains_unscanned.items())
             ],
             "pacing": pacing,
-            # The bound account's own accounting, when there is one (WI-15). Absent
-            # for an environment key, which is spending a budget nobody measured.
+            # Include account usage for either credential source.
             **(
                 {
                     "account_request_budget": self._account_budget,

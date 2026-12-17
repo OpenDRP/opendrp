@@ -33,12 +33,14 @@ from app.core.exceptions import (
     NotFoundException,
 )
 from app.models import Connector, ConnectorStatus, Job, JobStatus
+from app.models.source_account import SourceAccount
 from app.services.connector_manifest import (
     build_manifest,
     provisioning_job_type,
     resolve_manifest,
 )
 from app.services.job_service import JobService
+from app.services.provider_quota import budget_exhausted
 from app.services.module_aliases import canonical_module_id
 from app.services.scan_admission import (
     NoEnabledConnector,
@@ -56,6 +58,26 @@ log = structlog.get_logger()
 
 # Safe connection-info keys accepted at registration (strict allowlist).
 _ALLOWED_INFO_KEYS = {"version", "python", "hostname", "platform"}
+
+
+def provider_block_reason(conn: Connector, account) -> str | None:
+    """All entry points respect the same operator-owned policy, including explicit denial."""
+    if not conn.provider:
+        return None
+    if account is None:
+        return "provider_account_missing"
+    if account.source_id != conn.provider:
+        return "account_mismatch"
+    readiness = conn.readiness or {}
+    if not readiness.get("credentials_configured"):
+        return "unconfigured"
+    if readiness.get("credential_state") == "invalid":
+        return "invalid_credentials"
+    if readiness.get("credential_state") == "unsupported" or not readiness.get("capabilities"):
+        return "unsupported"
+    if (account.policy or {}).get("approved") is not True:
+        return "account_policy_unapproved"
+    return None
 
 
 def normalize_connector_name(raw: str) -> str:
@@ -134,6 +156,7 @@ class ConnectorService:
         finding_kind: str | None = None,
         asset_types: list[str] | None = None,
         config_schema: dict | None = None,
+        provisioning: bool = False,
     ) -> Connector:
         """Upsert a connector by name (self-registration).
 
@@ -205,8 +228,10 @@ class ConnectorService:
             existing.api_version = api_version[:32]
         if safe_info:
             existing.info = safe_info
-        existing.touch()
-        existing.last_error = None
+        # An operator creating a credential has no evidence of a running worker.
+        if not provisioning:
+            existing.touch()
+            existing.last_error = None
         await self.db.commit()
         await self.db.refresh(existing)
         return existing
@@ -338,7 +363,6 @@ class ConnectorService:
             job.connector_id == connector.id or job.connector_id is None
         ):
             account_id = params.get("source_account_id")
-            from app.models.source_account import SourceAccount
 
             account = None
             if account_id:
@@ -350,6 +374,7 @@ class ConnectorService:
                     account = None
             account_ok = (
                 account is not None
+                and account.id == connector.source_account_id
                 and account.source_id == connector.provider
                 and (account.policy or {}).get("approved") is True
             )
@@ -362,6 +387,7 @@ class ConnectorService:
                     (
                         "provider_account_missing"
                         if account is None
+                        else "account_mismatch" if account.id != connector.source_account_id
                         else "account_policy_unapproved"
                     )
                     + ": queued source work is bound to its original account"
@@ -591,6 +617,20 @@ class ConnectorService:
     # Scan requests
     # ------------------------------------------------------------------
 
+    async def _provider_account(self, conn: Connector) -> SourceAccount | None:
+        if not conn.provider:
+            return None
+        if conn.source_account_id:
+            return await self.db.get(SourceAccount, conn.source_account_id)
+        # Only unbound registrations may resolve their named group. A missing
+        # explicit binding must never silently fall back to a different key.
+        return (await self.db.execute(
+            select(SourceAccount).where(
+                SourceAccount.source_id == conn.provider,
+                SourceAccount.name == (conn.quota_group or "default"),
+            )
+        )).scalar_one_or_none()
+
     async def enqueue_module_scan(
         self,
         *,
@@ -691,90 +731,25 @@ class ConnectorService:
                     == "phishing",
                 )
                 account_policy = {}
-                account = None
-                if conn.source_account_id:
-                    from app.models.source_account import SourceAccount
-
-                    account = await self.db.get(SourceAccount, conn.source_account_id)
-                if conn.provider and account is None:
-                    from app.models.source_account import SourceAccount
-
-                    account = (
-                        await self.db.execute(
-                            select(SourceAccount).where(
-                                SourceAccount.source_id == conn.provider,
-                                SourceAccount.name == (conn.quota_group or "default"),
-                            )
-                        )
-                    ).scalar_one_or_none()
+                account = await self._provider_account(conn)
                 if account is not None:
                     account_policy = {
                         key: value
                         for key, value in (account.policy or {}).items()
                         if key in {
                             "approved", "requests_per_minute", "daily_budget",
-                                                    }
+                        }
                     }
-                    if conn.provider:
-                        conn.source_account_id = account.id
                 if conn.provider:
                     readiness = conn.readiness or {}
-                    if (
-                        settings.AUTO_APPROVE_PROVIDER_ACCOUNTS
-                        and readiness.get("credentials_configured")
-                        and readiness.get("credential_state") not in {"invalid", "unsupported"}
-                    ):
-                        from app.models.source_account import SourceAccount
-
-                        if account is None:
-                            account = SourceAccount(
-                                source_id=conn.provider,
-                                name=conn.quota_group or "default",
-                                credential_ref="env",
-                                policy={
-                                    "approved": True,
-                                    "requests_per_minute": 10,
-                                    "daily_budget": 500,
-                                },
-                                access_state="ok",
-                            )
-                            self.db.add(account)
-                            await self.db.flush()
-                            conn.source_account_id = account.id
-                        elif (account.policy or {}).get("approved") is not True:
-                            policy = dict(account.policy or {})
-                            policy["approved"] = True
-                            policy.setdefault("requests_per_minute", 10)
-                            policy.setdefault("daily_budget", 500)
-                            account.policy = policy
-                        account_policy = {
-                            key: value
-                            for key, value in (account.policy or {}).items()
-                            if key in {"approved", "requests_per_minute", "daily_budget"}
-                        }
-                    if account is None:
-                        # Named, not generic: an installation whose account row is
-                        # missing has to read that from the refusal, and it is a
-                        # different answer from an account nobody approved. The
-                        # startup seeder creates the row; approving it stays the
-                        # operator's step.
-                        raise BadRequestException(
-                            "provider_account_missing: no source account is bound "
-                            f"to provider {conn.provider!r}"
-                        )
-                    if account.source_id != conn.provider:
-                        raise BadRequestException("Matching provider account required")
-                    if not readiness.get("credentials_configured") or readiness.get(
-                        "credential_state"
-                    ) in {"invalid", "unsupported"}:
-                        raise BadRequestException("Source credentials are not ready")
-                    if (
-                        account is None
-                        or (account.policy or {}).get("approved") is not True
-                    ):
-                        raise BadRequestException(
-                            "Operator-approved source account policy required"
-                        )
+                    reason = provider_block_reason(conn, account)
+                    if reason:
+                        message = {
+                            "provider_account_missing": "provider_account_missing: no source account is bound",
+                            "account_mismatch": "Matching provider account required",
+                            "account_policy_unapproved": "Operator-approved source account policy required",
+                        }.get(reason, "Source credentials are not ready")
+                        raise BadRequestException(message)
                     capabilities = set(readiness.get("capabilities") or [])
                     if conn.connector_type == "phishing":
                         # A brand asset is what turns a brand question into a scan: the
@@ -826,6 +801,10 @@ class ConnectorService:
                             "No active assets or capabilities match this request"
                         )
                 config_snapshot = {**dict(conn.config or {}), **account_policy}
+                if conn.provider and account is not None and await budget_exhausted(account.id, config_snapshot):
+                    raise BadRequestException("quota_exhausted")
+                if account is not None:
+                    conn.source_account_id = account.id
                 job_params = {
                     **snapshot,
                     **caller,
@@ -908,117 +887,74 @@ class ConnectorService:
         sources: list[dict[str, object]] = []
         jobs: list[Job] = []
         admitted: list[tuple[str, str | None]] = []
-        for conn in await self.list_connectors():
-            if conn.connector_type != spec.id or (
-                connector_name
-                and conn.name != connector_name
-                and connector_name not in (conn.aliases or [])
-            ):
-                continue
-            if connector_name and conn.name in (conn.aliases or []):
-                conn.aliases = list(conn.aliases or [])
-            account = None
-            if conn.provider:
-                from app.models.source_account import SourceAccount
-
-                account = (
-                    await self.db.get(SourceAccount, conn.source_account_id)
-                    if conn.source_account_id
-                    else None
-                )
-                if account is None:
-                    account = (
-                        await self.db.execute(
-                            select(SourceAccount).where(
-                                SourceAccount.source_id == conn.provider,
-                                SourceAccount.name == (conn.quota_group or "default"),
-                            )
-                        )
-                    ).scalar_one_or_none()
-            reason = None
-            if not conn.is_enabled:
-                reason = "disabled"
-            elif not self.is_online(conn):
-                reason = "offline"
-            elif conn.provider and account is None:
-                # Readiness cannot answer this one: a worker with no account row
-                # was never set up, which is a different statement from an
-                # account an operator has not approved yet, and it is the state
-                # an upgraded installation is in until the seeder has run.
-                reason = "provider_account_missing"
-            elif conn.provider and not (conn.readiness or {}).get(
-                "credentials_configured"
-            ):
-                reason = "unconfigured"
-            elif conn.provider and (conn.readiness or {}).get("credential_state") in {
-                "invalid",
-                "unsupported",
-            }:
-                readiness = conn.readiness or {}
-                reason = (
-                    "invalid_credentials"
-                    if readiness.get("credential_state") == "invalid"
-                    else "unsupported"
-                )
-            elif conn.provider and not (conn.readiness or {}).get("capabilities"):
-                reason = "unsupported"
-            elif conn.provider and conn.last_success_at:
-                last_success = conn.last_success_at
-                if last_success.tzinfo is None:
-                    last_success = last_success.replace(tzinfo=timezone.utc)
-                if (datetime.now(timezone.utc) - last_success).total_seconds() < (
-                    conn.config or {}
-                ).get("cooldown_seconds", 60):
-                    reason = "cooldown"
-            if reason is None and conn.provider:
-                if (
-                    account is None
-                    or (account.policy or {}).get("approved") is not True
-                ):
-                    reason = "account_policy_unapproved"
-                else:
-                    conn.source_account_id = account.id
-                    await self.db.flush()
-            if reason:
-                sources.append({"connector": conn.name, "status": reason})
-                continue
-            try:
-                queued = await self.enqueue_module_scan(
-                    connector_type=spec.id,
-                    created_by=created_by,
-                    title=title,
-                    params=params,
-                    connector_name=conn.name,
-                    require_online=True,
-                    commit=False,
-                    admitted_out=admitted,
-                )
-                jobs.extend(queued)
-                sources.append(
-                    {
-                        "connector": conn.name,
-                        "status": "queued",
-                        "job_ids": [str(j.id) for j in queued],
-                    }
-                )
-            except Exception as exc:
-                from fastapi import HTTPException
-
-                if not isinstance(exc, HTTPException):
-                    raise
-                sources.append(
-                    {
-                        "connector": conn.name,
-                        "status": "blocked",
-                        "reason": str(exc.detail),
-                    }
-                )
-        result = {
-            "status": "scheduled" if jobs else "blocked",
-            "job_ids": [str(j.id) for j in jobs],
-            "sources": sources,
-        }
         try:
+            for conn in await self.list_connectors():
+                if conn.connector_type != spec.id or (
+                    connector_name
+                    and conn.name != connector_name
+                    and connector_name not in (conn.aliases or [])
+                ):
+                    continue
+                if connector_name and conn.name in (conn.aliases or []):
+                    conn.aliases = list(conn.aliases or [])
+                account = await self._provider_account(conn)
+                reason = None
+                if not conn.is_enabled:
+                    reason = "disabled"
+                elif not self.is_online(conn):
+                    reason = "offline"
+                else:
+                    reason = provider_block_reason(conn, account)
+                if reason is None and conn.provider and conn.last_success_at:
+                    last_success = conn.last_success_at
+                    if last_success.tzinfo is None:
+                        last_success = last_success.replace(tzinfo=timezone.utc)
+                    if (datetime.now(timezone.utc) - last_success).total_seconds() < (
+                        conn.config or {}
+                    ).get("cooldown_seconds", 60):
+                        reason = "cooldown"
+                if reason:
+                    sources.append({"connector": conn.name, "status": reason})
+                    continue
+                try:
+                    queued = await self.enqueue_module_scan(
+                        connector_type=spec.id,
+                        created_by=created_by,
+                        title=title,
+                        params=params,
+                        connector_name=conn.name,
+                        require_online=True,
+                        commit=False,
+                        admitted_out=admitted,
+                    )
+                    jobs.extend(queued)
+                    sources.append(
+                        {
+                            "connector": conn.name,
+                            "status": "queued",
+                            "job_ids": [str(j.id) for j in queued],
+                        }
+                    )
+                except Exception as exc:
+                    from fastapi import HTTPException
+
+                    if not isinstance(exc, HTTPException):
+                        raise
+                    if exc.detail == "quota_exhausted":
+                        sources.append({"connector": conn.name, "status": "quota_exhausted"})
+                        continue
+                    sources.append(
+                        {
+                            "connector": conn.name,
+                            "status": "blocked",
+                            "reason": str(exc.detail),
+                        }
+                    )
+            result = {
+                "status": "scheduled" if jobs else "blocked",
+                "job_ids": [str(j.id) for j in jobs],
+                "sources": sources,
+            }
             if audit is not None:
                 from app.core.audit import AuditLogger
 
@@ -1033,9 +969,8 @@ class ConnectorService:
                 )
             await self.db.commit()
         except Exception:
-            # A refused audit write and a failed commit are the same thing to a
-            # provider: the work was not recorded, so its admission slot must not
-            # stay held until the hour-long safety TTL.
+            # Rollback also discards earlier siblings when a later source raises.
+            # Release their slots as well as those from a failed audit or commit.
             for admitted_name, admitted_token in admitted:
                 await release_scan_slot(admitted_name, admitted_token)
             raise

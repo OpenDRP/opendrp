@@ -749,7 +749,7 @@ while the structured stdout copy can be shipped to a SIEM or external log store.
 - the module registry, the asset model and the identity flows as operators meet
   them — [README.md](../README.md#modules-findings-and-the-asset-model),
   [README.md](../README.md#identity-sessions-and-mfa);
-- operations, alert delivery, retention and the audit chain —
+- operations, alert delivery, retention and audit logging —
   [README.md](../README.md#operations),
   [README.md](../README.md#alerts-settings-and-retention);
 - upgrades, destructive revisions and secret rotation — [upgrading.md](upgrading.md);

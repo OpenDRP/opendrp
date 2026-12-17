@@ -39,24 +39,13 @@ Browser
                          |
                          +-- PostgreSQL 17 (SQLAlchemy async + asyncpg pool)
                          +-- Redis 7 (Celery broker, rate-limit and admission counters)
-                         +-- Celery worker (reports, enrichment, retention, schedules, integrity)
-                         +-- Celery alerts worker (the delivery queue: alerts, expiry checks)
+                         +-- Celery worker (default, reports, alerts)
                          +-- Celery Beat (one-minute scan scheduler)
 
-connector-phishing-dnstwist  --> core connector API (module: phishing)
-connector-phishing-shodan    --> core connector API (module: phishing; profile shodan)
-connector-breaches-hibp      --> core connector API (module: breaches; profile hibp)
-connector-dns-rdap           --> core connector API (module: dns)
-connector-dns-resolver       --> core connector API (module: dns)
-connector-dns-ctlogs         --> core connector API (module: dns)
-connector-dns-tlsprobe       --> core connector API (module: dns)
-connector-dns-virustotal     --> core connector API (module: dns; profile virustotal)
-connector-dns-shodan         --> core connector API (module: dns; profile shodan)
-connector-phishing-netlas    --> core connector API (module: phishing; profile netlas)
-connector-dns-netlas         --> core connector API (module: dns; profile netlas)
-connector-exposure-netlas    --> core connector API (module: exposure; profile netlas)
-connector-exposure-netlas-endpoints    --> core connector API (module: exposure; profile netlas-endpoints)
-connector-exposure-shodan-endpoints    --> core connector API (module: exposure; profile shodan-endpoints)
+connector-core               --> core connector API (shared keyless workers)
+connector-phishing-dnstwist  --> core connector API (standalone)
+connector-pro                --> core connector API (profile pro)
+connector-telegram-intel     --> core connector API (profile telegram-intel)
 ```
 
 The connectors are stateless from the platform perspective:
@@ -74,29 +63,28 @@ The core performs all database writes and applies deduplication, enrichment, ale
 A bare `make up` starts two keyless connector services: `connector-core` (bundling
 six zero-key workers: `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`,
 `dns-rdap`, `dns-resolver`, and `dns-tlsprobe`) and `connector-phishing-dnstwist`.
-Issue tokens for all of them in one step with `python scripts/bootstrap_connectors.py --apply`. Every
-other connector service is behind a Compose profile — `shodan` (the phishing and
-DNS Security Shodan workers), `hibp`, `netlas`,
-`netlas-endpoints`, `shodan-endpoints`, `virustotal`, and `backup` for the
-one-shot backup runner — and `COMPOSE_PROFILES` in `.env` is what starts it with
-the stack. Naming a gated service explicitly starts it for that command, but the
-next `make up` leaves it down again unless its profile is listed.
+Review `python scripts/bootstrap_connectors.py --dry-run`, then run it with
+`--apply`. Hudson Rock shares `connector-core` and requires an explicit
+`--include-defaults --connectors breaches-hudsonrock` selection. It sends
+domains to a third party. Optional HTTP workers use the `pro` profile and
+separate connector tokens. Telegram uses `telegram-intel`. Keep `backup`
+in `COMPOSE_PROFILES` when enabling scheduled local backups.
 
 | Connector | Module | Source and scope | Main configuration |
 |---|---|---|---|
 | `phishing-dnstwist` | `phishing` | DNSTwist mutations and DNS resolution for active domain assets | `CONNECTOR_NAME=phishing-dnstwist`, `CONNECTOR_TYPE=phishing` |
-| `phishing-shodan` | `phishing` | Shodan SSL text, HTTP title, and favicon searches (profile `shodan`) | `SHODAN_API_KEY`, `SHODAN_SCAN_SSL_TEXT`, `SHODAN_SCAN_HTTP_TITLE`, `SHODAN_SCAN_FAVICON` |
-| `breaches-hibp` | `breaches` | HIBP breached-account and breached-domain lookups (profile `hibp`) | `HIBP_API_KEY` |
+| `phishing-shodan` | `phishing` | Shodan SSL text, HTTP title, and favicon searches (profile `pro`) | `SHODAN_API_KEY`, `SHODAN_SCAN_SSL_TEXT`, `SHODAN_SCAN_HTTP_TITLE`, `SHODAN_SCAN_FAVICON` |
+| `breaches-hibp` | `breaches` | HIBP breached-account and breached-domain lookups (profile `pro`) | `HIBP_API_KEY` |
 | `dns-rdap` | `dns` | Registration/registrar/expiry via RDAP | `CONNECTOR_TOKEN_DNS_RDAP` |
 | `dns-resolver` | `dns` | Current DNS RRsets for active domains | `CONNECTOR_TOKEN_DNS_RESOLVER`, `DNS_NAMESERVERS`, `DNS_SECURITY_RESOLVER_*` |
 | `dns-ctlogs` | `dns` | Historical certificate/subdomain evidence | `CONNECTOR_TOKEN_DNS_CTLOGS`, optional `DNS_SECURITY_CTLOGS_API_TOKEN` |
 | `dns-tlsprobe` | `dns` | The certificate a host serves now, from one bounded handshake per asset and port | `CONNECTOR_TOKEN_DNS_TLSPROBE`, `DNS_SECURITY_TLS_*` |
-| `dns-virustotal` | `dns` | Historical passive-DNS/subdomain intelligence (profile `virustotal`) | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL`, `DNS_SECURITY_VT_API_KEY`, explicit noncommercial opt-in |
-| `dns-shodan` | `dns` | What our own addresses serve as an independent index saw it, and where else a certificate of ours is served (profile `shodan`, shared with `phishing-shodan`) | `CONNECTOR_TOKEN_DNS_SHODAN`, `SHODAN_API_KEY` or the approved source account's stored key |
+| `dns-virustotal` | `dns` | Historical passive-DNS/subdomain intelligence (profile `pro`) | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL`, `DNS_SECURITY_VT_API_KEY`, explicit noncommercial opt-in |
+| `dns-shodan` | `dns` | What our own addresses serve as an independent index saw it, and where else a certificate of ours is served (profile `pro`, shared with `phishing-shodan`) | `CONNECTOR_TOKEN_DNS_SHODAN`, `SHODAN_API_KEY` or the approved source account's stored key |
 
-The four keyless DNS workers start with the installation; `dns-virustotal` is
-gated by the `virustotal` profile and `dns-shodan` by `shodan`, like every other
-keyed connector. See
+RDAP, resolver and TLS use `connector-core`. DNS CT Logs, VirusTotal and
+Shodan use `connector-pro`. Keep personal-use VirusTotal disabled in a business
+deployment. See the
 [DNS Security connection guide](docs/dns-security.md#connect-the-workers)
 for per-worker tokens, environment configuration, selective startup and quotas.
 Settings also provides setup controls for provider-backed intelligence workers (core-token issuance, readiness, enabling and account quotas); it does not install provider API secrets or start containers. DNS Security workers use the separate manual token and Compose steps in the guide.
@@ -141,7 +129,7 @@ See [connectors/README.md](connectors/README.md) for the connector protocol and 
 
 ### Optional passive intelligence
 
-Netlas is available as an opt-in connector/module combination behind the `netlas` Compose profile in the installation file itself — there is no second overlay to deploy — and migrations seed those rows disabled. The two endpoint-service workers for the exposure module are gated the same way, by `netlas-endpoints` and `shodan-endpoints`. Capabilities differ by module and are listed per worker in [Passive source intelligence](docs/source-intelligence.md): the phishing worker searches certificates for a brand, page titles and body text, our own favicon (byte-for-byte and near-duplicate) and the registration and mail facts of confirmed candidates; the DNS worker reads passive A/AAAA/NS records and certificate names; the exposure workers ask what a host serves. The vendor's reputation and tag collections are not read. Account-level quotas, explicit approval and unverified provider-plan limits are on that page too.
+Netlas, including endpoint lookups, and Shodan run under the `pro` profile with separate credentials. Capabilities differ by module and are listed per worker in [Passive source intelligence](docs/source-intelligence.md): the phishing worker searches certificates for a brand, page titles and body text, our own favicon (byte-for-byte and near-duplicate) and the registration and mail facts of confirmed candidates; the DNS worker reads passive A/AAAA/NS records and certificate names; the exposure workers ask what a host serves. The vendor's reputation and tag collections are not read. Account-level quotas, explicit approval and unverified provider-plan limits are on that page too.
 
 ### Provider terms, and what the platform keeps of them
 
@@ -190,7 +178,7 @@ entitlement you have not confirmed in the vendor's own console.
 - PDF report generation through Celery.
 - Structured JSON audit events on stdout (exactly `timestamp`, `user_id`, `action`, `ip_address`, `details`) plus a persistent audit record, both carrying the request's `X-Request-ID` for correlation across HTTP, Celery and the SIEM.
 - Security headers, input validation, parameterized SQLAlchemy queries, refresh-token rotation, login rate limiting, and bounded outbound alert checks.
-- **A metrics scrape endpoint**: `GET /api/v1/metrics` publishes the platform's own health as numbers in the Prometheus text exposition format — alert-queue backlog and the age of its oldest row, recipients still held after an ambiguous delivery, connector silence, job states, and where the audit chain stands. It answers `404` — not `403` — until `METRICS_TOKEN` is set, and a refused scrape is logged rather than written into the audit chain, because a scrape every fifteen seconds would be 5 700 audit rows a day about a read of aggregate counts.
+- **Metrics**. Set `METRICS_TOKEN` to enable `GET /api/v1/metrics`. Monitor delivery backlog, job states, connector silence and collection age. Check audit readiness at `/api/v1/ready`.
 - **Data retention and backups**: a nightly sweep of audit history and generated reports, and `make backup` / `backup-verify` / `restore` — the restore path runs in CI on every branch push.
 
 ## Prerequisites
@@ -202,8 +190,7 @@ entitlement you have not confirmed in the vendor's own console.
 - **Docker Compose v2.24 or newer.** There is one installation shape —
   `docker-compose.yml` — and the development overlay
   (`docker-compose.dev.yml`) is a separate file that only the test and lint
-  targets layer on (`make up-tools`); the two-replica scenario uses `!reset` tags,
-  which need v2.24. `docker compose version` reports what you have.
+  targets layer on (`make up-tools`). `docker compose version` reports what you have.
 - **CPU, RAM and disk**: 4 cores, 8 GB RAM and 40 GB free space are the
   recommended floor for an installation that serves other people; 2 cores, 4 GB
   RAM and 20 GB free space is enough to try it on one machine. The space covers
@@ -285,7 +272,11 @@ reads `<placeholder>` as input redirection.
    make up
    # equivalent without make:
    docker compose -f docker-compose.yml up -d --build
-   ```Startup applies Alembic migrations under a PostgreSQL advisory lock (so two API replicas can start together), ensures the `system_settings` singleton, and starts the core, the workers and the five connectors that need no key — `connector-phishing-dnstwist`, `connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs` and `connector-dns-tlsprobe`. Every keyed connector is behind a Compose profile (see [First-party connectors](#first-party-connectors)): step 3 starts two of them by name, and `COMPOSE_PROFILES` in `.env` is what makes a later `make up` bring them up again. It does not create an administrator account. A connector that starts without a credential exits with `Missing required environment variables: CONNECTOR_TOKEN` — expected, and fixed next.
+   ```
+
+   The API applies migrations and initializes settings. Provision connector
+   tokens next. Unconfigured workers may exit until credentials are issued.
+   Create the administrator separately.
 
    Nothing in the stack terminates TLS: the UI is published as plain HTTP on
    `127.0.0.1:3000`, and the proxy in front of the host is what makes it
@@ -294,89 +285,14 @@ reads `<placeholder>` as input redirection.
    it, self-signed certificate included. HSTS stays off until that certificate is
    one browsers already trust — see `.env.example`, "TLS and HSTS".
 
-3. Issue a credential per connector. Each worker authenticates with its own
-   token (there is no shared connector secret), and the plaintext is printed
-   once and never stored. These three commands are the whole step — each one
-   prints its `CONNECTOR_TOKEN_<NAME>=…` line, which goes into `.env` as-is:
-
-   ```bash
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue phishing-dnstwist --type phishing --env CONNECTOR_TOKEN_DNSTWIST
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue phishing-shodan --type phishing --env CONNECTOR_TOKEN_SHODAN
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue breaches-hibp --type breaches --env CONNECTOR_TOKEN_HIBP
-   docker compose -f docker-compose.yml up -d connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp
-   ```
-
-   The name is the worker's `CONNECTOR_NAME` (`phishing-dnstwist`, `phishing-shodan`, `breaches-hibp`),
-   `--type` is the module that worker feeds, and `--env` is the variable it is
-   printed as. `up -d` is a *recreate*, and that is the part that applies the
-   value: Compose reads `.env` when a container is created, so `docker compose
-   restart connector-phishing-dnstwist` would keep the placeholder and exit with the same
-   error.
-
-   Rotating a token is the same shape with `rotate`. The previous value stops
-   working immediately, and the connector keeps its registry row, configuration
-   and job history:
-
-   ```bash
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate dnstwist --env CONNECTOR_TOKEN_DNSTWIST
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate shodan --env CONNECTOR_TOKEN_SHODAN
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate hibp --env CONNECTOR_TOKEN_HIBP
-   docker compose -f docker-compose.yml up -d connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp
-   ```
-
-   `revoke <name>` cuts a connector off without deleting its registry row,
-   configuration or job history, and `list` reports which connectors hold a
-   credential:
-
-   ```bash
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens revoke dnstwist
-   docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens list
-   ```
-
-   On a host with `make`, the same operations also update `.env` for you —
-   `connector-token-rotate` re-keys one connector in place, and
-   `connector-tokens` lists who holds a credential:
-
-   ```bash
-   python scripts/bootstrap_connectors.py --apply
-   make connector-token NAME=phishing-dnstwist TYPE=phishing
-   make connector-token NAME=phishing-shodan TYPE=phishing
-   make connector-token NAME=breaches-hibp TYPE=breaches
-   make connector-token-rotate NAME=breaches-hibp
-   make connector-tokens
-   ```
-
-   A connector started without a token does not fail the stack: it exits with a
-   clear message and the core rejects any credential it did not issue.
-
-4. Supply the provider keys. They are connector runtime secrets rather than core
-   settings: each one reaches only its own connector container, and a container
-   keeps the environment it was created with, so a changed key is applied with
-   `up -d --force-recreate connector-<name>`, not with `restart`.
+3. Review the selected sources and follow the wizard's bootstrap command once. To preview the default selection and start it, run:
 
    ```text
-   SHODAN_API_KEY=your-shodan-api-key
-   HIBP_API_KEY=00000000000000000000000000000000
+   python scripts/bootstrap_connectors.py --dry-run
+   python scripts/bootstrap_connectors.py --apply
    ```
 
-   The wizard asked for both in step 1, so this is the same file — the point of
-   writing them out is what each one has to be:
-
-   - **Shodan** needs a key of at least the **Membership** tier for the
-     `ssl:"…"` (SSL text) and `http.favicon.hash` (favicon) searches it runs. A
-     lower tier is not reported as a clean empty scan: the provider's refusal
-     appears in the job summary as a partial scan. `scan_http_title` is the
-     capability a free key can exercise.
-   - **HIBP** publishes an integration key that needs no subscription —
-     `00000000000000000000000000000000`. It returns the documented fixture
-     breaches for exactly two identities:
-     `account-exists@hibp-integration-tests.com` and
-     `hibp-integration-tests.com`. Add those as an `email_account` asset and a
-     `domain` asset, and a breaches scan completes end to end on a brand-new
-     installation. It is a test identity, not a credential: it only ever answers
-     with fixture data, so real results need a real key. A domain lookup has one
-     prerequisite an address lookup does not — see
-     [Provider-side limits](#first-party-connectors).
+4. For optional connectors, configure provider credentials first. For example, `python scripts/bootstrap_connectors.py --connectors breaches-hibp,phishing-shodan --apply` persists the `pro` profile. Check account approval, registration and the first successful collection in Settings. See [connector setup and recovery](docs/deployment.md#6-provision-connectors).
 
 5. Create the first administrator. Replace the quoted temporary password with
    one that meets the CLI's bootstrap minimum (8 characters, one uppercase letter
@@ -410,7 +326,7 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-This checkout declares version `0.9.1`, including DNS Security and passive source intelligence. For this local source installation, set `OPENDRP_VERSION=0.9.1` and build the images from the checkout; a version's registry images are published by the release run on its tag, never from a working tree, so pin `OPENDRP_VERSION` to a released version when pulling instead. The setup checks and application reject the moving `latest` tag in production.
+This checkout declares version `0.10.0`, including DNS Security and passive source intelligence. For this local source installation, set `OPENDRP_VERSION=0.10.0` and build the images from the checkout; a version's registry images are published by the release run on its tag, never from a working tree, so pin `OPENDRP_VERSION` to a released version when pulling instead. The setup checks and application reject the moving `latest` tag in production.
 
 The public health endpoint is:
 
@@ -432,22 +348,9 @@ Non-production API documentation is available at `/api/docs`, `/api/redoc`, and 
 | `celery-beat` | — | One-minute scheduler for database-configured scan schedules; it enqueues the 15-second delivery drain and the daily expiry check into the `alerts` queue. |
 | `connector-core` | — | Unified zero-key SMB connector host running `threat-feeds-open` (URLhaus, OpenPhish, ransomware.live), `phishing-ctlogs` (crt.sh), `brand-appstore` (iTunes Search API), `dns-rdap`, `dns-resolver`, and `dns-tlsprobe` in one container. |
 | `connector-phishing-dnstwist` | — | Phishing connector for DNSTwist. |
-| `connector-opencti` | `opencti` | Opt-in OpenCTI hybrid GraphQL connector (pull, enrichment, optional confirmed push). |
-| `connector-github-leaks` | `github-leaks` | Opt-in GitHub Code & Secret Leak search connector with client-side redaction. |
-| `connector-telegram-intel` | `telegram-intel` | Opt-in read-only BYO-Session Telegram channel leak monitor (hard DM block). |
-| `connector-breaches-hudsonrock` | `hudsonrock` | Opt-in zero-key Hudson Rock Cavalier infostealer exposure companion. |
-| `connector-brand-appstore` | always on | Zero-key Apple App Store brand impersonation monitor (iTunes Search API). |
-| `connector-brand-youtube` | `brand-youtube` | Opt-in YouTube Data API v3 brand impersonation monitor. |
-| `connector-brand-search` | `brand-search` | Opt-in Search API (`Brave`/`Serper`/`Google CSE`) monitor for Google Play, Samsung Store, Instagram, Facebook, and TikTok. |
-| `connector-brand-apify` | `apify` | Opt-in stateless Apify Actor adapter for Instagram, Facebook, TikTok, Google Play, and Meta Ad Library. |
-| `connector-phishing-shodan` | `shodan` | Phishing connector for Shodan. |
-| `connector-breaches-hibp` | `hibp` | Breaches connector for HIBP. |
-| `connector-dns-rdap`, `connector-dns-resolver`, `connector-dns-ctlogs`, `connector-dns-tlsprobe` | — | Keyless DNS Security workers, one per source, sharing one image. |
-| `connector-dns-virustotal` | `virustotal` | Keyed DNS Security worker for passive DNS and subdomains. |
-| `connector-dns-shodan` | `shodan` | Keyed DNS Security worker that confirms what our own addresses serve and searches where else a certificate of ours is indexed. |
-| `connector-phishing-netlas`, `connector-dns-netlas`, `connector-exposure-netlas` | `netlas` | Optional Netlas workers, one per module. |
-| `connector-exposure-netlas-endpoints`, `connector-exposure-shodan-endpoints` | `netlas-endpoints`, `shodan-endpoints` | Optional endpoint-service workers for the exposure module. |
-| `backup` | `backup` | One-pass dump, restore and restore-verification runner; it is not part of the running stack. |
+| `connector-pro` | `pro` | Optional HTTP workers for DNS, phishing, breaches, brand, leaks, exposure and OpenCTI. |
+| `connector-telegram-intel` | `telegram-intel` | Read-only Telegram channel monitor with a separate session. |
+| `backup` | `backup` | Scheduled database and report backups. One-off backup and restore commands also use this service. |
 
 The Compose deployment persists PostgreSQL, Redis, the generated reports and the Celery Beat schedule in named volumes, `reports_store` among them. The tooling overlay (`make up-tools`) bind-mounts `./reports_store` instead, which is why a command that reads the report directory has to name the file set it runs in. All of it is runtime data and must not be committed.
 
@@ -492,7 +395,7 @@ Groups worth knowing about:
 - Per-connector credentials (`CONNECTOR_TOKEN_DNSTWIST`, `CONNECTOR_TOKEN_SHODAN`, `CONNECTOR_TOKEN_HIBP`). Each connector gets its own token, issued by the core, stored only as a digest and revocable on its own; there is no platform-wide connector secret.
 - `CONNECTOR_TOKEN_DNS_RDAP`, `CONNECTOR_TOKEN_DNS_RESOLVER`, `CONNECTOR_TOKEN_DNS_CTLOGS`, `CONNECTOR_TOKEN_DNS_TLSPROBE`, `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` and `CONNECTOR_TOKEN_DNS_SHODAN` are independent core-issued DNS worker credentials. They are distinct from provider API keys.
 - `COMPOSE_PROFILES` is the switch for every service that does not start by default — the keyed connectors, the optional Netlas and endpoint workers, and the backup runner. It is the only place an installation decides which optional services a bare `make up` brings up, and a service started by name is not remembered by the next one.
-- `SHODAN_API_KEY`, `HIBP_API_KEY`, `DNS_SECURITY_CTLOGS_API_TOKEN`, and `DNS_SECURITY_VT_API_KEY` are supplied only to their matching connector containers, and the Netlas and endpoint workers read `NETLAS_API_TOKEN` and `SHODAN_API_KEY` the same way, beside their own `CONNECTOR_TOKEN_NETLAS_*` and `CONNECTOR_TOKEN_EXPOSURE_*` credentials. The DNS Security Shodan worker (`connector-dns-shodan`) reads `SHODAN_API_KEY` as its fallback too, and (like the phishing Shodan worker) prefers the key stored on the approved source account. A provider key can also live in the core instead of the environment: an administrator stores one per source account (`PUT /api/v1/connectors/accounts/{account_id}/api-key`), it is encrypted with `ENCRYPTION_KEY`, returned only as a masked hint, and handed to the connector bound to that account at `GET /api/v1/connectors/me/credential`. DNS resolver settings and the explicit VT noncommercial acknowledgement are documented in the [DNS environment table](docs/dns-security.md#2-configure-the-provider-environment).
+- `SHODAN_API_KEY`, `HIBP_API_KEY`, `DNS_SECURITY_CTLOGS_API_TOKEN`, and `DNS_SECURITY_VT_API_KEY` are supplied only to their matching connector containers, and the Netlas and endpoint workers read `NETLAS_API_TOKEN` and `SHODAN_API_KEY` the same way, beside their own `CONNECTOR_TOKEN_NETLAS_*` and `CONNECTOR_TOKEN_EXPOSURE_*` credentials. The DNS Security Shodan worker (`connector-pro`) reads `SHODAN_API_KEY` as its fallback too, and (like the phishing Shodan worker) prefers the key stored on the approved source account. A provider key can also live in the core instead of the environment: an administrator stores one per source account (`PUT /api/v1/connectors/accounts/{account_id}/api-key`), it is encrypted with `ENCRYPTION_KEY`, returned only as a masked hint, and handed to the connector bound to that account at `GET /api/v1/connectors/me/credential`. DNS resolver settings and the explicit VT noncommercial acknowledgement are documented in the [DNS environment table](docs/dns-security.md#2-configure-the-provider-environment).
 - `ALERT_HEALTH_CHECK_TIMEOUT_SECONDS` bounds alert-channel health checks. Finding alerts use the durable delivery queue: `ALERT_DELIVERY_TIMEOUT_SECONDS` bounds one SMTP/Telegram attempt, `ALERT_DELIVERY_MAX_ATTEMPTS` and `ALERT_DELIVERY_RETRY_BASE_SECONDS` control transient retries, `ALERT_AGGREGATION_DELAY_SECONDS` groups findings until a connector job is terminal, and `ALERT_RECIPIENT_HOLD_SECONDS` is how long a send whose acceptance is unknown keeps its recipient out of the queue. `ALERT_MAX_FINDINGS_PER_MESSAGE` and `ALERT_MAX_TELEGRAM_MESSAGE_LENGTH` bound notification size, and `ALERT_NO_CHANNEL_RETRY_HOURS` is how long a finding that no configured channel can receive is held before the outbox tries it again. The alert budget is those values plus the phishing thresholds — `ALERT_CONFIDENCE_DIRECT`, `ALERT_CONFIDENCE_DIGEST`, `ALERT_PHISHING_DIGEST_ENABLED`, `ALERT_PHISHING_DIGEST_HOUR_UTC`, `ALERT_NO_CHANNEL_RETRY_HOURS` and `ALERT_CANDIDATE_CHANGE_NOTIFICATIONS` — and an installation can restate any of them in Settings → **Alert budget**; a field left blank keeps answering from `.env`, and `GET /api/v1/settings/alert-policy` reports which values are in force, which source answered and which stored fields were refused as contradictory.
 - Shodan capability fallbacks: `SHODAN_SCAN_SSL_TEXT`, `SHODAN_SCAN_HTTP_TITLE`, and `SHODAN_SCAN_FAVICON`. These reach the connector and apply until an administrator changes the capability in its configuration form; the registry value then takes precedence for every later scan. Connector-scoped settings are namespaced after their connector, because `.env` is one namespace shared by every service (`scripts/check_env_template.py` enforces it).
 
@@ -559,7 +462,7 @@ The module-wide phishing `Rescan` queues both DNSTwist and Shodan when those con
 Provider API keys are connector-owned runtime secrets. They are never accepted by the core settings API or stored in `system_settings`; configure them only for the matching connector container. After changing `SHODAN_API_KEY` or `HIBP_API_KEY` in `.env`, recreate the affected service; `restart` preserves the old environment:
 
 ```text
-docker compose -f docker-compose.yml up -d --force-recreate connector-breaches-hibp connector-phishing-shodan
+docker compose -f docker-compose.yml up -d --force-recreate connector-pro
 ```
 
 The UI has one address: the public URL it was built with, in `CORS_ORIGINS`. `CANONICAL_ORIGIN` is what makes the bundle send a browser that reached the SPA under some *other* origin to that one, and it is empty in a generated `.env` — an installation has a single browser origin, so there is nothing to redirect from. A Rescan is asynchronous: its job remains visible as `Pending`/`Running`, findings refresh after terminal completion, and lease recovery retries work after a connector restart. Provider errors and partial results are shown in Jobs history instead of being presented as an empty clean result.
@@ -1014,7 +917,7 @@ It is the only job that builds images, so it is the slowest.
 
 A `repo-hygiene` job runs the repository gates where the checkout is complete: `scripts/check_tracked_sources.py` fails when an ignore rule keeps source files out of the repository — an over-broad `lib/` pattern once hid `frontend/src/lib` from the published tree while every local command still passed; `scripts/check_portable_commands.py` fails when a documented command needs a shell-specific line continuation, which is how the quick start's administrator step broke on its first Windows install; `scripts/check_compose_healthchecks.py` compares the per-service limits documented in `docs/configuration.md` with the Compose file, row by row; `scripts/check_env_template.py` fails when a documented setting never reaches a container or a variable Compose reads is undocumented; `scripts/check_frontend_spa.py` fails when an SPA route can collide with a static directory; `scripts/check_dependency_sources.py` fails when a dependency declaration drifts from `requirements*.txt`; `scripts/check_version_consistency.py` fails when the platform's version statements disagree with each other; `scripts/check_docs_consistency.py` fails on a relative link that no longer resolves, a page nothing reaches, or a page a document names and the repository does not have; `python -m compileall -q setup.py` fails when the setup wizard stops parsing under the grammar the prerequisites promise; and `scripts/check_withdrawn_providers.py` fails when a provider this project removed reappears in the source or the documentation.
 
-The rest of the workflow covers the same ground from other angles: the `frontend` job runs the SPA suite with its coverage floors and a production build; `production-integration` runs the PostgreSQL-only suites and the migration round trip against a real database; `compose` validates the two-replica file set without starting it; `release-image-coverage` resolves every Compose profile and fails if an image the stack can ask for is not one the release publishes, and checks that the release creates its tags (`<version>`, `latest`) only from the digest the scan approved; `secrets` scans the whole history with gitleaks (`.gitleaks.toml` allowlists test fixtures by path and nothing else); and `codeql` starts analysing the day the repository is public, because it needs GitHub Advanced Security while it is private.
+The rest of the workflow covers the same ground from other angles: the `frontend` job runs the SPA suite with its coverage floors and a production build; `production-integration` runs the PostgreSQL-only suites and the migration round trip against a real database; `compose` validates the Compose configuration without starting it; `release-image-coverage` resolves every Compose profile and fails if an image the stack can ask for is not one the release publishes, and checks that the release creates its tags (`<version>`, `latest`) only from the digest the scan approved; `secrets` scans the whole history with gitleaks (`.gitleaks.toml` allowlists test fixtures by path and nothing else); and `codeql` starts analysing the day the repository is public, because it needs GitHub Advanced Security while it is private.
 
 Known deferred findings, tracked rather than ignored: **none at the time of writing.**
 The build-toolchain advisories this list used to carry were devDependencies, and the

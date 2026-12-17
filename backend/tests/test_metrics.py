@@ -336,3 +336,23 @@ class TestTheTokenIsHeldToTheSameBarAsEveryOtherSecret:
     def test_a_long_random_token_is_accepted(self):
         token = "s" * 43
         assert self._production(METRICS_TOKEN=token).METRICS_TOKEN == token
+
+
+@pytest.mark.asyncio
+async def test_monitoring_series_exclude_disabled_sources_and_have_no_target_labels(client, db_session, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models import Connector
+
+    _enable(monkeypatch)
+    start = datetime.now(timezone.utc) - timedelta(days=12)
+    for name, state in [("live", "enabled"), ("paused", "disabled")]:
+        db_session.add(Connector(name=name, status=state, connector_type="dns",
+                                 default_job_type="dns." + name, token_created_at=start))
+    await db_session.commit()
+    reply = await client.get(_ENDPOINT, headers=HEADERS)
+    assert reply.status_code == 200
+    assert 'opendrp_connector_success_age_seconds{connector="live"} -1' in reply.text
+    assert 'opendrp_connector_success_age_seconds{connector="paused"}' not in reply.text
+    assert 'opendrp_schedule_tick_age_seconds -1' in reply.text
+    assert 'opendrp_backup_healthy -1' in reply.text
+    assert _label_names(reply.text) <= ALLOWED_LABELS

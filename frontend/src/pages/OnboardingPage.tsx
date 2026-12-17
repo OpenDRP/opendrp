@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { InitialScanResult, QuickOnboardResponse } from "@/types/api";
 import { toast } from "@/components/ui/use-toast";
 
 /**
@@ -52,6 +53,46 @@ export default function OnboardingPage() {
   const [quickBrand, setQuickBrand] = useState("");
   const [quickKeyword, setQuickKeyword] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
+  const [initialScan, setInitialScan] = useState(true);
+
+  type SetupSummary = { id?: string; domain: string; outcomes: InitialScanResult[] };
+  const summaryKey = ["last-quick-setup", user?.id];
+  const { data: summary, isError: historyUnavailable, refetch } = useQuery<SetupSummary | null>({
+    queryKey: summaryKey,
+    enabled: !!user && (user.role === "admin" || user.role === "analyst") &&
+      !user.must_change_password && !user.must_enrol_mfa && !user.mfa_required_by_policy,
+    queryFn: async () => {
+      const history = await endpoints.latestSetup();
+      return history.primary_domain ? {
+        id: history.setup_id ?? undefined, domain: history.primary_domain, outcomes: history.scan_results,
+      } : null;
+    },
+    retry: false,
+    refetchInterval: (query) => query.state.data?.outcomes.some(row =>
+      row.status === "queued" && (!row.job_status || ["pending", "running"].includes(row.job_status))
+    ) ? 10000 : false,
+  });
+  const outcomes = summary?.outcomes;
+  const retry = async (row: InitialScanResult) => {
+    setQuickBusy(true);
+    try {
+      await queryClient.cancelQueries({ queryKey: summaryKey });
+      const result = await endpoints.scanModule(row.module, row.connector ?? undefined, summary?.id);
+      const updated = (result.sources ?? []).map(source => ({
+        module: row.module, connector: source.connector, status: source.status,
+        job_ids: source.job_ids ?? [],
+      }));
+      if (updated.length && summary) {
+        queryClient.setQueryData(summaryKey, {
+          ...summary, outcomes: summary.outcomes.flatMap(item => item === row ? updated : [item]),
+        });
+      }
+    } catch {
+      toast({ variant: "destructive", title: "Retry unavailable", description: "Check source availability and approval in Settings." });
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   const handleQuickOnboard = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,27 +100,20 @@ export default function OnboardingPage() {
     if (!cleaned) return;
     setQuickBusy(true);
     try {
-      const res = await api.post<{
-        created_assets: string[];
-        skipped_existing: string[];
-        queued_jobs?: string[];
-      }>(
+      await queryClient.cancelQueries({ queryKey: summaryKey });
+      const res = await api.post<QuickOnboardResponse>(
         "/assets/quick-onboard",
         {
           primary_domain: cleaned,
+          trigger_initial_scan: initialScan,
           brand_name: quickBrand.trim() || undefined,
           keyword_domain: quickKeyword.trim() || undefined,
         }
       );
-      const queuedCount = Array.isArray(res.data.queued_jobs) ? res.data.queued_jobs.length : 0;
-      toast({
-        title: "Monitoring assets added",
-        description:
-          queuedCount > 0
-            ? `Created ${res.data.created_assets.length} asset(s) and queued ${queuedCount} initial scan(s). Redirecting to dashboard...`
-            : `Created ${res.data.created_assets.length} asset(s). Redirecting to dashboard...`,
+      queryClient.setQueryData<SetupSummary>(summaryKey, {
+        id: res.data.setup_id, domain: res.data.primary_domain || cleaned, outcomes: res.data.scan_results ?? [],
       });
-      navigate("/dashboard", { replace: true });
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
     } catch (err) {
       toast({
         variant: "destructive",
@@ -399,10 +433,15 @@ export default function OnboardingPage() {
                         />
                       </div>
                     </div>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={initialScan} disabled={quickBusy}
+                        onChange={event => setInitialScan(event.target.checked)} />
+                      Start initial scans for new assets
+                    </label>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="submit" disabled={quickBusy || !quickDomain.trim()}>
                         {quickBusy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                        Start Monitoring
+                        {initialScan ? "Start Monitoring" : "Save assets"}
                       </Button>
                       <Button
                         type="button"
@@ -413,6 +452,47 @@ export default function OnboardingPage() {
                       </Button>
                     </div>
                   </form>
+                  {historyUnavailable && (
+                    <p role="alert">Setup history is unavailable. Check Jobs before starting another scan.</p>
+                  )}
+                  {summary && outcomes && (
+                    <section className="mt-4 space-y-2 rounded border p-3 text-sm" aria-live="polite">
+                      <div className="flex items-center justify-between gap-2">
+                        <p>Last setup for {summary.domain}</p>
+                        <Button type="button" variant="outline" size="sm" disabled={quickBusy} onClick={() => void refetch()}>
+                          Refresh status
+                        </Button>
+                      </div>
+                      <h3 className="font-medium">
+                        {!outcomes.some(row => row.status === "queued")
+                          ? "Assets saved. No initial scans queued."
+                          : outcomes.some(row => row.status !== "queued")
+                            ? "Some sources did not start."
+                            : "Initial scans queued."}
+                      </h3>
+                      <p>{outcomes.every(row => row.status === "skipped")
+                        ? "You chose to save assets only. Start a scan from a module when ready."
+                        : outcomes.every(row => row.status === "existing")
+                          ? "These assets already exist. Review previous scans in Jobs."
+                          : "Check Jobs for completed results. Review unavailable sources in Settings."}
+                        {" "}A queued job does not confirm coverage of this domain.</p>
+                      {outcomes.map(row => (
+                        <div key={row.module + "/" + row.connector} className="flex items-center justify-between gap-2">
+                          <div>
+                            <span>{row.connector || row.module} · {(row.job_status || row.status).replaceAll("_", " ")}</span>
+                            <p className="text-xs text-muted-foreground">
+                              {row.coverage === "checked" ? "Domain checked by this source" : "Domain coverage unknown"}
+                            </p>
+                          </div>
+                          {(!["queued", "skipped", "existing", "disabled"].includes(row.status) ||
+                            ["error", "partial", "cancelled", "skipped"].includes(row.job_status || "")) && (
+                            <Button type="button" size="sm" variant="outline" disabled={quickBusy}
+                              onClick={() => retry(row)}>Retry {row.connector || row.module}</Button>
+                          )}
+                        </div>
+                      ))}
+                    </section>
+                  )}
                 </CardContent>
               </Card>
             )}

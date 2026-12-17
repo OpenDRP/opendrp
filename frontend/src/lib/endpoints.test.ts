@@ -337,6 +337,7 @@ const cases: Case[] = [
     params: { page: 1, size: 50, asset_type: "domain" },
     call: () => endpoints.listAssets({ page: 1, size: 50, asset_type: "domain" }),
   },
+  { name: "latestSetup", method: "get", url: "/assets/quick-onboard/latest", call: () => endpoints.latestSetup() },
   { name: "getAsset", method: "get", url: `/assets/${id}`, call: () => endpoints.getAsset(id) },
   {
     name: "createAsset",

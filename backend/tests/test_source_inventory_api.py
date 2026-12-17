@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.api.v1.routers.source_inventory import evidence_fields
 from app.core.exceptions import ConflictException
 from app.models import Asset, AssetType, Connector, PhishingDomain
+from app.models.audit import AuditLog
 from app.services.asset_service import AssetService
 from app.services.source_observations import persist
 
@@ -92,6 +93,11 @@ async def test_registry_independent_source_admission(client, db_session, auth_he
     assert response.status_code == 202
     body = response.json()
     assert len(body["job_ids"]) == 1
+    event = (await db_session.scalars(
+        select(AuditLog.details).where(AuditLog.action == "source.scan.queued")
+    )).one()
+    assert event["module"] == "exposure"
+    assert event["job_ids"] == body["job_ids"]
     states = {source["connector"]: source["status"] for source in body["sources"]}
     # The sibling has no account row at all, which the core reports before it
     # looks at credentials: nothing could be queued for it until one exists.

@@ -799,40 +799,29 @@ def _next_steps(monkeypatch: pytest.MonkeyPatch, has_make: bool, **kwargs) -> st
     return "\n".join(setup_wizard.next_steps(answers, Path(".env")))
 
 
-def test_next_steps_name_the_variable_and_the_recreate_command(monkeypatch) -> None:
-    """Without `make` these lines are the whole instruction, so they must be whole.
-
-    The defect this pins: the block printed the `issue` command and stopped. An
-    operator following only the wizard was left holding a token, with nothing
-    saying it belongs in `.env` and nothing saying which command makes the
-    worker read it.
-    """
-    out = _next_steps(
-        monkeypatch, has_make=False, connectors=("dnstwist",)
-    )
-
-    assert "CONNECTOR_TOKEN_DNSTWIST" in out
-    assert "Paste it into .env" in out
-    assert "up -d connector-phishing-dnstwist" in out
-    # The verb is the point: a restart keeps the environment the container was
-    # created with, so it would leave the placeholder in place and re-fail.
-    assert "not `docker compose restart`" in out
-
-
-def test_next_steps_delegate_to_make_when_it_is_available(monkeypatch) -> None:
-    out = _next_steps(
-        monkeypatch, has_make=True, connectors=("dnstwist",)
-    )
-
-    assert "make connector-token NAME=phishing-dnstwist TYPE=phishing" in out
-    # The installation, not a development stack: this is the command the operator
-    # types, and it has to be the shape their users reach.
-    assert "make up" in out
-    assert "make up-prod" not in out
-    # The Makefile writes `.env` and prints the recreate command itself, so the
-    # wizard must not repeat either.
+@pytest.mark.parametrize("has_make", [True, False])
+def test_next_steps_use_one_bootstrap_command(monkeypatch, has_make):
+    out = _next_steps(monkeypatch, has_make=has_make, connectors=("dnstwist", "hibp", "shodan"))
+    assert out.count(" --apply") == 1
+    assert "--dry-run" in out
+    assert "--connectors phishing-dnstwist,breaches-hibp,phishing-shodan --apply" in out
+    assert "--include-defaults" not in out
     assert "manage_connector_tokens issue" not in out
-    assert "up -d connector-dnstwist" not in out
+    assert "make connector-token " not in out
+    assert "connector-phishing-shodan" not in out
+    assert "connector-breaches-hibp" not in out
+
+
+@pytest.mark.parametrize("has_make", [True, False])
+@pytest.mark.parametrize("selection,expected", [
+    (("dnstwist",), "phishing-dnstwist"),
+    (("hibp", "shodan"), "breaches-hibp,phishing-shodan"),
+])
+def test_wizard_preserves_exact_worker_selection(monkeypatch, has_make, selection, expected):
+    out = _next_steps(monkeypatch, has_make=has_make, connectors=selection)
+    commands = [line.strip() for line in out.splitlines() if "bootstrap_connectors.py" in line]
+    assert commands == [f"python scripts/bootstrap_connectors.py --connectors {expected} {flag}"
+                        for flag in ("--dry-run", "--apply")]
 
 
 def test_next_steps_explain_why_the_connectors_are_down(monkeypatch) -> None:

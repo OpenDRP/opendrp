@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 
 export function IntelligenceSetupWizard({
   connectors,
+  accounts = [],
   selectedId,
   onSelect,
   onIssue,
@@ -16,6 +17,7 @@ export function IntelligenceSetupWizard({
   busy,
 }: {
   connectors: Connector[];
+  accounts?: SourceAccount[];
   selectedId: string;
   onSelect: (id: string) => void;
   onIssue: (id: string) => void;
@@ -24,6 +26,13 @@ export function IntelligenceSetupWizard({
 }) {
   const selected =
     connectors.find((connector) => connector.id === selectedId) || connectors[0];
+  const account = accounts.find((item) =>
+    item.source_id === selected?.provider &&
+    (selected.source_account_id ? item.id === selected.source_account_id : item.name === (selected.quota_group || "default")),
+  );
+  const inputs = selected?.manifest?.asset_types?.length
+    ? selected.manifest.asset_types
+    : selected?.readiness?.capabilities;
   const configured = Boolean(selected?.readiness?.credentials_configured);
   const credentialState = selected?.readiness?.credential_state || "unknown";
   const credentialValid = credentialState === "valid";
@@ -106,6 +115,13 @@ export function IntelligenceSetupWizard({
       </div>
       {selected && (
         <p className="text-xs text-muted-foreground">
+          <span className="block mb-1">
+            {selected.provider} may receive queries for {inputs?.join(", ").replaceAll("_", " ") || "asset identifiers"}.
+            {" "}{account?.policy.approved
+              ? `Account limits are ${account.policy.requests_per_minute ?? 10} requests per minute and ${account.policy.daily_budget ?? 100} per day.`
+              : "Scans require an approved account budget."}
+            {" "}Turn off this worker in the connector list to stop scans.
+          </span>
           {providerError
             ? "The provider request failed; correct the provider account, credits, network access, or API key before enabling. The error is a normalized code and contains no provider response text or secret."
             : capabilities.length === 0
@@ -172,7 +188,9 @@ export function SourceAccountsPanel({
         <p className="text-xs text-muted-foreground">
           Workers for one provider account share its approved budgets across modules.
           Creating or assigning an account does not validate credentials or call the
-          provider.
+          provider. Approval permits queries about monitored assets. HIBP can receive
+          email addresses and domains. Infrastructure providers can receive host,
+          IP, certificate and brand queries. Revoke approval to block future requests.
         </p>
       </div>
       <div className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_auto]">
@@ -368,6 +386,21 @@ export function SourceAccountsPanel({
                 >
                   {account.policy.approved ? "Update approved quota" : "Approve quota"}
                 </Button>
+                {account.policy.approved && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => onApprove(account.id, {
+                      approved: false,
+                      requests_per_minute: account.policy.requests_per_minute || limits.rpm,
+                      daily_budget: account.policy.daily_budget || limits.daily,
+                    })}
+                  >
+                    Revoke approval
+                  </Button>
+                )}
               </div>
             </div>
           );

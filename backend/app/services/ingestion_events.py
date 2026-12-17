@@ -34,6 +34,33 @@ async def record_event(db, *, kind, module, entity_id, payload, job_id=None, ded
     return True
 
 
+async def record_phishing_confirmation(db, entity_id: uuid.UUID, decided_at: datetime) -> None:
+    """Combine a pending arrival with its confirmation in the verdict transaction."""
+    recorded = await record_event(
+        db,
+        kind="notification",
+        module="phishing",
+        entity_id=entity_id,
+        payload={
+            "rule": "phishing.verdict.confirmed",
+            "verdict": "confirmed",
+            "finding_id": str(entity_id),
+        },
+        dedup=f"verdict-confirmed-{decided_at.isoformat()}",
+    )
+    if recorded:
+        # Routing reads the latest verdict. A still-pending arrival would also
+        # send a confirmation. Leave past deliveries and enrichment events alone.
+        await db.execute(
+            update(IngestionEvent)
+            .where(
+                IngestionEvent.event_key == f"notification:phishing:{entity_id}",
+                IngestionEvent.processed_at.is_(None),
+            )
+            .values(processed_at=decided_at, last_error="phishing_merged_into_confirmation")
+        )
+
+
 #: The reason a breach notification carries while it waits for the digest, and the
 #: reason a noise-suppressed one is consumed with. Both are stored on the outbox row
 #: so the alert history can answer "why did this incident not become a message?"

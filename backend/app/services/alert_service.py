@@ -209,19 +209,24 @@ class AlertService:
             if mode == "plain" and s.smtp_user and s.smtp_password_decrypted:
                 raise AlertDeliveryPermanentError("SMTP credentials require TLS")
             from app.core.outbound import pinned_smtp_class
-            if mode == "ssl":
-                connection = pinned_smtp_class(smtplib.SMTP_SSL, addresses, implicit_tls=True)(
-                    s.smtp_host,
-                    s.smtp_port,
-                    context=ssl.create_default_context(),
-                    timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS,
-                )
-            else:
-                connection = pinned_smtp_class(smtplib.SMTP, addresses)(
-                    s.smtp_host,
-                    s.smtp_port,
-                    timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS,
-                )
+            try:
+                if mode == "ssl":
+                    connection = pinned_smtp_class(smtplib.SMTP_SSL, addresses, implicit_tls=True)(
+                        s.smtp_host,
+                        s.smtp_port,
+                        context=ssl.create_default_context(),
+                        timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS,
+                    )
+                else:
+                    connection = pinned_smtp_class(smtplib.SMTP, addresses)(
+                        s.smtp_host,
+                        s.smtp_port,
+                        timeout=settings.ALERT_DELIVERY_TIMEOUT_SECONDS,
+                    )
+            except ConnectionRefusedError as exc:
+                # A refused connection cannot have submitted the message. Once
+                # sending begins, a lost response still requires reconciliation.
+                raise AlertDeliveryTransientError("smtp connection refused") from exc
             with connection as server:
                 if mode == "starttls":
                     server.ehlo()

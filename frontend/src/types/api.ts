@@ -1218,10 +1218,36 @@ export interface RevokedSessions {
  * `sources` and `offline_connectors` are per-route extras rather than a second
  * shape: a caller that only reads `job_ids` works everywhere.
  */
+export interface InitialScanResult {
+  module: string;
+  connector?: string | null;
+  status: string;
+  job_ids: string[];
+  job_status?: string | null;
+  coverage?: "unknown" | "checked";
+}
+
+export interface SetupHistory {
+  setup_id: string | null;
+  primary_domain: string | null;
+  scan_results: InitialScanResult[];
+}
+
+export interface QuickOnboardResponse {
+  setup_id: string;
+  primary_domain: string;
+  suggested_brand: string;
+  suggested_keyword: string;
+  created_assets: string[];
+  skipped_existing: string[];
+  queued_jobs: string[];
+  scan_results: InitialScanResult[];
+}
+
 export interface ScanStartResult {
   status: string;
   job_ids: string[];
-  sources?: Array<{ connector: string; status: string; reason?: string }>;
+  sources?: Array<{ connector: string; status: string; reason?: string; job_ids?: string[] }>;
   offline_connectors?: string[];
   error?: string;
 }

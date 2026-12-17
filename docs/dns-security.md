@@ -19,23 +19,18 @@ never deletes other sources' data.
 | Resolver | Current A, AAAA and CNAME records; optionally NS, MX and CAA | DNS TTL is cache lifetime, not asset-registration expiry. |
 | CT Logs | Certificate/issuer history and SAN metadata | Historical certificate appearance alone proves neither current DNS nor ownership. |
 | VirusTotal | Passive-DNS/resolution and subdomain intelligence | Public-tier use is permitted only for personal, non-commercial use. |
-| Netlas (optional) | Passive DNS history and certificate-collection evidence | Runs behind the `netlas` profile with the approved provider-account quota; not a current resolver/RDAP source. |
-| Shodan (optional) | What each of our own addresses serves as an independent index saw it — certificate fingerprint, organisation, ASN, JARM, page title, favicon hash — and where else a certificate of ours is being served | Runs behind the `shodan` profile with the approved provider account. Reading one of our own addresses is free; the reverse search spends one query credit per request and is capped per scan. |
+| Netlas (optional) | Passive DNS history and certificate-collection evidence | Runs behind the `pro` profile with the approved provider-account quota; not a current resolver/RDAP source. |
+| Shodan (optional) | What each of our own addresses serves as an independent index saw it — certificate fingerprint, organisation, ASN, JARM, page title, favicon hash — and where else a certificate of ours is being served | Runs behind the `pro` profile with the approved provider account. Reading one of our own addresses is free; the reverse search spends one query credit per request and is capped per scan. |
 | TLS probe | The certificate each active domain asset serves right now, with its chain, validity, serial, SPKI hash and SAN names, read from a verified handshake | One bounded handshake per host and port against our own asset only; a failed or refused handshake is evidence about the probe, never about the certificate. |
 
-Netlas and Shodan are the optional sources in this module (`netlas` and `shodan`
-profiles). Censys, FOFA and Criminal IP
+Netlas and Shodan are the optional sources in this module (`pro` profile). Censys, FOFA and Criminal IP
 are not shipped: the baseline seeds no registry row for them and their provider
 code is not in the repository. Observations already recorded for them stay
 readable as evidence. See [source intelligence](source-intelligence.md).
 
 All results are bounded and independently retried; connector credentials are
 per-worker and supplied at runtime, never in source, repository examples or
-provider payload logs. The keyless DNS workers (RDAP, resolver, CT Logs and the
-TLS probe) start
-with the installation; `dns-virustotal` is gated by the `virustotal` Compose
-profile and the keyed `dns-shodan` worker by `shodan`, the profile that also
-gates the phishing Shodan worker. Provision the desired worker tokens with module type `dns`
+provider payload logs. The default DNS workers are RDAP, resolver and TLS. Other DNS workers share the `pro` profile. Provision the desired worker tokens with module type `dns`
 (`dns_security` is still accepted as a transitional alias, so a connector or
 script that predates the rename keeps working); then start the corresponding
 source containers. Credentials for VirusTotal are optional and its worker refuses to
@@ -91,36 +86,14 @@ wizard just to add this module: copy only missing DNS variables from
 
 | Worker identity | Compose service | `.env` credential | Job type |
 |---|---|---|---|
-| `dns-rdap` | `connector-dns-rdap` | `CONNECTOR_TOKEN_DNS_RDAP` | `dns.rdap` |
-| `dns-resolver` | `connector-dns-resolver` | `CONNECTOR_TOKEN_DNS_RESOLVER` | `dns.resolver` |
-| `dns-ctlogs` | `connector-dns-ctlogs` | `CONNECTOR_TOKEN_DNS_CTLOGS` | `dns.ctlogs` |
-| `dns-virustotal` | `connector-dns-virustotal` | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` | `dns.virustotal` |
-| `dns-tlsprobe` | `connector-dns-tlsprobe` | `CONNECTOR_TOKEN_DNS_TLSPROBE` | `dns.tlsprobe` |
-| `dns-shodan` | `connector-dns-shodan` | `CONNECTOR_TOKEN_DNS_SHODAN` | `dns.shodan` |
+| `dns-rdap` | `connector-core` | `CONNECTOR_TOKEN_DNS_RDAP` | `dns.rdap` |
+| `dns-resolver` | `connector-core` | `CONNECTOR_TOKEN_DNS_RESOLVER` | `dns.resolver` |
+| `dns-ctlogs` | `connector-pro` | `CONNECTOR_TOKEN_DNS_CTLOGS` | `dns.ctlogs` |
+| `dns-virustotal` | `connector-pro` | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` | `dns.virustotal` |
+| `dns-tlsprobe` | `connector-core` | `CONNECTOR_TOKEN_DNS_TLSPROBE` | `dns.tlsprobe` |
+| `dns-shodan` | `connector-pro` | `CONNECTOR_TOKEN_DNS_SHODAN` | `dns.shodan` |
 
-Issue only the sources you intend to run. Each command prints a one-time
-`VARIABLE=token` line: save it to the matching local `.env` entry, not to Git or
-shared logs. The core stores only its digest. If a credential already exists,
-use `rotate`, not `issue`.
-
-```bash
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue dns-rdap --type dns --env CONNECTOR_TOKEN_DNS_RDAP
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue dns-resolver --type dns --env CONNECTOR_TOKEN_DNS_RESOLVER
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue dns-ctlogs --type dns --env CONNECTOR_TOKEN_DNS_CTLOGS
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue dns-tlsprobe --type dns --env CONNECTOR_TOKEN_DNS_TLSPROBE
-```
-
-For an eligible personal/non-commercial VirusTotal installation, additionally:
-
-```bash
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue dns-virustotal --type dns --env CONNECTOR_TOKEN_DNS_VIRUSTOTAL
-```
-
-For the certificate review's provider confirmation (Shodan):
-
-```bash
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue dns-shodan --type dns --env CONNECTOR_TOKEN_DNS_SHODAN
-```
+Select workers before issuing credentials. Existing tokens are reused. For the three base DNS workers use `python scripts/bootstrap_connectors.py --connectors dns-rdap,dns-resolver,dns-tlsprobe --apply`. Configure optional providers before adding their workers. The helper persists `pro` for the optional workers.
 
 ### 2. Configure the provider environment
 
@@ -155,49 +128,13 @@ statement and needs no flag.
 
 ### 3. Start only configured services
 
-RDAP, resolver, CT Logs and the TLS probe are keyless and start with the installation; this command makes sure they are up:
-
-```bash
-docker compose -f docker-compose.yml up -d --build --wait connector-dns-rdap connector-dns-resolver connector-dns-ctlogs connector-dns-tlsprobe
-```
-
-Only after configuring both VT variables and confirming eligibility:
-
-```bash
-docker compose --profile virustotal -f docker-compose.yml up -d --build --wait connector-dns-virustotal
-```
-
-For the certificate review's provider confirmation, after the Shodan account is approved
-and its key is stored (Settings → Provider accounts):
-
-```bash
-docker compose --profile shodan -f docker-compose.yml up -d --build --wait connector-dns-shodan
-```
-
-The `shodan` profile also starts the phishing Shodan worker, so an installation that
-already runs that profile brings this worker up on the same `up -d`. Its per-scan
-budgets are connector settings rather than environment variables: `max_host_lookups`
-(default 25, bounded 0–500) bounds the free lookups of our own addresses, and
-`max_searches` (default 1, bounded 0–20) bounds the credit-spending reverse searches —
-setting it to 0 keeps the free confirmation and spends nothing. Every request is
-reserved against the approved account's quota before it is sent, and the job summary
-reports `host_lookups`, `search_requests` and `search_candidates` so an operator can
-read what a scan spent without opening the provider's console.
-
-VirusTotal is keyed, and the `virustotal` profile gates its container: without the
-profile the service is not created, and with it the worker starts, registers and
-reports `credentials_configured: false` until both the key and the
-non-commercial acknowledgement are present — its scans then fail with
-`api_key_not_configured` rather than report a clean empty result. The Compose
-profile name is distinct from the `dns` module id used for tokens and API filters. `restart` does not apply `.env` edits; `up -d` recreates services
-whose environment changed. A newly started worker can immediately claim old
-pending jobs and perform external requests against their frozen asset snapshots.
+RDAP, resolver and the TLS probe share `connector-core`. CT Logs, Shodan and VirusTotal share `connector-pro` and require individual tokens. For example, after approval use `python scripts/bootstrap_connectors.py --connectors dns-ctlogs,dns-shodan --apply`. Recreate the shared service after editing provider settings. Leave the personal-use VirusTotal integration off on business installations.
 
 ### 4. Verify and scan
 
 ```bash
 docker compose -f docker-compose.yml ps
-docker compose -f docker-compose.yml logs --tail=50 connector-dns-rdap connector-dns-resolver connector-dns-ctlogs connector-dns-tlsprobe connector-dns-shodan
+docker compose -f docker-compose.yml logs --tail=50 connector-core connector-pro
 docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens list
 ```
 
@@ -214,17 +151,7 @@ acknowledgement cause an error scan, not a clean empty result.
 
 ### Rotate or stop a source
 
-```bash
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate dns-ctlogs --env CONNECTOR_TOKEN_DNS_CTLOGS
-docker compose -f docker-compose.yml up -d --wait connector-dns-ctlogs
-docker compose -f docker-compose.yml stop connector-dns-ctlogs
-```
-
-After `rotate`, save the new one-time output to `.env` **before** `up`.
-`revoke dns-ctlogs` cuts off that credential without deleting history. Disable
-unused sources in **Settings → Connectors** as well as stopping their containers,
-so schedules do not queue work for stopped but enabled sources. Do not remove
-PostgreSQL volumes or downgrade migrations to disconnect a source.
+To replace a lost token use `python scripts/bootstrap_connectors.py --connectors dns-ctlogs --rotate --apply`. To pause only that worker disable its registry row in Settings. Stopping a shared container interrupts every worker it hosts.
 
 ## API and permissions
 

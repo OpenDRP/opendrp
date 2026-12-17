@@ -1,25 +1,19 @@
 # Passive source intelligence
 
-Netlas is the only optional passive intelligence provider. Its three workers — `phishing-netlas`, `dns-netlas` and `exposure-netlas`, one per module `phishing`, `dns` and `exposure` — use the core's pull/lease protocol and are defined in [docker-compose.yml](../docker-compose.yml) behind the `netlas` profile. A second, separate family of optional workers asks a provider which services a host exposes: `exposure-netlas-endpoints` and `exposure-shodan-endpoints`, behind the `netlas-endpoints` and `shodan-endpoints` profiles. Censys, FOFA and Criminal IP are not shipped: the baseline seeds no registry row for them and their provider code is not in the repository. Source observations already recorded for them are kept as evidence.
+Netlas is the only optional passive intelligence provider. Its three workers — `phishing-netlas`, `dns-netlas` and `exposure-netlas`, one per module `phishing`, `dns` and `exposure` — use the core's pull/lease protocol and are defined in [docker-compose.yml](../docker-compose.yml) in `connector-pro` (profile `pro`). A second, separate family of optional workers asks a provider which services a host exposes: `exposure-netlas-endpoints` and `exposure-shodan-endpoints`, also in `connector-pro`. Censys, FOFA and Criminal IP are not shipped: the baseline seeds no registry row for them and their provider code is not in the repository. Source observations already recorded for them are kept as evidence.
 
 ## Opt-in setup
 
 1. Upgrade the core with the normal migration procedure and take a verified backup first. Nothing is enabled automatically.
 2. Set the provider key in `.env` (or in your secret manager): `NETLAS_API_TOKEN`. Never place credentials in connector config, API responses or the browser.
-3. Issue a core credential for each Netlas worker you intend to run:
+3. Review the selected sources and data transfer, then issue credentials. For example:
 
    ```bash
-   docker compose exec -T backend python -m scripts.manage_connector_tokens issue exposure-netlas --type exposure --env CONNECTOR_TOKEN_NETLAS_EXPOSURE
+   python scripts/bootstrap_connectors.py --connectors exposure-netlas --dry-run
+   python scripts/bootstrap_connectors.py --connectors exposure-netlas --apply
    ```
 
-   Repeat for `phishing-netlas` (`--type phishing`, `CONNECTOR_TOKEN_NETLAS_PHISHING`) and `dns-netlas` (`--type dns`, `CONNECTOR_TOKEN_NETLAS_DNS_SECURITY`). The endpoint workers issue the same way with `--type exposure` and their own variables, `CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS` and `CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS`. The `--type` is the module id; the `--env` name is listed in `.env.example`.
-4. Enable the profile and start the workers:
-
-   ```bash
-   COMPOSE_PROFILES=netlas make up
-   ```
-
-   The `netlas` profile starts all three workers together. A worker started without its provider key still registers: its capability list comes from the provider adapter rather than the key, so it reports `credentials_configured: false` and is never admitted a scan.
+4. Add only the desired workers. Use `--include-defaults` to provision the default set too. Keep `pro` alongside existing profiles. Workers share a host and have distinct tokens.
 5. In Settings, check credential readiness, capabilities and last success. Explicitly approve the request/minute and daily budgets for the shared quota account, and enable the registry rows you want. Registration and heartbeat do not validate the provider key; `valid` is reported only after a successful provider request.
 6. Add active domain/IP assets and use Exposure Rescan. Exposure schedules start disabled; enable one explicitly if you need it.
 
@@ -120,6 +114,8 @@ Readiness uses a small safe error set (`invalid_credentials`, `credits_exhausted
 - PDF reports include bounded Exposure and DNS observation sections with truncation metadata.
 
 ## Verification boundaries
+
+Manual scans, schedules and quick onboarding use the same account checks. When a shared minute or daily budget is already spent, the source reports `quota_exhausted` before queueing. This read costs no quota. For HIBP the job carries its quota account even when the key comes from the worker environment. The atomic check before each provider call still enforces limits when workers race or a counter cannot be read. A changed account binding invalidates a previous lease for provider requests. A transient provider failure counts as an attempted request and permits a later retry within budget. Disable the connector in Settings to stop new scans.
 
 Provider tests use mocked HTTP transports. They cover parsing, bounds, retries, quota reservations and error handling, but do not prove live credentials, plan entitlement or provider availability. Before relying on live results, run a bounded, budgeted validation against your Netlas account.
 

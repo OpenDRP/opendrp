@@ -52,7 +52,7 @@ provider quirk or a defect, and the difference is decided by the shared client i
 | Area | Files | LOC | What it is |
 |---|---|---|---|
 | `backend/app/api` | 18 | 11,073 | 16 routers, 129 route decorators, `deps.py` |
-| `backend/app/core` | 24 | 6,389 | config, database, security, audit chain, metrics, rate limits, egress |
+| `backend/app/core` | 24 | 6,389 | config, database, security, audit logging, metrics, rate limits, egress |
 | `backend/app/services` | 45 | 15,686 | the behaviour: ingestion, assets, alerts, modules, connectors |
 | `backend/app/tasks` | 8 | 1,873 | Celery: scheduler, delivery, reports, retention, integrity |
 | `backend/app/models` | 20 | 1,648 | SQLAlchemy mappings, 1 baseline migration |
@@ -128,8 +128,7 @@ states the decision and the measurement behind it.
 
 - `alembic check` is deliberately not a gate; the measured differences are in
   [production-readiness.md](production-readiness.md#why-alembic-check-is-deliberately-not-a-gate).
-- The audit chain is tamper-evidence, not write-once storage: detecting a rewrite
-  of the whole database needs the tip kept elsewhere.
+- Store a copy of the audit stream outside the application host.
 - SQLite is the test database; row-lock cases skip and run on PostgreSQL
   ([the skip inventory](production-readiness.md#what-a-host-run-skips-and-why)).
 - Sixteen skips on a bare host are inventoried, with the cause of each.

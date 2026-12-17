@@ -26,18 +26,20 @@ the point: the `pg_dump` client always matches the server's major version, and
 the host needs no PostgreSQL client tools at all. Output lands in `./backups`:
 
 ```
-backups/opendrp-20260913T041500Z.dump        # the database
-backups/reports-20260913T041500Z.tgz         # the report store
+backups/opendrp-20260913T041500Z-v1.dump
+backups/reports-20260913T041500Z-v1.tgz
+backups/opendrp-20260913T041500Z-v1.manifest
+backups/latest.id
 backups/latest.dump                          # the newest dump: a hard link where the filesystem allows one, a copy otherwise
 ```
 
-Every dump is checked with `pg_restore --list` before it is trusted, and the
-script keeps the newest `BACKUP_KEEP` (default 14) plus their archives. What it
-prunes is exactly what it writes: `opendrp-*.dump` and the `reports-*.tgz` beside
-each one. The `pre-restore-*.dump` safety copies a restore writes are not in that
-set, so they stay in `./backups` until you delete them — do that once the restore
-is settled, rather than letting the directory grow one full copy of the database
-per restore.
+New backups use a UTC identifier ending in `-v1`. The matching `opendrp-<id>.manifest` records version, migration revision, sizes and SHA-256 checksums. `latest.id` is published last. Keep the timestamped dump, manifest, matching report archive and pointer together. `latest.dump` is a convenience copy. A failed report pass leaves the previous complete set selected. The backup compares completed report names before and after the dump and archive. It checks every referenced PDF in the source store and aborts if the list changed. Pause report generation and retention during maintenance. Retry a rejected pass once they have finished. Only reports marked completed are expected to have a PDF.
+
+Verification restores the database into a temporary database and extracts the archive into a private temporary directory under the backup directory. Allow space for both copies and grant the maintenance user permission to create databases. It checks the migration revision against the manifest and checks every completed report for a regular file with a PDF header. Restore repeats this check on the selected timestamp before replacing the target. Use a clean report volume for recovery and keep an independent copy of the previous volume.
+
+Full verification is the default. For pre-upgrade copies choose an explicit timestamped dump with the matching archive. A deliberate database-only recovery requires `REQUIRE_REPORT_ARCHIVE=0` and cannot replace a missing component listed in the manifest. Retention keeps `BACKUP_KEEP` regular copies and up to five pre-restore safety dumps. Keep independent encrypted off-host copies and separately protected application keys.
+
+With `BACKUP_MONITOR_MODE=local` the worker expects a complete set within the interval plus two hours. For external backup tools set `BACKUP_MONITOR_MODE=external` only after enabling independent failure and recovery checks.
 
 **A backup follows the file set you address.** The installation mounts a named
 volume for the report store; the tooling overlay (`make up-tools`) replaces it
@@ -56,7 +58,7 @@ docker compose -f docker-compose.yml --profile backup up -d backup
 
 The same image loops every `BACKUP_INTERVAL_SEC` (default 86400) instead of
 exiting after one pass, and carries a healthcheck that fails when no dump was
-written within `BACKUP_MAX_AGE_MIN` (default 1560). A backup container that
+written within the configured interval plus two hours. Set `BACKUP_MAX_AGE_MIN` to a positive number to override the Docker check in minutes. A backup container that
 quietly stopped running is the classic way a recovery fails, and Docker would
 otherwise report it as healthy.
 
@@ -72,7 +74,7 @@ problem, solved with their favourite tool. Two examples:
 
 ```bash
 # Any S3-compatible object store
-rclone copy ./backups remote:opendrp-backups --include '*.dump' --include '*.tgz'
+rclone copy ./backups remote:opendrp-backups --include '*.dump' --include '*.tgz' --include '*.manifest' --include 'latest.id'
 
 # A second host you already trust
 rsync -a --delete ./backups/ backup-host:/srv/opendrp-backups/
@@ -91,17 +93,15 @@ make backup-verify
 ```
 
 This restores the newest dump into a throwaway database
-(`opendrp_restore_check`), checks that the schema, the module registry and the
+(a new `opendrp_restore_check_…` database), checks that the schema, the module registry and the
 Alembic revision row all came back, and then drops the scratch database. A dump
 that fails this is not a backup, and finding that out now is the entire point.
 
-The report archive beside the dump is proven on the same run: it is listed,
-extracted into a scratch directory and a file is read back out of it, because an
-archive that cannot be listed or extracted is a store that will not come back. A
-dump with no archive beside it restores as a database-only backup and says so;
-set `REQUIRE_REPORT_ARCHIVE=1` to make a missing archive a failure, which is what
-CI does — a job that quietly stopped capturing the store should not stay green.
-
+The same run lists the paired report archive. It is
+extracted into a scratch directory and checked against all completed reports. An
+archive that cannot be read blocks recovery. A missing archive fails by
+default. Only an explicitly database-only set or a legacy database-only dump
+can use `REQUIRE_REPORT_ARCHIVE=0`.
 It runs in CI against a freshly seeded database and a one-report store on every
 push, so both halves of the backup path are exercised continuously rather than
 remembered during an incident.
@@ -114,24 +114,21 @@ safety copy of the current database before touching it.
 
 ```bash
 # 1. Stop every writer.
-docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist connector-pro
+docker compose -f docker-compose.yml --profile "*" stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist connector-pro connector-telegram-intel backup
 
 # 2. Restore. The script asks for CONFIRM_RESTORE=yes.
-CONFIRM_RESTORE=yes make restore FILE=backups/opendrp-20260913T041500Z.dump
+CONFIRM_RESTORE=yes make restore FILE=backups/opendrp-20260913T041500Z-v1.dump
 
-# 3. Bring the platform back and check it.
-docker compose -f docker-compose.yml up -d
-make health
-make backup-verify
+# 3. Use a clean broker and reconcile pending work before restarting workers.
+docker compose -f docker-compose.yml up -d backend
+docker compose -f docker-compose.yml exec -T backend curl -fsS http://localhost:8000/api/v1/ready
 ```
 
 `CONFIRM_RESTORE=yes` is read by the script, which runs inside the container, so
 the Makefile passes the value through to it — the confirmation is a deliberate
 friction point, not a variable that quietly goes missing.
 
-The database is not the only thing a dump describes: the report store is
-restored separately, below, because `scripts/restore.sh` restores the database
-and nothing else.
+Use the same project and overlays throughout. Keep external access closed while checking the restored data.
 
 Notes:
 
@@ -140,73 +137,45 @@ Notes:
   "wrong dump" recoverable.
 * If the restore fails halfway, the database is in a partial state. The message
   the script prints tells you exactly what to do: restore the
-  `pre-restore-*.dump` file the same way.
-* Redis is **not** restored. It holds the Celery broker queues and the
-  short-lived schedule and rate-limit guards, all of which are rebuilt: pending
-  jobs, and the schedule occurrences that stop one from being queued twice, are
-  rows in PostgreSQL, and work is re-enqueued on the next schedule tick by design.
+  `pre-restore-*.dump` file with `REQUIRE_REPORT_ARCHIVE=0`. Retain the original report volume independently.
+* Isolate the old Redis volume. Never replay old broker tasks over restored data.
+  Review pending jobs and deliveries before starting the remaining services.
 
 ### Restoring the report archive
 
-`scripts/restore.sh` restores the database and nothing else, so an instance
-restored from a dump has report rows whose PDFs are not on disk. The archive is
-`reports-<stamp>.tgz` beside the dump, written by the same pass.
-
-The archive holds exactly one top-level entry, `reports/`: it is made with
-`tar -C "$(dirname "$REPORTS_DIR")" "$(basename "$REPORTS_DIR")"`, and both
-Compose file sets point `REPORTS_DIR` at `/reports` inside the container — the
-development overlay changes which host directory is mounted there, not the path.
-Extracting it into the store's *parent* therefore leaves the PDFs one directory
-away from where the platform looks for them, so extract its contents into the
-store itself:
-
-```bash
-# Development stack: the store is ./reports_store in the checkout.
-tar -xzf backups/reports-20260913T041500Z.tgz -C ./reports_store --strip-components=1
-```
-
-On an installation the store is the `opendrp-reports-store` named volume (`docker
-volume ls` shows it). The `backup` service mounts it read-only on purpose — a
-backup can never modify the store it archives — so use a throwaway container that
-mounts it read-write:
-
-```bash
-docker run --rm -v opendrp-reports-store:/store -v "$PWD/backups:/backups:ro" alpine:3 sh -c 'tar -xzf /backups/reports-20260913T041500Z.tgz -C /store --strip-components=1'
-```
-
-Either way, check afterwards that a report downloads. A restore that stops at the
-database leaves the inventory and the UI consistent and only the downloads
-missing, which reads like a permissions problem rather than an unfinished
-restore.
+`make restore` mounts the report store read-write for this run only. The script validates the exact set before replacing the database, then extracts its reports. Use a fresh report volume for disaster recovery. Check file ownership and open a known PDF before enabling schedules. If recovery fails, keep writers stopped and retain the original volume and safety dump.
 
 ## Recovery objectives
 
 | | Target | Why |
 |---|---|---|
 | RPO | your `BACKUP_INTERVAL_SEC`, default 24 h | backups are periodic, not continuous. Change the interval if that is too much to lose |
-| RTO | minutes for a small installation | restoring is a `pg_restore` plus a stack restart, and the verify target keeps it that way |
+| RTO | measure in a recovery drill | Include sign-in, PDF checks and a test notification |
 
 Log the real numbers from your own drill in this table rather than inheriting
 someone else's estimate.
 
 ## Quarterly drill
 
-Do this on a calendar, not when you need it. The run takes about ten minutes.
+Time the complete rehearsal, including retrieval of the off-site copy.
 
 1. `make backup` on the production host.
-2. Copy `latest.dump` and the `reports-<stamp>.tgz` that goes with it to a
+2. Copy the complete timestamped set and `latest.id` to a
    machine that is *not* the production host.
-3. There, start a throwaway stack with an empty database:
-   `docker compose -f docker-compose.yml up -d postgres` and nothing else.
+3. Use a separate Compose installation with empty volumes and the matching
+   local application images. Start the database with
+   `docker compose -f docker-compose.yml up -d --wait postgres redis`.
+   Initialize the empty report volume with the backend image's ownership
+   using `docker compose -f docker-compose.yml create --no-build --pull never backend`.
+   Leave the backend and all other writers stopped.
 4. `CONFIRM_RESTORE=yes make restore FILE=<the copied dump>` — against the
-   throwaway stack — then extract the report archive into the report store, or
-   step 5 cannot download a PDF (`tar -xzf backups/reports-<stamp>.tgz -C
-   ./reports_store --strip-components=1` on a development stack, whose store is
-   `./reports_store`; the archive's one top-level entry is `reports/`, so
-   `--strip-components=1` is what puts the files where the platform looks).
-5. `docker compose up -d`, sign in, and check three things by hand: the asset
-   count on the dashboard, the newest audit rows, and that a generated report
-   downloads.
+   throwaway stack. The restore command extracts the paired reports.
+   Keep external destinations disabled and use a local mail sink.
+5. Start the API with `docker compose up -d --wait backend`. Check readiness,
+   sign in and verify the asset count, recent audit entries, a finding, a
+   protected setting and the digest of a known PDF. Check for unfinished
+   jobs, reports and deliveries. After reconciliation, start the remaining
+   services and confirm one test delivery at the local sink.
 6. Confirm that the offsite copy is actually offsite — open the object store and
    look, rather than trusting the job's exit code.
 7. Record the wall-clock time it took and put that number in the table above.

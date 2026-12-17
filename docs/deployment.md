@@ -25,7 +25,7 @@ some larger template.
 
 | File set | What it adds | How it is started |
 |---|---|---|
-| `docker-compose.yml` | the installation: PostgreSQL 17, Redis 7, the API, the Celery worker and beat, the frontend, and the two keyless connector services — `connector-core` (bundling 7 zero-key workers: `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`, `breaches-hudsonrock`, `dns-rdap`, `dns-resolver`, `dns-tlsprobe`) and `connector-phishing-dnstwist` — which start with `make up` once `python scripts/bootstrap_connectors.py --apply` issues their tokens | `make up`, or `docker compose -f docker-compose.yml up -d --build` |
+| `docker-compose.yml` | the installation: PostgreSQL 17, Redis 7, the API, the Celery worker and beat, the frontend, and the two keyless connector services — `connector-core` (six default workers: `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`, `dns-rdap`, `dns-resolver`, `dns-tlsprobe`) and `connector-phishing-dnstwist` — which start with `make up` once `python scripts/bootstrap_connectors.py --apply` issues their tokens | `make up`, or `docker compose -f docker-compose.yml up -d --build` |
 | `COMPOSE_PROFILES=pro` (and optional `telegram-intel`) | unified `connector-pro` host supervising all 15 optional keyed/extended HTTP connectors (`breaches-hibp`, `phishing-shodan`, `dns-shodan`, `dns-ctlogs`, `dns-virustotal`, `phishing-netlas`, `dns-netlas`, `exposure-netlas`, `exposure-netlas-endpoints`, `exposure-shodan-endpoints`, `leaks-github`, `brand-search`, `brand-youtube`, `brand-apify`, `intel-opencti`) — starts only workers whose `CONNECTOR_TOKEN_*` is configured — plus optional `connector-telegram-intel` | set provider key + connector token, then `make up` |
 | `--profile backup` | one `backup` service that runs `pg_dump` plus the report-store archive, once per `make backup` or every `BACKUP_INTERVAL_SEC` in loop mode | `docker compose -f docker-compose.yml --profile backup up -d backup` |
 | `docker-compose.tls.yml` | automatic Let's Encrypt HTTPS via Caddy in front of `frontend` (`PUBLIC_DOMAIN` in `.env`) | `docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d` |
@@ -39,8 +39,8 @@ exist at all.
 
 Four things about enabling one are worth knowing before you do:
 
-* **A profile-wide `up` starts every service in that profile.** `COMPOSE_PROFILES=netlas` starts all three Netlas workers, so enable a profile only when you have set its provider key. A worker started without its key registers, reports `credentials_configured: false`, and is never admitted a scan.
-* **Every profile moves the host requirement.** The Netlas profile adds three services at 512 MiB and 0.75 CPU each. [Host requirements](#host-requirements) has the sums.
+* **Enable only the desired workers.** The `pro` profile starts one host. Each worker needs its own connector token. Hudson Rock runs in `connector-core` only when explicitly provisioned. Review outbound data transfers first.
+* **Check resources.** Size the shared host for concurrent workers. See [Host requirements](#host-requirements).
 * **Profiles share the one `.env`.** Provider credentials are namespaced per provider (`NETLAS_API_TOKEN`), and each worker needs its own core-issued connector token under its own `CONNECTOR_TOKEN_*` name, issued the same way as the base connectors in step 6.
 * **The `backup` profile is a profile because backups belong on the operator's
   clock**, not silently attached to every `up`. `make backup` runs the same image
@@ -116,7 +116,7 @@ it prints which figures belong to which service set.
 
 ## 1. Prepare the checkout and version
 
-This checkout declares version `0.9.1`; the release run on tag `v0.9.1` publishes the images below to GHCR. Set `OPENDRP_VERSION=0.9.1` and either pull those images once that run has finished or build from this tree. For a different release, check out its tag and pin the same version in `.env`:
+For this source tree set `OPENDRP_VERSION=0.10.0` and `OPENDRP_IMAGE_PREFIX=local/opendrp` and build locally. Only use registry images for a published tag. For a released installation:
 
 ```text
 git clone https://github.com/OpenDRP/opendrp.git
@@ -138,7 +138,7 @@ One installation runs one release: this value is the image tag every service is 
 Run the wizard interactively:
 
 ```text
-python setup.py --public-url https://drp.example.com --version 0.9.1
+python setup.py --public-url https://drp.example.com --version 0.10.0
 ```
 
 On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT, encryption and audit-chain secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.
@@ -179,7 +179,7 @@ says that on purpose.
 For a non-interactive installation, the same values come from flags:
 
 ```text
-python setup.py --non-interactive --public-url https://drp.example.com --version 0.9.1 --connectors dnstwist,hibp --mfa
+python setup.py --non-interactive --public-url https://drp.example.com --version 0.10.0 --connectors dnstwist,hibp --mfa
 ```
 
 `--version` may be omitted: the version this checkout declares is used, and a
@@ -209,6 +209,8 @@ python scripts/check_compose_healthchecks.py docker-compose.yml
 The production file provides limits for memory, CPU and process count. These are guardrails, not a sizing guarantee. Monitor the host and raise limits deliberately if legitimate scans or reports are being constrained.
 
 ## 4. Create an off-host backup destination
+
+On Linux, create `backups/` before the first Compose start. The worker mounts this directory read-only and Docker can otherwise create it as root. Use mode `0700` and give ownership to the backup service UID and GID (`OPENDRP_UID` and `OPENDRP_GID`, both default to 1000). Keep these IDs consistent with the report store and application image. Check existing ownership before changing it.
 
 Create or configure encrypted off-host storage for the `backups/` directory before the first production start. A local Docker volume is not a disaster recovery plan.
 
@@ -255,65 +257,20 @@ filesystem ownership guarantee.
 
 ## 6. Provision connectors
 
-For every enabled connector, issue a core credential. The plaintext is printed once and never stored, so each command's output goes into `.env` under the variable it names:
+Review the destination and asset types for each selected source first. On a fresh installation use the helper once. It saves each token before issuing the next one.
 
 ```text
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue phishing-dnstwist --type phishing --env CONNECTOR_TOKEN_DNSTWIST
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue phishing-shodan --type phishing --env CONNECTOR_TOKEN_SHODAN
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens issue breaches-hibp --type breaches --env CONNECTOR_TOKEN_HIBP
-```
-
-Paste each one-time token into the matching `.env` variable. Set provider API keys only for their connector service. Then recreate the affected services:
-
-```text
-docker compose -f docker-compose.yml up -d connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp
-```
-
-A restart does not update a container's environment. Confirm connector registration and heartbeat in **Settings → Connectors**.
-
-To replace a credential later, use `rotate` with the same name: the previous value stops working immediately and the connector keeps its registry row, configuration and job history. Recreate the service afterwards, because the new value is read when the container is created:
-
-```text
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate phishing-dnstwist --env CONNECTOR_TOKEN_DNSTWIST
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate phishing-shodan --env CONNECTOR_TOKEN_SHODAN
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens rotate breaches-hibp --env CONNECTOR_TOKEN_HIBP
-docker compose -f docker-compose.yml up -d connector-phishing-dnstwist connector-phishing-shodan connector-breaches-hibp
-```
-
-`revoke <name>` cuts a connector off without deleting anything, and `list` reports which connectors hold a credential.
-
-Provider keys are subject to provider plans. Shodan's SSL-text and favicon searches need a key of at least the **Membership** tier; on a lower tier the refusal is reported as a partial scan rather than as an empty result. HIBP publishes an integration key for a test installation (`00000000000000000000000000000000`) that returns the documented fixture breaches for `account-exists@hibp-integration-tests.com` and `hibp-integration-tests.com` — see [connectors/README.md](../connectors/README.md).
-
-### Optional DNS Security profile
-
-DNS Security adds four workers without changing the base installation. The setup
-wizard currently offers only the three base connectors; add the missing DNS
-entries from `.env.example` to your existing `.env` without overwriting secrets.
-Use `--type dns` for core token issuance, which is the module's current id (`dns_security` is still accepted as a transitional alias); the keyless DNS workers start with `make up` and VirusTotal is started with `COMPOSE_PROFILES=virustotal`
-for Compose startup. Provider keys are different credentials from worker tokens.
-
-Follow the [DNS Security provisioning guide](dns-security.md#connect-the-workers)
-for the token mapping and exact issuance commands. After provisioning RDAP,
-resolver and CT (including an optional CT provider Bearer token), start:
-
-```text
+python scripts/bootstrap_connectors.py --dry-run
 python scripts/bootstrap_connectors.py --apply
 ```
 
-VirusTotal is separate: provision its worker token, set its provider key, verify
-personal/non-commercial eligibility and explicitly set
-`DNS_SECURITY_VT_PUBLIC_NONCOMMERCIAL=true` before starting its service.
-Do not enable that public-tier integration for business deployments. A bare
-profile-wide `up` starts all four workers; use explicit service names when only
-some sources are configured. Startup may execute already-pending scans, so review
-Jobs history and active assets before enabling external egress.
+The setup wizard lists only the workers you select. Selecting DNSTwist alone provisions one worker. Running the bootstrap helper without a selection offers all seven default workers. To include Shodan and HIBP with those defaults, configure provider credentials and use `python scripts/bootstrap_connectors.py --include-defaults --connectors phishing-shodan,breaches-hibp --apply`. The helper keeps existing profiles and adds `pro`. For a custom selection omit `--include-defaults` and list only the workers you want. Existing credentials remain active. Check registration, account approval and the first successful job for every expected source in Settings.
 
-Check container health and a recent registry heartbeat, then rescan an active
-domain from `/dns-security`. A healthy worker is not evidence that a provider
-returned data: inspect the job's status and provider errors. After editing DNS
-keys, recreate the matching service with the profile enabled; `restart` keeps
-its old environment. Disable unused registry rows in Settings as well as stopping
-their containers.
+The apply step waits up to 180 seconds for the selected services to become healthy. If a run stops, repeat the same command. If the server issued a token that was never saved, check the named worker before using a targeted replacement such as `python scripts/bootstrap_connectors.py --connectors dns-rdap --rotate --apply`. Rotation invalidates its previous token immediately.
+
+### Optional DNS Security sources
+
+See [DNS Security](dns-security.md#connect-the-workers) for source selection. Do not enable public-tier VirusTotal for business deployments. Inspect jobs and active assets before enabling external egress.
 
 ## 7. Create the first administrator
 
@@ -431,7 +388,7 @@ Environment changes require service recreation:
 | Change | Required action |
 |---|---|
 | Application `.env` variable | `docker compose up -d <service>` |
-| Connector API key or connector token | `docker compose up -d connector-<name>` |
+| Connector API key or connector token | Recreate the corresponding host, e.g. `docker compose up -d --force-recreate connector-pro` |
 | Image version | `docker compose pull && docker compose up -d` |
 | Mounted source or test tooling (development) | `make up-tools`, which layers `docker-compose.dev.yml` on. Never the shape an installation runs |
 | Database schema | Start the pinned release; the API runs the locked migration, or run the documented migration command first |
@@ -445,7 +402,7 @@ Use `--force-recreate` when Compose does not detect the changed environment. `do
 - Alert on unhealthy backend, worker, beat or connector services.
 - Check pending and failed alert deliveries after provider outages.
 - Run `make backup-verify` on a schedule.
-- Verify the audit chain periodically.
+- Check audit readiness and confirm that test events reach the external log store.
 - Keep `OPENDRP_VERSION` pinned and review release notes before upgrading.
 
 ## Upgrade and rollback
@@ -601,11 +558,8 @@ Turning the platform off is an operation with a right order, because the audit
 trail is the part with lasting value and it is the part most easily destroyed by
 tidying up.
 
-1. **Export the evidence first.** Verify the chain while the installation still
-   runs (`make health`) and export the trail you are required to
-   keep — the audit API or the archived NDJSON stream described in
-   [observability.md](observability.md). A chain that was never verified is not
-   evidence, and a chain can only be verified where its keys and rows still exist.
+1. **Export the evidence first.** Save the required audit events and verify
+   their completeness against the external log store. See [observability.md](observability.md).
 2. **Archive `ENCRYPTION_KEY`, deliberately.**
    `ENCRYPTION_KEY` is what makes any retained dump's encrypted settings readable,
    and `JWT_SECRET_KEY` is worth nothing after the fact — destroy that one rather
@@ -620,14 +574,13 @@ tidying up.
    release tag.
 5. **What survives you.** Off-host backups, SIEM copies and the exported trail are
    outside this host by design and are not affected by step 4. Their retention is
-   a decision you still own, and an exported audit stream whose chain keys were
-   destroyed is unverifiable forever.
+   a decision you still own.
 
 ## Supported versions
 
 | Component | Version this release is built and tested against | Where it is fixed | How it is checked |
 |---|---|---|---|
-| Docker Engine + Compose | Compose v2.24 or newer (the `!reset` tags in the replicas file need it) | `docker-compose.replicas.yml`, this document | CI resolves every Compose file set and both overlay shapes |
+| Docker Engine + Compose | Compose v2.24 or newer | `docker-compose.yml` | Validate the active profiles and overlays with `docker compose config --quiet` |
 | Python (API, worker, beat, all connectors) | 3.12 | `backend/Dockerfile`, `connectors/*/Dockerfile` | the image is the runtime; `backend/requirements.txt` is pinned exactly |
 | Node.js | 20, build stage only — nothing ships a Node runtime | `frontend/Dockerfile` builder stage | the build fails without `package-lock.json`, so the tree is fixed by the lockfile |
 | PostgreSQL | 17 | `docker-compose.yml` (`postgres`, and the `backup` service's client) | the backup client is deliberately the same major version so `pg_dump` refuses nothing |

@@ -31,7 +31,8 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      github.event_name != 'workflow_run' || (
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && !github.event.release.prerelease) || (
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository
@@ -45,6 +46,7 @@ jobs:
       - name: Determine target release version
         id: target
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -58,14 +60,27 @@ jobs:
           else
             version="${RELEASE_TAG#v}"
           fi
-          if [[ ! "${version}" =~ ^(latest|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "::error::Invalid target version '${version}' (expected 'latest' or X.Y.Z)"
+          if [[ "$version" == latest ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            version="${tag#v}"
+          fi
+          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid target version (expected latest or X.Y.Z)"
             exit 1
           fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --jq '.prerelease or .draft')" = false
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+        with:
+          ref: refs/tags/v${{ steps.target.outputs.version }}
+          persist-credentials: false
+      - name: Verify the released commit before accessing the demo host
+        if: github.event_name == 'workflow_run'
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
       - name: Configure SSH client
         env:
           DEMO_SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
@@ -175,7 +190,7 @@ jobs:
           curl -fsS http://127.0.0.1:3000/api/v1/ready
           echo
           # Post-deploy smoke verification: confirm target version, zero silent
-          # connectors, healthy audit chain, and zero errored initial demo jobs.
+          # connectors and healthy audit chain. Report upstream errors separately.
           TARGET_VERSION="${TARGET_VERSION}" python3 - <<'PY'
           import json, os, sys, time, urllib.request, http.cookiejar
 
@@ -211,13 +226,12 @@ jobs:
           # Wait briefly for initial demo jobs to settle, then ensure none errored.
           time.sleep(10)
           jobs = (req("GET", "/api/v1/jobs?limit=25", headers=auth) or {}).get("items", [])
-          failed = [
-              f"{j.get('job_type')} ({j.get('error_message')})"
-              for j in jobs
-              if j.get("status") == "error"
-          ]
-          if failed:
-              raise SystemExit("Post-deploy smoke check failed: errored jobs: " + ", ".join(failed))
+          errors = [job for job in jobs if job.get("status") == "error"]
+          upstream = [job for job in errors if job.get("error_message") == "connector provider error"]
+          if upstream:
+              print(f"::warning title=Demo provider health::{len(upstream)} initial jobs reported provider errors")
+          if len(errors) != len(upstream):
+              raise SystemExit("Post-deploy smoke failed: initial jobs reported application errors")
           print(
               f"Demo smoke OK: version={health.get('version')}, "
               f"enabled_connectors={conns.get('enabled')}, jobs_checked={len(jobs)}"

@@ -34,11 +34,9 @@ What this deliberately is not
   asserts the *core's* hand-offs, and it does not depend on Shodan, HIBP, CT logs
   or any provider's uptime, quota or network path. The real connectors have their
   own suites and their own live checks.
-* **Not a delivery test.** The SMTP sink is deliberately a name that does not
-  resolve, because the property under test is that a finding *becomes a queued
-  notification* without operator action -- not that an administrator's mail relay
-  is reachable from here. Delivery, retries and recipient holds are covered by
-  the alert reliability suite and by an operator's own channel test.
+* **Delivery.** CI routes mail to a disposable Mailpit inbox. With
+  E2E_MAILPIT_URL the smoke requires one receipt and checks again after two
+  scheduler ticks. Without this option the test ends at the queue boundary.
 * **Not a browser test.** The SPA check is an HTTP check: the frontend serves the
   application shell, and the API path a browser uses answers through the reverse
   proxy the SPA is served behind. Rendering, keyboard flow and the HttpOnly
@@ -68,6 +66,7 @@ Configuration (environment)
 ``E2E_MODULE``            Module to queue work for. Default ``phishing``.
 ``E2E_TIMEOUT_SECONDS``   Per-request timeout. Default 30.
 ``E2E_WORK_TIMEOUT``      How long to wait for the scan job. Default 90.
+``E2E_MAILPIT_URL``       Optional loopback Mailpit API. Use a fresh test stack with mail routed only to this sink.
 ``E2E_ALERT_TIMEOUT``     How long to wait for the alert queue to grow. 120.
 
 Exit code 0 means every step held; any failure prints the step, the response body
@@ -274,6 +273,21 @@ def alert_deliveries(client: Client) -> int:
     return total
 
 
+def received_once(mailbox: str, domain: str) -> bool:
+    """Check the local Mailpit inbox for the unique synthetic finding."""
+    from urllib.parse import urlsplit
+
+    endpoint = urlsplit(mailbox)
+    if endpoint.scheme != "http" or endpoint.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise SmokeFailure("Use a loopback Mailpit HTTP endpoint for the delivery check")
+    with urllib.request.urlopen(mailbox.rstrip("/") + "/api/v1/search?query=" + domain, timeout=TIMEOUT) as reply:
+        # "total" includes unrelated messages already in the mailbox.
+        count = int(json.load(reply)["messages_count"])
+    if count > 1:
+        raise SmokeFailure("Duplicate messages for the synthetic finding")
+    return count == 1
+
+
 def main() -> int:  # noqa: C901 - a journey, read top to bottom
     missing = [
         name
@@ -384,7 +398,7 @@ def main() -> int:  # noqa: C901 - a journey, read top to bottom
         print(f"      alert_deliveries total = {deliveries_before}")
 
         step("a scan is queued for the module")
-        scan = client.json("POST", f"/api/v1/modules/{MODULE}/scan")
+        scan = client.json("POST", f"/api/v1/modules/{MODULE}/scan?connector={connector_name}")
         job_ids = scan.get("job_ids") or []
         if not job_ids:
             raise SmokeFailure(f"the scan queued no job: {scan}")
@@ -397,6 +411,8 @@ def main() -> int:  # noqa: C901 - a journey, read top to bottom
             lambda: _claim(client, connector_token),
         )
         job_id = work["job_id"]
+        if job_id not in job_ids:
+            raise SmokeFailure("The connector claimed a job outside the requested scan")
         lease = work["lease_token"]
         print(f"      job {job_id}, type {work.get('job_type')}, lease {lease[:6]}...")
 
@@ -466,10 +482,27 @@ def main() -> int:  # noqa: C901 - a journey, read top to bottom
         )
         print(f"      alert_deliveries total = {deliveries_after} (+{deliveries_after - deliveries_before})")
 
+        mailbox = os.environ.get("E2E_MAILPIT_URL")
+        if mailbox:
+            step("the local SMTP sink receives this finding")
+            wait_for("Mailpit delivery", ALERT_TIMEOUT, lambda: received_once(mailbox, phishing_domain) or None)
+            # Observe two more scheduler ticks to catch a late duplicate.
+            time.sleep(35)
+            if not received_once(mailbox, phishing_domain):
+                raise SmokeFailure("Test message disappeared")
+
         step("the audit trail attributes every step")
+        scans = client.json("GET", "/api/v1/audit/logs?action=source.scan.queued&size=20")["items"]
+        if not any(
+            details.get("module") == MODULE
+            and details.get("target") == connector_name
+            and job_id in details.get("job_ids", [])
+            for details in (row["details"] for row in scans)
+        ):
+            raise SmokeFailure(f"No audit event for {MODULE} scan by {connector_name} with job {job_id}")
+        print("      source.scan.queued: recorded")
         for action, needle in (
             ("asset.create", asset_value),
-            ("source.scan.queued", MODULE),
             ("connector.token.issued", connector_name),
             ("connector.findings.ingested", connector_name),
             ("phishing.threat.verdict", threat_id),

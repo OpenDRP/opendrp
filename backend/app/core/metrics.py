@@ -43,6 +43,7 @@ the thresholds an alert should use, and the scrape configuration.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import threading
 import time
@@ -54,7 +55,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import __version__
-from app.core.config import settings
+from app.core.config import maintenance_window, settings
+from app.services.collection_health import in_maintenance, scheduler_sample
 
 #: Prometheus's own content type for this format, version included: a scraper
 #: reads the version from here, and a handler that answers `text/plain` alone is
@@ -109,6 +111,18 @@ FAMILIES: dict[str, tuple[str, str]] = {
         "gauge",
         "Age of the oldest recipient hold; absent when no recipient is held.",
     ),
+    "opendrp_schedule_tick_age_seconds": (
+        "gauge",
+        "Age of the last completed scheduler tick, or -1 if unavailable.",
+    ),
+    "opendrp_backup_healthy": (
+        "gauge",
+        "Latest local backup metadata check, 1 good, 0 failed, -1 unavailable or externally managed.",
+    ),
+    "opendrp_collection_maintenance": (
+        "gauge",
+        "One during planned collection maintenance.",
+    ),
     "opendrp_connectors_enabled": (
         "gauge",
         "Connectors that may be given work.",
@@ -120,6 +134,10 @@ FAMILIES: dict[str, tuple[str, str]] = {
     "opendrp_connector_silence_seconds": (
         "gauge",
         "Seconds since a connector last reported in; -1 means it never has.",
+    ),
+    "opendrp_connector_success_age_seconds": (
+        "gauge",
+        "Seconds since a provisioned enabled connector last succeeded, or -1 if never.",
     ),
     "opendrp_jobs": (
         "gauge",
@@ -464,13 +482,24 @@ async def collect_database_samples(db: AsyncSession) -> list[Sample]:
     if hold_age is not None:
         samples.append(Sample("opendrp_alert_recipient_hold_oldest_seconds", hold_age))
 
+    tick = await asyncio.to_thread(scheduler_sample)
+    age_at_scrape = max(0, int(now.timestamp()) - tick[0]) if tick else -1
+    samples.append(Sample("opendrp_schedule_tick_age_seconds", age_at_scrape))
+    samples.append(Sample("opendrp_backup_healthy", tick[1] if tick and age_at_scrape <= 180 else -1))
+    samples.append(Sample("opendrp_collection_maintenance", int(in_maintenance(
+        now, maintenance_window(settings.COLLECTION_MAINTENANCE_UTC)
+    ))))
     connector_rows = (
-        await db.execute(select(Connector.name, Connector.status, Connector.last_seen_at))
+        await db.execute(select(Connector.name, Connector.status, Connector.last_seen_at, Connector.last_success_at, Connector.token_created_at))
     ).all()
     enabled = sum(1 for row in connector_rows if row[1] == "enabled")
     samples.append(Sample("opendrp_connectors_enabled", enabled))
     samples.append(Sample("opendrp_connectors_disabled", len(connector_rows) - enabled))
-    for name, _status, last_seen in connector_rows:
+    for name, status, last_seen, last_success, issued in connector_rows:
+        if status == "enabled" and issued is not None:
+            age = age_seconds(last_success, now)
+            samples.append(Sample("opendrp_connector_success_age_seconds", -1 if age is None else age,
+                                  (("connector", str(name)),)))
         silence = age_seconds(last_seen, now)
         samples.append(
             Sample(

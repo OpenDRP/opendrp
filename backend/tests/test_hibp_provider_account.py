@@ -95,3 +95,71 @@ async def test_a_scan_from_an_approved_account_carries_it(db_session):
     ).scalar_one()
     assert job.params["source_account_id"] == str(account.id)
     assert job.connector_id is not None
+
+
+@pytest.mark.asyncio
+async def test_direct_and_scheduled_scans_preserve_operator_refusal(db_session, monkeypatch):
+    from app.core.config import settings
+    from app.core.exceptions import BadRequestException
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE_PROVIDER_ACCOUNTS", True)
+    account = SourceAccount(source_id="hibp", name="default", policy={"approved": False})
+    db_session.add(account)
+    await db_session.flush()
+    db_session.add(_hibp_connector(account))
+    db_session.add(Asset(asset_type="email_account", asset_value="user@example.com"))
+    await db_session.commit()
+    service = ConnectorService(db_session)
+    for trigger in ("scheduled", "quick_onboard"):
+        result = await service.enqueue_ready_sources(
+            connector_type="breaches", created_by=None, title="Test", params={"trigger": trigger}
+        )
+        assert result["sources"][0]["status"] == "account_policy_unapproved"
+    with pytest.raises(BadRequestException, match="approved"):
+        await service.enqueue_module_scan(
+            connector_type="breaches", created_by=None, title="Test", admission=False
+        )
+    assert account.policy == {"approved": False}
+    assert (await db_session.execute(select(Job))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trigger", ["manual", "scheduled", "quick_onboard"])
+@pytest.mark.parametrize("case,expected", [
+    ("missing", "provider_account_missing"),
+    ("unconfigured", "unconfigured"),
+    ("refused", "account_policy_unapproved"),
+    ("approved", "queued"),
+    ("minute", "quota_exhausted"),
+    ("day", "quota_exhausted"),
+    ("unreachable", "queued"),
+])
+async def test_provider_admission_matrix(db_session, monkeypatch, trigger, case, expected):
+    from unittest.mock import AsyncMock
+    from app.core.rate_limit import RateLimiter
+
+    policy = {"approved": case != "refused", "requests_per_minute": 2, "daily_budget": 6}
+    account = SourceAccount(source_id="hibp", name="default", policy=policy.copy())
+    if case != "missing":
+        db_session.add(account)
+        await db_session.flush()
+    worker = _hibp_connector(account)
+    if case == "unconfigured":
+        worker.readiness = {**worker.readiness, "credentials_configured": False}
+    if case == "unreachable":
+        # Transient failures need a new attempt to observe recovery.
+        worker.readiness = {**worker.readiness, "provider_error": "network_or_invalid_response"}
+    db_session.add_all([worker, Asset(asset_type="domain", asset_value="owned.example")])
+    await db_session.commit()
+    broker = AsyncMock()
+    broker.zcount.side_effect = lambda key, *_: {"minute": 2, "day": 6}.get(case, 0) if key.endswith(":" + case) else 0
+    monkeypatch.setattr(RateLimiter, "_get_client", lambda: broker)
+    result = await ConnectorService(db_session).enqueue_ready_sources(
+        connector_type="breaches", created_by=None, title="Check", params={"trigger": trigger},
+    )
+    assert result["sources"][0]["status"] == expected
+    assert len(result["job_ids"]) == int(expected == "queued")
+    assert account.policy == policy
+    broker.eval.assert_not_called()
+    if case in {"missing", "unconfigured", "refused"}:
+        broker.zcount.assert_not_called()

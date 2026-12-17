@@ -445,3 +445,22 @@ class TestClaimWorkConcurrencyAndSlots:
         assert claimed is not None
         assert claimed.status == JobStatus.running
         assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_late_enqueue_failure_releases_all_sibling_slots(db_session, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.services import connector_service as service
+
+    now = datetime.now(timezone.utc)
+    db_session.add_all([_connector("early", last_seen_at=now), _connector("late", last_seen_at=now)])
+    await db_session.commit()
+    acquire = AsyncMock(side_effect=["first", RuntimeError("second source failed")])
+    release = AsyncMock()
+    monkeypatch.setattr(service, "acquire_scan_slot", acquire)
+    monkeypatch.setattr(service, "release_scan_slot", release)
+    with pytest.raises(RuntimeError, match="second source failed"):
+        await ConnectorService(db_session).enqueue_ready_sources(
+            connector_type="phishing", created_by=None, title="Initial")
+    await db_session.rollback()
+    release.assert_awaited_once_with(acquire.await_args_list[0].args[0], "first")
