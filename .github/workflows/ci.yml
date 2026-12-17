@@ -92,7 +92,7 @@ jobs:
         run: |
           cov_args="$(python scripts/check_critical_coverage.py --cov-args)"
           mapfile -t shard_files < <(python -c "from pathlib import Path; import os; idx=int(os.environ['SHARD_INDEX']); total=int(os.environ['SHARD_TOTAL']); files=sorted(str(p) for p in Path('tests').rglob('test_*.py')); print('\n'.join(files[idx::total]))")
-          python -m pytest -q $cov_args "${shard_files[@]}"
+          python -m pytest -q "$cov_args" "${shard_files[@]}"
       - name: Upload shard coverage data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -178,7 +178,7 @@ jobs:
           docker run --detach --name integration-redis \
             --publish 6379:6379 \
             redis:7-alpine redis-server --requirepass ci-redis-password
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if docker exec integration-redis \
                  redis-cli --no-auth-warning -a ci-redis-password ping | grep -q PONG; then
               echo "broker is answering an authenticated PING"
@@ -534,6 +534,10 @@ jobs:
           TOKEN=$(python3 -c "import secrets; print(secrets.token_hex(24))")
           printf '\n# The end-to-end run reads the alert queue back through the scrape endpoint.\nMETRICS_TOKEN=%s\n' "$TOKEN" >> .env
       - name: Raise the stack
+        # The disposable SMTP relay is on our own network. Permit just its
+        # alias for this stack, keeping the default outbound policy elsewhere.
+        env:
+          OUTBOUND_ALLOWED_HOSTS: mailpit.test
         # Only the services this journey needs. Both workers are started, because
         # the alert dispatcher runs on the `alerts` queue: a stack without that
         # worker queues notifications nothing drains, and the journey would fail
