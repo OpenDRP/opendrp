@@ -174,13 +174,13 @@ async def scan(module_id: str, request: Request, db: AsyncSession = Depends(get_
     # The queued Job rows and the event that says the scan was requested are one
     # commit: a scan nobody asked for in the trail must not exist.
     params = {"trigger": "manual"}
-    details: dict = {}
+    details = {"module": module_id, "target": connector}
     if setup_id:
         setup = await latest_setup(db, user.id)
         if setup.get("operation") != str(setup_id) or module_id not in MODULES:
             raise HTTPException(404, "Setup no longer available")
         params.update(setup_id=str(setup_id), primary_domain=setup["primary_domain"])
-        details = {"operation": str(setup_id), "module": module_id, "target": connector}
+        details["operation"] = str(setup_id)
     result = await ConnectorService(db).enqueue_ready_sources(
         connector_type=module_id, connector_name=connector, created_by=user.id, title=f"{module_id} scan",
         params=params,

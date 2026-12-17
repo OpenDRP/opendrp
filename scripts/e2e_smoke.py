@@ -411,6 +411,8 @@ def main() -> int:  # noqa: C901 - a journey, read top to bottom
             lambda: _claim(client, connector_token),
         )
         job_id = work["job_id"]
+        if job_id not in job_ids:
+            raise SmokeFailure("The connector claimed a job outside the requested scan")
         lease = work["lease_token"]
         print(f"      job {job_id}, type {work.get('job_type')}, lease {lease[:6]}...")
 
@@ -490,9 +492,17 @@ def main() -> int:  # noqa: C901 - a journey, read top to bottom
                 raise SmokeFailure("Test message disappeared")
 
         step("the audit trail attributes every step")
+        scans = client.json("GET", "/api/v1/audit/logs?action=source.scan.queued&size=20")["items"]
+        if not any(
+            details.get("module") == MODULE
+            and details.get("target") == connector_name
+            and job_id in details.get("job_ids", [])
+            for details in (row["details"] for row in scans)
+        ):
+            raise SmokeFailure(f"No audit event for {MODULE} scan by {connector_name} with job {job_id}")
+        print("      source.scan.queued: recorded")
         for action, needle in (
             ("asset.create", asset_value),
-            ("source.scan.queued", MODULE),
             ("connector.token.issued", connector_name),
             ("connector.findings.ingested", connector_name),
             ("phishing.threat.verdict", threat_id),
