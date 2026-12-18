@@ -81,9 +81,9 @@ def exercise(candidate, root):
     preview = m.migrate(manifest, None, current, keys, fresh)
     result = m.migrate(manifest, target, current, keys, fresh)
     m.require(result == {**preview, "mode": "migrated"}, "Preview mismatch")
-    migrated, files, _ = m.read_bundle(next(target.glob("*.manifest")), "0.11.0", m.NEW)
+    migrated, files, _ = m.read_bundle(next(target.glob("*.manifest")), m.TARGET_VERSION, m.NEW)
     with m.scratch(migrated) as (cid, password):
-        start(cid, password, current, "0.11.0")
+        start(cid, password, current, m.TARGET_VERSION)
         m.verify_closed(cid)
         m.require(
             m.snapshot(cid) == kept and files == {"report.pdf": pdf}, "Import mismatch"

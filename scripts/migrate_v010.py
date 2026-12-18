@@ -1,4 +1,4 @@
-"""Offline v0.10.0 backup -> disabled, verified v0.11.0 backup. Never use a live database.
+"""Offline v0.10.0 backup -> disabled, verified v0.11.x backup. Never use a live database.
 
 Requires Docker with local trusted images and Python 3.12 with cryptography.
 Only trusted, offline PostgreSQL archives from a quiesced single installation
@@ -6,6 +6,7 @@ are supported. The new manifest is the last file written and marks completion.
 """
 
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -72,6 +73,22 @@ class Refused(ValueError):
 def require(ok, reason):
     if not ok:
         raise Refused(reason)
+
+
+def target_version():
+    """Bind the target image and manifest to this checkout's platform patch."""
+    source = Path(__file__).resolve().parents[1] / "backend/app/__init__.py"
+    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(name, ast.Name) and name.id == "__version__" for name in node.targets
+        ):
+            version = ast.literal_eval(node.value)
+            if isinstance(version, str) and re.fullmatch(r"0\.11\.(0|[1-9][0-9]*)", version):
+                return version
+    raise Refused("This importer requires a v0.11.x checkout")
+
+
+TARGET_VERSION = target_version()
 
 
 def digest(data):
@@ -286,7 +303,7 @@ def scratch(dump):
 
 def upgrade(cid, password, image, db, revision):
     env = backend_env(password, db, Fernet.generate_key())
-    cmd = "import app,sys;from alembic.config import main;sys.exit(1) if app.__version__!='0.11.0' else main(argv=['upgrade',sys.argv[1]])"
+    cmd = "import app,sys;from alembic.config import main;sys.exit(1) if app.__version__!=sys.argv[2] else main(argv=['upgrade',sys.argv[1]])"
     docker(
         "run",
         "--rm",
@@ -300,6 +317,7 @@ def upgrade(cid, password, image, db, revision):
         "-c",
         cmd,
         revision,
+        TARGET_VERSION,
         env=env,
     )
 
@@ -534,7 +552,7 @@ def publish(output, dump, files, report):
             tf.addfile(item, io.BytesIO(data))
     write(f"reports-{stamp}.tgz", archive.getvalue())
     write("migration.json", json.dumps(report, indent=2).encode())
-    manifest = f"id={stamp}\nversion=0.11.0\nrevision={NEW}\ndatabase={record(dump)}\nreports={record(archive.getvalue())}\n"
+    manifest = f"id={stamp}\nversion={TARGET_VERSION}\nrevision={NEW}\ndatabase={record(dump)}\nreports={record(archive.getvalue())}\n"
     write(f"opendrp-{stamp}.manifest", manifest.encode("ascii"))
 
 
@@ -624,7 +642,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument(
-        "--backend", required=True, help="Local trusted v0.11.0 backend image"
+        "--backend", required=True, help=f"Local trusted v{TARGET_VERSION} backend image"
     )
     parser.add_argument(
         "--old-keys",

@@ -13,7 +13,7 @@ migrations under a PostgreSQL advisory lock at startup.
 **Breaking change.** Use this procedure once for a single v0.10.0 installation. Skip the ordinary in-place upgrade and downgrade steps below for this transition.
 
 1. Schedule downtime, stop writes and scheduling, drain workers and take a matching database and report backup with its manifest. Save configuration, encryption keys, image digests and the original volumes separately. Verify restoration on an isolated copy. Keep the original offline.
-2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and the trusted v0.11.0 backend, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
+2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and a trusted v0.11.x backend matching the exact version of the target checkout, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
 
 ```sh
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key"
@@ -136,7 +136,7 @@ on an isolated copy before scheduling production maintenance.
 
 ## Schema revisions
 
-The v0.11.0 target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
+The v0.11.x target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
 
 ### Values worth checking by hand
 
