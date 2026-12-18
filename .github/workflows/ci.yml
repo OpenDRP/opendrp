@@ -870,7 +870,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Verify candidate layers, SBOM and provenance without pushing
-        run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" "$RUNNER_TEMP/evidence"
+        run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" "$RUNNER_TEMP/evidence" "${{ matrix.image }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: candidate-${{ matrix.image }}

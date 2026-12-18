@@ -15,7 +15,7 @@ verify = runpy.run_path(str(ROOT / ".github/verify_oci.py"))["verify"]
 REV = "a" * 40
 
 
-def fixture(root, *, missing=False, wrong_subject=False, private=False):
+def fixture(root, *, missing=False, wrong_subject=False, anonymous=False, private=False):
     folder = root / "blobs/sha256"
     folder.mkdir(parents=True)
 
@@ -38,7 +38,7 @@ def fixture(root, *, missing=False, wrong_subject=False, private=False):
             "buildType": "https://github.com/moby/buildkit/fixture", "resolvedDependencies": ["base"]}}),
     ]:
         digest = "0" * 64 if wrong_subject else image["digest"][7:]
-        layer = blob({"subject": [{"digest": {"sha256": digest}}],
+        layer = blob({"subject": [] if anonymous else [{"digest": {"sha256": digest}}],
                       "predicateType": kind, "predicate": content})
         layer["annotations"] = {"in-toto.io/predicate-type": kind}
         layers.append(layer)
@@ -67,7 +67,7 @@ def test_export_evidence(tmp_path):
         verify(tmp_path, digest, REV, out)
 
 
-@pytest.mark.parametrize("bad", ["missing", "wrong_subject", "private"])
+@pytest.mark.parametrize("bad", ["missing", "wrong_subject", "anonymous", "private"])
 def test_reject_incomplete_or_unrelated_export(tmp_path, bad):
     digest = fixture(tmp_path, **{bad: True})
     with pytest.raises(ValueError):
