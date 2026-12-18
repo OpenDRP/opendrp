@@ -81,10 +81,32 @@ export function AppLayout() {
     if (!mobileNavOpen) return;
     mobileCloseButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileNavOpen(false);
+      if (event.key === "Escape") {
+        setMobileNavOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+      if (event.key === "Tab") {
+        const first = mobileCloseButtonRef.current;
+        const links = first?.closest("aside")?.querySelectorAll("a");
+        const last = links?.[links.length - 1];
+        if (!first || !last) return;
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
+    const desktop = window.matchMedia?.("(min-width: 768px)");
+    const closeOnDesktop = () => { if (desktop?.matches) setMobileNavOpen(false); };
+    desktop?.addEventListener("change", closeOnDesktop);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      desktop?.removeEventListener("change", closeOnDesktop);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [mobileNavOpen]);
 
   const closeMobileNav = useCallback(() => {

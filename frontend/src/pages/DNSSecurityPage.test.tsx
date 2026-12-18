@@ -128,6 +128,18 @@ describe("DNSSecurityPage", () => {
     );
   });
 
+  it.each([["demo", "Demo"], ["future_provider", "Future provider"]])(
+    "labels observations from %s", async (source, label) => {
+      mocks.list.mockResolvedValue({
+        items: [{ id: "dns-1", subject: "example.com", observation_type: "dns_record",
+          record_type: "A", value: "203.0.113.1", source, status: "current", metadata: {} }],
+        total: 1, page: 1, size: 20, pages: 1, has_demo_source: source === "demo",
+      });
+      renderPage("viewer");
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+    }
+  );
+
   it("confirms member deletion and does not expose writes to viewers", async () => {
     mocks.list.mockResolvedValue({ items: [{ id: "dns-1", subject: "example.com", observation_type: "dns_record", record_type: "A", value: "203.0.113.1", source: "resolver", status: "current", metadata: {} }], total: 1, page: 1, size: 20, pages: 1 });
     mocks.remove.mockResolvedValue(undefined);

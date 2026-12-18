@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetsPage from "@/pages/AssetsPage";
@@ -88,6 +88,8 @@ vi.mock("@/components/DataTable", () => ({
     selectable = false,
     selectedIds = [],
     onSelectedChange,
+    onPageChange,
+    onPageSizeChange,
     onSortChange,
     sort,
     getRowId,
@@ -133,6 +135,8 @@ vi.mock("@/components/DataTable", () => ({
           ),
         )}
       </div>
+      <button onClick={() => onPageChange(2)}>Next page</button>
+      <button onClick={() => onPageSizeChange(50)}>Larger page</button>
       {loading && <span>Loading assets…</span>}
       {!loading && rows.length === 0 && emptyText && <span>{emptyText}</span>}
       {rows.map((row: any) => {
@@ -264,6 +268,48 @@ describe("AssetsPage", () => {
       token: "access-token",
       isHydrated: true,
     });
+  });
+
+  it.each([false, true])("restores only the originating user's list on Back (switch user: %s)", async (switchUser) => {
+    function Detail() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Back</button>;
+    }
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/assets"]}>
+          <main>
+            <Routes>
+              <Route path="/assets" element={<AssetsPage />} />
+              <Route path="/assets/:id" element={<Detail />} />
+            </Routes>
+          </main>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await screen.findByText("example.com");
+    fireEvent.change(screen.getByPlaceholderText("Search value..."), { target: { value: "example" } });
+    fireEvent.change(screen.getByLabelText("Filter by findings"), { target: { value: "with" } });
+    fireEvent.click(screen.getByRole("button", { name: "Value" }));
+    fireEvent.click(screen.getByText("Larger page"));
+    fireEvent.click(screen.getByText("Next page"));
+    await waitFor(() => expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      page: 2, size: 50, search: "example", sort: "asset_value", order: "asc", has_findings: true,
+    })));
+    const main = screen.getByRole("main");
+    main.scrollTop = 300;
+    fireEvent.click(await screen.findByRole("link", { name: "example.com" }));
+    main.scrollTop = 0;
+    if (switchUser) useAuthStore.setState(s => ({ user: { ...s.user!, id: "another" } }));
+    fireEvent.click(screen.getByText("Back"));
+    await screen.findByText("example.com");
+    expect(main.scrollTop).toBe(switchUser ? 0 : 300);
+    expect(screen.getByPlaceholderText("Search value...")).toHaveValue(switchUser ? "" : "example");
+    expect(screen.getByLabelText("Filter by findings")).toHaveValue(switchUser ? "all" : "with");
+    fireEvent.click(screen.getByText("Reset filters"));
+    expect(screen.getByPlaceholderText("Search value...")).toHaveValue("");
+    expect(screen.getByLabelText("Filter by findings")).toHaveValue("all");
   });
 
   it("loads assets and validates an empty create form", async () => {

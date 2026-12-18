@@ -154,7 +154,8 @@ def _validate_pdf_text_unicode(report_data: dict, generated_by_email: str) -> No
 
 
 class ReportService:
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession, *, snapshot_time: datetime | None = None):
+        self._snapshot_time = snapshot_time
         self.db = db
         self.last_truncation_metadata: dict | None = None
         self.snapshot_at: str | None = None
@@ -181,7 +182,7 @@ class ReportService:
             if sync_session.new or sync_session.dirty or sync_session.deleted:
                 raise RuntimeError("report data gathering requires a clean database session")
 
-        now = datetime.now(timezone.utc)
+        now = self._snapshot_time or datetime.now(timezone.utc)
         seven_days_ago = now - timedelta(days=7)
         settings_row_limit = settings.REPORT_MAX_ROWS
         row_limit = min(int(settings_row_limit), 50000)

@@ -126,6 +126,7 @@ registerSession({
   clear: () => useAuthStore.getState().clearAuth(),
 });
 
+export const useShowcase = () => useAuthStore((s) => s.user?.is_showcase === true);
 export const useIsAdmin = () => useAuthStore((s) => s.user?.role === "admin");
 
 export const useIsAnalystPlus = () => {

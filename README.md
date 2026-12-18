@@ -238,7 +238,7 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-This checkout declares `0.11.0`. For a local source build set `OPENDRP_VERSION=0.11.0` and build the images from this checkout. Use a published version when pulling images. Production requires a pinned version.
+This checkout declares `0.11.1`. For a local source build set `OPENDRP_VERSION=0.11.1` and build the images from this checkout. Use a published version when pulling images. Production requires a pinned version.
 
 The public health endpoint is:
 

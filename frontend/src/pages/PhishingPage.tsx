@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, RefreshCw, Copy, Rocket, ExternalLink, Trash2, Eraser, Check, Ban, Undo2, PlusCircle, ShieldAlert } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
-import { useIsAdmin, useIsAnalystPlus } from "@/store/auth";
+import { useShowcase, useIsAdmin, useIsAnalystPlus } from "@/store/auth";
 import { formatNumber, copyToClipboard } from "@/lib/utils";
 import {
   alertBandLabel,
@@ -286,6 +286,7 @@ function CandidateEvidence({ threat }: { threat: PhishingThreat }) {
 export default function PhishingPage() {
   const canWrite = useIsAnalystPlus();
   const isAdmin = useIsAdmin();
+  const showcase = useShowcase();
   const qc = useQueryClient();
   // Job history covers every job type the registered phishing connectors
   // declare, so a connector added later appears without a frontend change.
@@ -325,6 +326,8 @@ export default function PhishingPage() {
     staleTime: 15_000,
     placeholderData: { items: [], total: 0, page: 1, size: 20, pages: 0 },
   });
+
+  const sources = data?.has_demo_source || sourceFilter === "demo" ? [...SOURCES, "demo"] : SOURCES;
 
   const updateStatusMut = useMutation({
     mutationFn: ({ id, status }: { id: string; status: PhishingThreatStatus }) => endpoints.updatePhishingThreat(id, { status }),
@@ -535,8 +538,8 @@ export default function PhishingPage() {
       width: 260,
       minWidth: 200,
       render: (t) => (
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-sm truncate">{t.phishing_domain}</span>
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0">
+          <span className="font-mono text-sm break-all lg:truncate">{t.phishing_domain}</span>
           {(t.signals?.mail_ready || t.signals?.mx_without_spf) && (
             <Badge
               variant="outline"
@@ -720,7 +723,7 @@ export default function PhishingPage() {
       minWidth: 80,
       align: "right",
       render: (t) => (
-        <div className="inline-flex gap-1 justify-end">
+        <div className="inline-flex flex-wrap gap-1 justify-end">
           <Button
             size="icon"
             variant="ghost"
@@ -794,13 +797,14 @@ export default function PhishingPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="min-w-0 flex-1 max-w-2xl">
           <h1 className="text-2xl font-bold">Phishing Threats</h1>
           <p className="text-muted-foreground text-sm mt-1">Look-alike domains, certificate abuse and impersonation sites matched against your monitored assets.</p>
           <p className="text-xs text-muted-foreground mt-1">{TIME_ZONE_HINT}</p>
+          {showcase && <p className="text-sm mt-1">Synthetic examples. Live rescans are disabled in this demo.</p>}
         </div>
-        <div className="flex shrink-0 flex-nowrap gap-2 overflow-x-auto">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
@@ -812,7 +816,7 @@ export default function PhishingPage() {
             </Button>
           )}
           {canWrite && (
-            <Button onClick={() => scanMut.mutate()} disabled={scanMut.isPending}>
+            <Button onClick={() => scanMut.mutate()} disabled={showcase || scanMut.isPending}>
               <Rocket className={`w-4 h-4 mr-2 ${scanMut.isPending ? "animate-pulse" : ""}`} />
               {scanMut.isPending ? "Starting..." : "Rescan"}
             </Button>
@@ -837,7 +841,7 @@ export default function PhishingPage() {
               <SelectTrigger aria-label="Filter by detection source"><SelectValue placeholder="Source" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All sources</SelectItem>
-                {SOURCES.map(s => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}
+                {sources.map(s => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={statusFilter || "all"} onValueChange={(v: string) => { setStatusFilter(v === "all" ? undefined : (v as PhishingThreatStatus)); setPage(1); }}>
@@ -976,6 +980,7 @@ export default function PhishingPage() {
             pageSize={size}
             onPageChange={setPage}
             onPageSizeChange={(s) => { setSize(s); setPage(1); }}
+            compactKeys={["select", "phishing_domain", "confidence", "status", "actions"]}
             storageKey="phishing-table-widths-v1"
             loading={isLoading || isPlaceholderData}
             isError={isError}

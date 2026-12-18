@@ -498,7 +498,7 @@ export const endpoints = {
   dashboardOverview: () =>
     api.get<DashboardOverview>("/dashboard/overview").then((r) => r.data),
   listDNSObservations: (params: QueryParams) =>
-    api.get<Paginated<DNSObservation>>("/dns/observations", { params }).then((r) => r.data),
+    api.get<Paginated<DNSObservation> & { has_demo_source?: boolean }>("/dns/observations", { params }).then((r) => r.data),
   dnsPosture: (domain?: string) =>
     api
       .get<DNSPostureResponse>("/dns/posture", {
@@ -542,7 +542,7 @@ export const endpoints = {
   bulkAssets: (payload: { ids: string[]; operation?: string; criticality?: AssetCriticality; cascade_findings?: boolean }) =>
     api.post<AssetBulkResult>("/assets/bulk", payload).then((r) => r.data),
   listPhishing: (params: QueryParams) =>
-    api.get<Paginated<PhishingThreat>>("/phishing/threats", { params }).then((r) => r.data),
+    api.get<Paginated<PhishingThreat> & { has_demo_source?: boolean }>("/phishing/threats", { params }).then((r) => r.data),
   updatePhishingThreat: (
     id: string,
     data: { status?: PhishingThreatStatus; verdict?: PhishingVerdict | null; verdict_reason?: string },

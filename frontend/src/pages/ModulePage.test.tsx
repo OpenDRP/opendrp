@@ -20,7 +20,7 @@ vi.mock("@/lib/modules", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/findings", () => ({ updateFindingStatus: updateFindingStatusMock }));
-vi.mock("@/store/auth", () => ({ useIsAnalystPlus: () => analyst.value }));
+vi.mock("@/store/auth", () => ({ useShowcase: () => false, useIsAnalystPlus: () => analyst.value }));
 
 const codeLeak: RegistryModule = {
   id: "code_leak",

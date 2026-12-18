@@ -73,6 +73,9 @@ class UserBriefResponse(BaseModel):
 
 
 class UserResponse(UserBase):
+    # Set only on the signed-in account profile, including session refresh.
+    is_demo_guest: bool = Field(default=False, exclude_if=lambda value: not value)
+    is_showcase: bool = Field(default=False, exclude_if=lambda value: not value)
     id: uuid.UUID
     created_at: datetime
     updated_at: datetime

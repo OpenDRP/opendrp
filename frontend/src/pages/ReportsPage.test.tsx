@@ -147,6 +147,15 @@ describe("ReportsPage", () => {
     });
   });
 
+  it.each([true, false])("keeps downloads for viewers (shared guest: %s)", async (guest) => {
+    useAuthStore.setState(({ user }) => ({ user: { ...user!, role: "viewer", is_demo_guest: guest } }));
+    renderPage();
+    await screen.findByText("Weekly exposure report");
+    expect(!!screen.queryByRole("button", { name: "Generate report" })).toBe(!guest);
+    expect(screen.getAllByRole("button", { name: /Download report/ })[0]).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Delete report" })).toBeNull();
+  });
+
   it("loads report history and exposes status counts", async () => {
     renderPage();
 

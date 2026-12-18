@@ -123,6 +123,7 @@ describe("AppLayout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
     expect(screen.getByRole("dialog", { name: "Mobile navigation" })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Open navigation menu" })).toHaveFocus();
     expect(screen.queryByRole("dialog", { name: "Mobile navigation" })).not.toBeInTheDocument();
   });
 

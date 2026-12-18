@@ -79,6 +79,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: deployment
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Stage the reviewed demo configuration for the released images
@@ -86,18 +87,11 @@ jobs:
           VERSION: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir staged
-          cp docker-compose.yml docker-compose.demo.yml staged/
-          cp deployment/scripts/demo/{showcase.yml,deploy.sh,verify.py} staged/
-          # v0.11.0 predates guest isolation. Apply only the reviewed demo
-          # modules, without changing a published image or a Git tag.
-          source=backend
           if [[ "$VERSION" == 0.11.0 ]]; then
             test "$(git rev-parse HEAD)" = 4416e434d3d00cb3e2703a0ef7c0153548982576
-            source=deployment/backend
-            cmp backend/app/__init__.py "$source/app/__init__.py"
           fi
-          cp "$source/app/api/v1/routers/"{auth,auth_common,auth_sessions}.py "$source/scripts/seed_showcase.py" staged/
+          # Resolve once. The rehearsal and the VPS consume identical pinned images.
+          PYTHONPATH=deployment python3 deployment/scripts/demo/stage.py "$VERSION"
           bash -n staged/deploy.sh
       - name: Rehearse the rollout on an isolated runner before reaching the demo host
         env:

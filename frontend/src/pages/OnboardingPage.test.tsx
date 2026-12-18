@@ -314,6 +314,25 @@ describe("OnboardingPage", () => {
     expect(screen.queryByText("Nothing is pending")).not.toBeInTheDocument();
   });
 
+  it("returns a demo guest to the dashboard without offering setup", async () => {
+    const guest = { ...baseUser, role: "viewer", is_demo_guest: true };
+    storeState.user = guest;
+    meMock.mockResolvedValue(guest);
+    renderPage();
+    expect(screen.queryByText("Quick-Start Monitoring")).not.toBeInTheDocument();
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/dashboard", { replace: true }));
+    expect(latestMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves a required credential step even for a guest", async () => {
+    const guest = { ...baseUser, role: "viewer", is_demo_guest: true, must_change_password: true };
+    storeState.user = guest;
+    meMock.mockResolvedValue(guest);
+    renderPage();
+    expect(await screen.findByText("Choose your own password")).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
   it("says so when nothing is pending, instead of inventing a step", async () => {
     storeState.user = baseUser;
     meMock.mockResolvedValue(baseUser);

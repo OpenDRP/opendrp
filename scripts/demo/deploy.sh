@@ -48,8 +48,16 @@ printf '\nOPENDRP_VERSION=%s\nCOMPOSE_PROJECT_NAME=%s\nDEMO_SLOT=%s\nJWT_SECRET_
   "$version" "$slot" "$slot" "$(openssl rand -hex 48)" >> "$dir/.env"
 touch "$dir/index.html"
 next config --quiet
-next pull postgres redis backend frontend celery-worker </dev/null
-front="ghcr.io/opendrp/opendrp/frontend:$version"
+front=$(next config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["frontend"]["image"])')
+verify_args=()
+if [[ ${3:-} == --candidate ]]; then
+  [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+  [[ "$front" == "localhost/opendrp-ci/frontend:$version" ]]
+  verify_args+=(--candidate)
+else
+  [[ "$front" =~ ^ghcr.io/opendrp/opendrp/frontend@sha256:[0-9a-f]{64}$ ]]
+  next pull postgres redis backend frontend celery-worker </dev/null
+fi
 docker run --rm --network none --entrypoint cat "$front" /usr/share/nginx/html/index.html \
   | sed 's|<div id="root">|<aside role="note" class="bg-primary text-primary-foreground text-center text-sm py-1">Synthetic demo data · No live monitoring</aside><div id="root">|' > "$dir/index.html"
 grep -q 'Synthetic demo data' "$dir/index.html"
@@ -78,7 +86,7 @@ for service in "${services[@]}"; do
   fi
 done
 old exec -T postgres sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup/database.dump"
-docker exec -i opendrp-postgres pg_restore --list < "$backup/database.dump" > "$backup/contents"
+docker exec -i "$(old ps -q postgres)" pg_restore --list < "$backup/database.dump" > "$backup/contents"
 test -s "$backup/contents"
 old down --remove-orphans
 next up -d --no-build --pull never --wait postgres redis backend </dev/null
@@ -89,7 +97,7 @@ account = json.load(sys.stdin)
 os.environ.update(DEMO_ADMIN_EMAIL=account["email"], DEMO_ADMIN_PASSWORD=account["password"])
 asyncio.run(main())'
 next up -d --no-build --pull never --wait celery-worker frontend </dev/null
-printf '%s\n' "$credentials" | python3 "$dir/verify.py" "$url" "$version"
+printf '%s\n' "$credentials" | python3 "$dir/verify.py" "$url" "$version" "${verify_args[@]}"
 unset credentials
 ln -s "$dir" "$dir/accepted"
 mv -Tf "$dir/accepted" "$root/.demo/current"

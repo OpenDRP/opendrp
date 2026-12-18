@@ -30,12 +30,10 @@ const statusTone: Record<ReportStatus, string> = {
 };
 
 export default function ReportsPage() {
-  // Report generation is open to every signed-in role (viewer included);
-  // destructive actions stay admin-only, matching the API.
-  const canGenerate = useIsAuthenticated();
+  const { token, user } = useAuthStore();
+  const canGenerate = useIsAuthenticated() && !user?.is_demo_guest;
   const isAdmin = useIsAdmin();
   const qc = useQueryClient();
-  const { token } = useAuthStore();
   // Core-owned job type; the registry contributes nothing for this module, so
   // the built-in default is what the history shows.
   const moduleJobTypes = useModuleJobTypes("reports");
@@ -221,7 +219,7 @@ export default function ReportsPage() {
             disabled={r.status !== "completed" || fileMissing || downloadingId === r.id}
             onClick={() => downloadReport(r.id, r.report_name)}
             aria-label={`Download report ${r.report_name}`}
-            title={fileMissing ? "Report file is no longer available on the server — regenerate the report" : undefined}
+            title={fileMissing ? "Report file is no longer available on the server" : undefined}
           >
             {downloadingId === r.id ? (
               <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
@@ -250,13 +248,13 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Reports</h1>
           <p className="text-muted-foreground text-sm mt-1">PDF reports summarising assets, threats and exposure over time.</p>
           <p className="text-xs text-muted-foreground mt-1">{TIME_ZONE_HINT}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
@@ -275,7 +273,7 @@ export default function ReportsPage() {
           Counts cover the reports listed on this page only. Total reports:{" "}
           <span className="font-medium text-foreground">{formatNumber(data?.total ?? 0)}</span>.
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {(["completed", "generating", "pending", "failed"] as ReportStatus[]).map((st) => {
           const count = (data?.items ?? []).filter(r => r.status === st).length;
           const Icon = statusIcon[st];
@@ -313,6 +311,7 @@ export default function ReportsPage() {
         </CardHeader>
         <CardContent className="p-4">
           <PaginatedDataTable
+            compactKeys={["report_name", "status", "actions"]}
             columns={columns}
             rows={data?.items ?? []}
             total={data?.total ?? 0}

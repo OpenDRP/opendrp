@@ -1,3 +1,4 @@
+import { useShowcase } from "@/store/auth";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -164,7 +165,7 @@ function DeliverySummary({ delivery }: { delivery: AlertDeliverySummary }) {
  * does not have to open three other pages to notice that audit writes are
  * failing or that the delivery queue has stopped moving.
  */
-function PlatformStatusCard({ platform }: { platform: PlatformStatus }) {
+function PlatformStatusCard({ platform, showcase }: { platform: PlatformStatus; showcase: boolean }) {
   const dependenciesOk = platform.database === "ok" && platform.redis === "ok";
   const { counts, stuck, waiting_recipients } = platform.deliveries;
   const queueProblem = stuck > 0 || counts.ambiguous > 0 || counts.failed > 0;
@@ -201,8 +202,8 @@ function PlatformStatusCard({ platform }: { platform: PlatformStatus }) {
         </div>
         <div>
           <div className="text-xs text-muted-foreground">Connectors</div>
-          <div>{`${platform.connectors.enabled} enabled · ${platform.connectors.disabled} disabled · ${platform.connectors.silent} silent`}</div>
-          {longest && (
+          <div>{showcase ? "Synthetic examples only" : `${platform.connectors.enabled} enabled · ${platform.connectors.disabled} disabled · ${platform.connectors.silent} silent`}</div>
+          {!showcase && longest && (
             <div className="text-xs text-muted-foreground">
               {longest.seconds === null
                 ? `longest silence: ${longest.name} — never checked in`
@@ -442,6 +443,7 @@ function HealthSection({
 }
 
 export default function DashboardPage() {
+  const showcase = useShowcase();
   // One request for the whole page (DHP-10): the summary, connector health and
   // channel health arrive together, so a load is one HTTP request, one audit
   // row and one acquisition of the audit chain's advisory lock. Three queries
@@ -537,16 +539,30 @@ export default function DashboardPage() {
       ? ""
       : ` ${formatNumber(waiting)} recipient${waiting === 1 ? "" : "s"} waiting on a hold or a retry window.`;
 
+  const platform = data?.platform;
+  const queue = platform?.deliveries;
+  const healthIssues = [
+    platform && (platform.database !== "ok" || platform.redis !== "ok") &&
+      `Database ${platform.database} · Redis ${platform.redis}`,
+    platform?.audit_degraded && "Audit writes are failing",
+    queue && (queue.stuck > 0 || queue.counts.failed > 0 || queue.counts.ambiguous > 0) &&
+      "Delivery queue needs attention",
+    !showcase && !!platform?.connectors.silent && "Silent connectors detected",
+    ...(!showcase ? [...(connectors.data?.items ?? []), ...(alerts.data?.items ?? [])]
+      .filter(item => item.health === "failed" || item.health === "degraded")
+      .map(item => `${"name" in item ? item.name : item.label} · ${healthLabels[item.health]}`) : []),
+  ].filter(Boolean);
+
   const refreshAll = () => {
     refetch();
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex items-start justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
-          <p className="text-muted-foreground text-sm mt-1">
+          <p className="text-muted-foreground text-sm mt-1 hidden sm:block">
             Overview of assets, threats and exposure across your digital footprint. {TIME_ZONE_HINT}.
           </p>
         </div>
@@ -564,61 +580,48 @@ export default function DashboardPage() {
         />
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {showcase && <p className="text-sm text-muted-foreground">Live collection paused for this demo</p>}
+      {healthIssues.length > 0 && (
+        <ul role="status" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm break-words">
+          {healthIssues.map((issue, index) => <li key={index}>{issue}</li>)}
+        </ul>
+      )}
+
+      <div aria-label="Key metrics" role="group" className="flex flex-wrap gap-2 xl:gap-4">
         {kpis.map(({ label, value, icon: Icon, tone, bg, caption, detail }) => (
-          <Card key={label}>
-            <CardContent className="p-5">
-              <div className={`w-10 h-10 rounded-xl ${bg} flex items-center justify-center`}>
+          <Card key={label} className="min-w-0 flex-[1_1_28%] xl:flex-1 [overflow-wrap:anywhere]">
+            <CardContent className="p-2 sm:p-4">
+              <div className={`w-8 h-8 rounded-xl ${bg} flex items-center justify-center`}>
                 <Icon className={`w-5 h-5 ${tone}`} />
               </div>
-              <div className="mt-4">
+              <div className="mt-2">
                 {isLoading ? (
-                  <Skeleton className="h-8 w-28 mb-2" />
+                  <Skeleton className="h-8 w-full mb-2" />
                 ) : isError ? (
-                  <div className="text-3xl font-bold text-muted-foreground tracking-tight">—</div>
+                  <div className="text-xl sm:text-3xl font-bold text-muted-foreground tracking-tight">—</div>
                 ) : (
-                  <div className="text-3xl font-bold text-foreground tracking-tight">{formatNumber(value)}</div>
+                  <div className="text-xl sm:text-3xl font-bold text-foreground tracking-tight">{formatNumber(value)}</div>
                 )}
-                <div className="text-sm text-muted-foreground mt-1">{label}</div>
-                {caption ? <div className="text-xs text-muted-foreground mt-1">{caption}</div> : null}
-                {detail ? <div className="text-xs text-muted-foreground mt-1">{detail}</div> : null}
+                <div className="text-xs sm:text-sm text-muted-foreground mt-1">{label}</div>
+                {(caption || detail) && (
+                  <details className="mt-1 text-xs">
+                    <summary className="cursor-pointer text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`About ${label}`}>About</summary>
+                    {caption && <p className="mt-2 text-muted-foreground">{caption}</p>}
+                    {detail && <p className="mt-2 text-muted-foreground">{detail}</p>}
+                  </details>
+                )}
               </div>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      {data?.platform && <PlatformStatusCard platform={data.platform} />}
-
-      <HealthSection
-        title="Connectors Health"
-        description="Health status reported by registered data-source connectors."
-        loading={connectors.isLoading}
-        error={connectors.isError}
-        items={connectors.data?.items ?? []}
-        generatedAt={connectors.data?.generated_at}
-        onRefresh={refreshAll}
-        refreshing={connectors.isFetching}
-        type="connector"
-      />
-
-      <HealthSection
-        title="Alert Channels Health"
-        description={`Operational status of configured alert delivery channels.${waitingNote}`}
-        loading={alerts.isLoading}
-        error={alerts.isError}
-        items={alerts.data?.items ?? []}
-        generatedAt={alerts.data?.generated_at}
-        onRefresh={refreshAll}
-        refreshing={alerts.isFetching}
-        type="alert"
-      />
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">Findings by module — last 30 days</CardTitle>
-            <CardDescription>{timelineDescription}</CardDescription>
+            <CardDescription>Daily findings · UTC</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="h-72">
@@ -664,6 +667,7 @@ export default function DashboardPage() {
                 </div>
               </ChartState>
             </div>
+            <CardDescription className="mt-3">{timelineDescription}</CardDescription>
             {chartsReady && timelineTotal > 0 && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Window: {timelineWindow} (UTC) ·{" "}
@@ -725,6 +729,52 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <details className="rounded-xl border bg-card">
+        <summary className="cursor-pointer rounded-xl px-5 py-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring">
+          Platform and connector health
+        </summary>
+        <div className="space-y-4 p-3 pt-0">
+          {data?.platform && <PlatformStatusCard platform={data.platform} showcase={showcase} />}
+
+          {showcase ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Connectors Health</CardTitle>
+                <CardDescription>
+                  Synthetic demo data. Live monitoring, connector heartbeats and alert delivery are
+                  intentionally disabled. Explore the sample history in each module.
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          ) : <>
+          <HealthSection
+            title="Connectors Health"
+            description="Health status reported by registered data-source connectors."
+            loading={connectors.isLoading}
+            error={connectors.isError}
+            items={connectors.data?.items ?? []}
+            generatedAt={connectors.data?.generated_at}
+            onRefresh={refreshAll}
+            refreshing={connectors.isFetching}
+            type="connector"
+          />
+
+          <HealthSection
+            title="Alert Channels Health"
+            description={`Operational status of configured alert delivery channels.${waitingNote}`}
+            loading={alerts.isLoading}
+            error={alerts.isError}
+            items={alerts.data?.items ?? []}
+            generatedAt={alerts.data?.generated_at}
+            onRefresh={refreshAll}
+            refreshing={alerts.isFetching}
+            type="alert"
+          />
+          </>}
+
+        </div>
+      </details>
 
       <Card>
         <CardHeader>

@@ -21,6 +21,7 @@ class Stack:
         self.running = "postgres redis backend frontend celery-beat celery-worker connector-core connector-phishing-dnstwist backup caddy"
         self.configured = self.running
         self.ready = "ok"
+        self.target = "0.11.1"
         self.version = "0.11.1"
         self.pending = "0"
 
@@ -31,7 +32,7 @@ class Stack:
         if "ps" in args:
             return self.running
         if "config" in args:
-            services = {s: {"image": f"local/{s}:0.11.1"} for s in self.configured.split()}
+            services = {s: {"image": f"local/{s}:{self.target}"} for s in self.configured.split()}
             return json.dumps({"services": services})
         if args[-1].endswith("/health"):
             target = any("up" in c for c in self.calls)
@@ -162,6 +163,10 @@ def test_addon_preflight_precedes_downtime(monkeypatch, tmp_path):
     stack = Stack()
     stack.running += " addon-hibp"
     stack.configured = stack.running
+    upgrade.upgrade(stack)
+    assert any("up" in call and "addon-hibp" in call for call in stack.calls)
+    stack.calls.clear()
+    stack.target = "0.12.0"
     with pytest.raises(upgrade.UpgradeError, match="unsupported platform version"):
         upgrade.upgrade(stack)
     assert all(".opendrp-addons/compose.json" in call for call in stack.calls)

@@ -40,6 +40,7 @@ async def seed_demo_data(
     admin_email: str | None = None,
     admin_password: str | None = None,
     trigger_scans: bool = True,
+    starter_assets: bool = True,
 ) -> dict[str, Any]:
     """Populate the demo viewer, optional admin, starter assets, keyed connectors, and initial scans."""
     viewer_email = settings.DEMO_VIEWER_EMAIL.strip().lower()
@@ -76,7 +77,7 @@ async def seed_demo_data(
             admin_created = 1
 
     assets_created = 0
-    for asset_type, asset_value, criticality in DEMO_ASSETS:
+    for asset_type, asset_value, criticality in (DEMO_ASSETS if starter_assets else ()):
         normalized = validate_and_normalize_asset_value(asset_type, asset_value)
         existing_asset = (
             await db.execute(

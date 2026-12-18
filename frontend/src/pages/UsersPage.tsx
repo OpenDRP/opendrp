@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search, Pencil, Trash2, RefreshCw, Check, X, ShieldAlert, ShieldCheck, ShieldOff, Eye, UserRound, RotateCcw, Download, MonitorSmartphone, Power, MailPlus, Copy, Send } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
@@ -131,6 +131,14 @@ export default function UsersPage() {
   } | null>(null);
   const [resendUser, setResendUser] = useState<User | null>(null);
 
+  const opener = useRef<HTMLButtonElement | null>(null);
+  function restoreFocus(event: Event) {
+    if (opener.current?.isConnected) {
+      event.preventDefault();
+      opener.current.focus();
+    }
+    opener.current = null;
+  }
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [form, setForm] = useState<UserFormState>({ ...emptyForm });
@@ -709,7 +717,7 @@ export default function UsersPage() {
             >
               {togglingUserId === u.id ? "Updating..." : u.is_active ? "Deactivate" : "Activate"}
             </Button>
-            <Button size="icon" variant="ghost" onClick={() => openEdit(u)} title="Edit user" aria-label="Edit user">
+            <Button size="icon" variant="ghost" onClick={(event) => { opener.current = event.currentTarget; openEdit(u); }} title="Edit user" aria-label="Edit user">
               <Pencil className="w-4 h-4" />
             </Button>
             {u.invitation_expires_at ? (
@@ -767,13 +775,13 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Users</h1>
           <p className="text-muted-foreground text-sm mt-1">Manage user accounts, roles and access to the platform.</p>
           <p className="text-xs text-muted-foreground mt-1">{TIME_ZONE_HINT}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 [&>button]:grow xl:[&>button]:grow-0">
           <Button variant="outline" onClick={handleExport} disabled={exporting}>
             <Download className="w-4 h-4 mr-2" />
             {exporting ? "Exporting..." : "Export CSV"}
@@ -782,11 +790,11 @@ export default function UsersPage() {
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </Button>
-          <Button variant="outline" onClick={() => { closeInvite(); setInviteOpen(true); }}>
+          <Button variant="outline" onClick={(event) => { opener.current = event.currentTarget; closeInvite(); setInviteOpen(true); }}>
             <MailPlus className="w-4 h-4 mr-2" />
             Invite user
           </Button>
-          <Button onClick={openCreate}>
+          <Button onClick={(event) => { opener.current = event.currentTarget; openCreate(); }}>
             <Plus className="w-4 h-4 mr-2" />
             Create user
           </Button>
@@ -979,7 +987,7 @@ export default function UsersPage() {
       </ConfirmDialog>
 
       <Dialog open={inviteOpen} onOpenChange={(open) => { if (!open) closeInvite(); }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent onCloseAutoFocus={restoreFocus} className="max-h-[95dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{inviteResult ? "Invitation link" : "Invite a user"}</DialogTitle>
             <DialogDescription>
@@ -1151,7 +1159,7 @@ export default function UsersPage() {
       </ConfirmDialog>
 
       <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o) resetForm(); setDialogOpen(o); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent onCloseAutoFocus={restoreFocus} className="max-h-[95dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit user" : "Create new user"}</DialogTitle>
             <DialogDescription>

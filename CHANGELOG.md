@@ -11,7 +11,20 @@ with it.
 
 ## [Unreleased]
 
-## [0.11.0] - Release candidate
+## [0.11.1] - Release candidate
+
+### Fixed
+
+- Keep guest account activity private and align available actions with the signed-in account.
+- Preserve asset filters and position when navigating back, refresh the selected settings section, and use the installed package catalog for version labels.
+- Keep user management actions in reach on small screens. Provide compact phishing, report and module lists, keyboard navigation in Settings and a shorter path to dashboard trends.
+
+### Changed
+
+- The optional demo dataset now includes 30 days of synthetic activity, five job histories and three dated reports. The demo explains why live collection is disabled.
+- Demo deployment checks each history and report before switching. The platform retains the 0.11.0 package catalog contract and SDK 0.11.1.
+
+## [0.11.0]
 
 ### Breaking changes
 

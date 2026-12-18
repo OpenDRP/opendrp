@@ -33,14 +33,17 @@ attached (see `.github/workflows/release.yml`).
 The platform version is declared in `backend/app/__init__.py` and reported by
 `GET /api/v1/health`. The base images ship with that platform version.
 `scripts/check_version_consistency.py` checks platform metadata separately
-from the SDK. The v0.11.0 platform uses SDK 0.11.1 and connector protocol 2.
+from the SDK. Platforms v0.11.0 and v0.11.1 use SDK 0.11.1 and connector protocol 2.
+The v0.11.1 patch keeps the 0.11.0 package catalog contract. Existing approved
+packages retain their pinned images. Upgrading from v0.11.0 requires no offline
+data conversion.
 Optional packages have their own versions and pinned image digests. Check
 compatibility against the package manifest before updating each one.
 
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.11.0
+OPENDRP_VERSION=0.11.1
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always

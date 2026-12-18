@@ -28,8 +28,10 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/components/ui/use-toast", () => ({ toast: toastMock }));
 
+const profile = vi.hoisted(() => ({ email: "analyst@example.com", is_demo_guest: false }));
+
 vi.mock("@/store/auth", () => {
-  const store = (selector: any) => selector({ user: { email: "analyst@example.com" } });
+  const store = (selector: any) => selector({ user: profile });
   // The change-password success path stores the session the API returned, so the
   // stand-in needs the same static accessor the page uses.
   return { useAuthStore: Object.assign(store, { getState: () => ({ setSession: setSessionMock }) }) };
@@ -48,6 +50,8 @@ function renderPage() {
 
 describe("SecurityPage", () => {
   beforeEach(() => {
+    profile.is_demo_guest = false;
+    vi.clearAllMocks();
     statusMock.mockReset();
     setupMock.mockReset();
     enableMock.mockReset();
@@ -59,6 +63,14 @@ describe("SecurityPage", () => {
     revokeSessionMock.mockResolvedValue(undefined);
     rotateRecoveryMock.mockReset();
     changePasswordMock.mockReset();
+  });
+
+  it("explains guest privacy without requesting personal history or showing account controls", () => {
+    profile.is_demo_guest = true;
+    const { container } = renderPage();
+    expect(screen.getByText(/sign-in history and sessions are hidden/i)).toBeInTheDocument();
+    expect(container.querySelector("input, button")).toBeNull();
+    for (const request of [statusMock, listSessionsMock, activityMock]) expect(request).not.toHaveBeenCalled();
   });
 
   it("shows the account as password-only and starts enrolment after the password", async () => {

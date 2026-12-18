@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { PaginatedDataTable, type DataTableColumn } from "@/components/DataTable";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,8 @@ const MODULES: { id: RelatedFindingModule; label: string; empty: string }[] = [
 
 export default function AssetDetailPage() {
   const { id = "" } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [module, setModule] = useState<RelatedFindingModule>("phishing");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -129,7 +131,7 @@ export default function AssetDetailPage() {
       title: "Source",
       width: 160,
       minWidth: 120,
-      render: (row) => <span className="text-sm">{row.source || "—"}</span>,
+      render: (row) => <span className="text-sm">{row.source === "demo" ? "Demo" : row.source || "—"}</span>,
     },
     {
       key: "status",
@@ -156,7 +158,13 @@ export default function AssetDetailPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
-            <Link to="/assets">
+            <Link to="/assets" onClick={(event) => {
+              if (location.state?.fromAssetList && event.button === 0 && !event.metaKey &&
+                  !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                event.preventDefault();
+                navigate(-1);
+              }
+            }}>
               <ArrowLeft className="w-4 h-4 mr-2" />
               All assets
             </Link>

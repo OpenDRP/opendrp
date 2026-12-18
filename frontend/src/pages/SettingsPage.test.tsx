@@ -42,11 +42,16 @@ const {
   toastMock: vi.fn(),
 }));
 
+const refreshApi = vi.hoisted(() => ({
+  alertQueue: vi.fn(), alertRecipients: vi.fn(), listSuppressions: vi.fn(),
+  getRuntimeConfiguration: vi.fn(), addonStatus: vi.fn(), optionalPackages: vi.fn(),
+}));
+
 vi.mock("@/lib/api", () => ({
   endpoints: {
     getSettings: getSettingsMock,
     getAlertPolicy: getAlertPolicyMock,
-    alertQueue: vi.fn().mockResolvedValue({ counts: {}, items: [] }),
+    ...refreshApi,
     updateSettings: updateSettingsMock,
     listUsersBrief: listUsersBriefMock,
     listConnectors: listConnectorsMock,
@@ -122,6 +127,13 @@ function renderPage() {
 
 describe("SettingsPage", () => {
   beforeEach(() => {
+    for (const request of Object.values(refreshApi)) request.mockReset();
+    refreshApi.alertQueue.mockResolvedValue({ counts: {}, items: [] });
+    refreshApi.alertRecipients.mockResolvedValue({ items: [] });
+    refreshApi.listSuppressions.mockResolvedValue({ items: [] });
+    refreshApi.getRuntimeConfiguration.mockResolvedValue(null);
+    refreshApi.addonStatus.mockResolvedValue(null);
+    refreshApi.optionalPackages.mockResolvedValue([]);
     getSettingsMock.mockReset().mockResolvedValue(settings);
     // The alert budget in force (WI-13): what the page shows next to the six
     // stored values, since a value nobody saved is the deployment's.
@@ -192,6 +204,71 @@ describe("SettingsPage", () => {
     sendTestTelegramMock.mockReset().mockResolvedValue({ sent: 1, total: 1, validated: 1, validation_failed: 0, results: [{ chat_id: "14283692", ok: true }] });
     validateTelegramChatsMock.mockReset().mockResolvedValue({ valid: 1, total: 1, results: [{ chat_id: "14283692", ok: true, chat_type: "private" }] });
     toastMock.mockReset();
+  });
+
+  it("links each settings tab to its panel and keeps one keyboard entry point", async () => {
+    renderPage();
+    await screen.findByDisplayValue(settings.smtp_host);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(4);
+    tabs[0].focus();
+    for (const [key, next] of [["ArrowLeft", 3], ["ArrowRight", 0], ["ArrowRight", 1],
+      ["End", 3], ["Home", 0]] as const) {
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(tabs[next]).toHaveFocus();
+      expect(tabs.filter(tab => tab.getAttribute("aria-selected") === "true")).toEqual([tabs[next]]);
+      expect(tabs.filter(tab => tab.tabIndex === 0)).toEqual([tabs[next]]);
+      const panel = document.getElementById(tabs[next].getAttribute("aria-controls")!)!;
+      expect(panel).toHaveAttribute("role", "tabpanel");
+      expect(panel).toBeVisible();
+      expect(panel).toHaveAccessibleName(tabs[next].textContent!);
+    }
+  });
+
+  it.each(["Alert Queue & Holds", "Suppression Rules", "Connectors, Channels & SMTP", "All sections"])(
+    "manually refreshes the visible queries in %s", async (section) => {
+      renderPage();
+      await screen.findByDisplayValue(settings.smtp_host);
+      fireEvent.click(screen.getByText(section, { selector: "button" }));
+      await waitFor(() => expect(refreshApi.addonStatus).toHaveBeenCalled());
+      vi.clearAllMocks();
+      refreshApi.alertQueue.mockResolvedValue({ counts: { pending: 8 }, items: [] });
+      refreshApi.alertRecipients.mockResolvedValue({ items: [{ key: "hold", state: "held" }] });
+      refreshApi.listSuppressions.mockResolvedValue({ items: [{ id: "1", pattern: "new.example" }] });
+      getSettingsMock.mockResolvedValue({ ...settings, smtp_host: "updated.example" });
+      const button = screen.getByRole("button", { name: "Refresh" });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
+      const all = section === "All sections";
+      const config = all || section.startsWith("Connectors");
+      const queue = all || section.startsWith("Alert");
+      const rules = all || section.startsWith("Suppression");
+      for (const request of [getSettingsMock, getAlertPolicyMock, listUsersBriefMock, listConnectorsMock,
+        listSourceAccountsMock, fetchModulesMock, refreshApi.getRuntimeConfiguration, refreshApi.addonStatus,
+        refreshApi.optionalPackages]) expect(request).toHaveBeenCalledTimes(Number(config));
+      expect(refreshApi.alertQueue).toHaveBeenCalledTimes(Number(queue));
+      expect(refreshApi.alertRecipients).toHaveBeenCalledTimes(Number(queue));
+      expect(refreshApi.listSuppressions).toHaveBeenCalledTimes(Number(rules));
+      if (queue) {
+        expect(await screen.findByText("pending: 8")).toBeVisible();
+        expect(await screen.findByText("Held recipients (1)")).toBeVisible();
+      }
+      if (rules) expect(await screen.findByText("new.example")).toBeVisible();
+      if (config) expect(await screen.findByDisplayValue("updated.example")).toBeVisible();
+    }
+  );
+
+  it("retains edits on partial refresh and updates untouched fields", async () => {
+    renderPage();
+    const host = await screen.findByDisplayValue(settings.smtp_host);
+    fireEvent.change(host, { target: { value: "draft.example" } });
+    getSettingsMock.mockResolvedValue({ ...settings, smtp_user: "changed-user" });
+    refreshApi.alertRecipients.mockRejectedValueOnce(new Error("Unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByDisplayValue("changed-user")).toBeVisible();
+    expect(host).toHaveValue("draft.example");
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Refresh incomplete" }));
+    expect(updateSettingsMock).not.toHaveBeenCalled();
   });
 
   it("loads settings and connector state without exposing loading skeleton", async () => {

@@ -687,6 +687,8 @@ class ConnectorService:
         slot would block the very step that makes a domain scannable — right after the
         record is published.
         """
+        if settings.is_showcase:
+            raise ForbiddenException("Live scans are disabled in the synthetic demo")
         # Registry-driven: any declared module can be scanned, and an unknown
         # module is refused with the list of modules that do exist.
         connector_type = canonical_module_id(connector_type)
@@ -906,6 +908,8 @@ class ConnectorService:
         rows and the record of who asked for them can no longer diverge. Callers
         that keep their own event (the scheduler) leave it unset and commit here.
         """
+        if settings.is_showcase:
+            raise ForbiddenException("Live scans are disabled in the synthetic demo")
         spec = await require_enabled_module(self.db, connector_type)
         sources: list[dict[str, object]] = []
         jobs: list[Job] = []

@@ -253,7 +253,7 @@ class Host:
         write(self.home / "approval.json", {
             "account_ready": True, "image_digest": record["image_digest"],
             **({"snapshot_sha256": cfg["snapshot_sha256"]} if self.slug in policy.FEEDS else {}),
-            "approved_digest": fp, "platform": policy.PLATFORM, "consent": fp, "entitlement": fp,
+            "approved_digest": fp, "platform": policy.CATALOG_PLATFORM, "consent": fp, "entitlement": fp,
         }, mounted=True)
         write(self.home / "runtime.json", {"key": cfg.get("key"), "token": response["token"]}, mounted=True)
         self.update_overlay(entry)

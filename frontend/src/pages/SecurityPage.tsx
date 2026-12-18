@@ -140,6 +140,27 @@ function SecurityActivityList() {
 }
 
 export default function SecurityPage() {
+  const guest = useAuthStore((s) => s.user?.is_demo_guest);
+  if (!guest) return <PersonalSecurity />;
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">My security</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>Shared demo account</CardTitle>
+          <CardDescription>
+            Sign-in history and sessions are hidden to protect visitor privacy.
+            Password, MFA and session management are disabled for this account.
+            You can sign out from the account menu.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    </div>
+  );
+}
+
+function PersonalSecurity() {
   const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
 

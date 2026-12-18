@@ -114,7 +114,7 @@ it prints which figures belong to which service set.
 
 ## 1. Prepare the checkout and version
 
-For this source tree set `OPENDRP_VERSION=0.11.0` and `OPENDRP_IMAGE_PREFIX=local/opendrp` and build locally. Only use registry images for a published tag. For a released installation:
+For this source tree set `OPENDRP_VERSION=0.11.1` and `OPENDRP_IMAGE_PREFIX=local/opendrp` and build locally. Only use registry images for a published tag. For a released installation:
 
 ```text
 git clone https://github.com/OpenDRP/opendrp.git
@@ -136,7 +136,7 @@ One installation runs one release: this value is the image tag every service is 
 Run the wizard interactively:
 
 ```text
-python setup.py --public-url https://drp.example.com --version 0.11.0
+python setup.py --public-url https://drp.example.com --version 0.11.1
 ```
 
 On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT, encryption and audit-chain secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.

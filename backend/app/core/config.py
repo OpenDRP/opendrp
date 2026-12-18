@@ -196,6 +196,13 @@ class Settings(BaseSettings):
     # session mutations on that shared account.
     DEMO_MODE: bool = Field(default=False)
     DEMO_VIEWER_EMAIL: str = Field(default="demo@opendrp.dev")
+
+    @property
+    def is_showcase(self) -> bool:
+        import os
+
+        return self.DEMO_MODE and os.getenv("DEMO_DATASET") == "showcase"
+
     # Generic OIDC / SSO (Authorization Code + PKCE). Optional; local MFA login
     # always remains available as administrator break-glass.
     OIDC_ISSUER_URL: str = Field(default="")
