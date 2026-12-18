@@ -76,82 +76,15 @@ sources that is not free, and the reason `max_searches` exists.
 
 ## Connect the workers
 
-Run commands from the repository root with a healthy backend. The setup wizard
-currently provisions only DNSTwist/Shodan/HIBP; DNS Security is a separate,
-optional post-installation step. Do not recreate an existing `.env` with the
-wizard just to add this module: copy only missing DNS variables from
-[`.env.example`](../.env.example), retaining existing values and credentials.
+The base services run the resolver and the TLS checks. Use `python scripts/bootstrap_connectors.py --dry-run` to review the selection before provisioning. Each function uses its own credential. RDAP stays disabled until registry terms and limits have been approved.
 
-### 1. Issue one core credential per desired worker
+| Function | Credential |
+|---|---|
+| `dns-resolver` | `CONNECTOR_TOKEN_DNS_RESOLVER` |
+| `dns-tlsprobe` | `CONNECTOR_TOKEN_DNS_TLSPROBE` |
+| `dns-rdap` | `CONNECTOR_TOKEN_DNS_RDAP` |
 
-| Worker identity | Compose service | `.env` credential | Job type |
-|---|---|---|---|
-| `dns-rdap` | `connector-core` | `CONNECTOR_TOKEN_DNS_RDAP` | `dns.rdap` |
-| `dns-resolver` | `connector-core` | `CONNECTOR_TOKEN_DNS_RESOLVER` | `dns.resolver` |
-| `dns-ctlogs` | `connector-pro` | `CONNECTOR_TOKEN_DNS_CTLOGS` | `dns.ctlogs` |
-| `dns-virustotal` | `connector-pro` | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` | `dns.virustotal` |
-| `dns-tlsprobe` | `connector-core` | `CONNECTOR_TOKEN_DNS_TLSPROBE` | `dns.tlsprobe` |
-| `dns-shodan` | `connector-pro` | `CONNECTOR_TOKEN_DNS_SHODAN` | `dns.shodan` |
-
-Select workers before issuing credentials. Existing tokens are reused. For the three base DNS workers use `python scripts/bootstrap_connectors.py --connectors dns-rdap,dns-resolver,dns-tlsprobe --apply`. Configure optional providers before adding their workers. The helper persists `pro` for the optional workers.
-
-### 2. Configure the provider environment
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `CONNECTOR_TOKEN_DNS_RDAP`, `CONNECTOR_TOKEN_DNS_RESOLVER`, `CONNECTOR_TOKEN_DNS_CTLOGS`, `CONNECTOR_TOKEN_DNS_TLSPROBE`, `CONNECTOR_TOKEN_DNS_VIRUSTOTAL`, `CONNECTOR_TOKEN_DNS_SHODAN` | Empty/unconfigured | Separate core-issued worker credentials; not provider keys. |
-| `DNS_SECURITY_RESOLVER_TIMEOUT_SECONDS` | `3` | Resolver query timeout; clamped to 0.5–5 seconds. |
-| `DNS_SECURITY_RESOLVER_EXTENDED` | `false` | Add NS/MX/CAA to A/AAAA/CNAME queries. |
-| `DNS_NAMESERVERS` | Empty | Shared DNSTwist/DNS-resolver override; at most 8 comma-separated IP addresses. Empty uses the system/Docker resolver. |
-| `DNS_SECURITY_CTLOGS_API_BASE` | `https://api.ctlogs.dev` | Only this HTTPS provider host is accepted, not an arbitrary proxy URL. |
-| `DNS_SECURITY_CTLOGS_API_TOKEN` | Empty | Paid-tier CT provider Bearer credential; distinct from the core worker token. |
-| `DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL` | `false` | Eligibility acknowledgement for the provider's keyless tier. Without a token the worker sends no request until this is true. |
-| `DNS_SECURITY_CTLOGS_MAX_REQUESTS_PER_SCAN` | `100` | Bounded 1–10000. The default is what the keyless tier's hourly cap affords. |
-| `DNS_SECURITY_CTLOGS_MIN_REQUEST_INTERVAL_SECONDS` | `36` | Bounded 0–3600, retries included. The default keeps one request in flight on the keyless tier. |
-| `DNS_SECURITY_VT_API_KEY` | Empty | VirusTotal provider API key, sent as `x-apikey`. |
-| `DNS_SECURITY_VT_PUBLIC_NONCOMMERCIAL` | `false` | Explicit eligibility acknowledgement, not permission to use a public key commercially. |
-| `DNS_SECURITY_TLS_PORTS` | `443` | Allowlist of ports the active probe handshakes, at most three, comma-separated. A malformed entry is dropped and reported. |
-| `DNS_SECURITY_TLS_PATH` | `/` | The request path the probe asks for; 1–200 printable characters starting with `/`. |
-| `DNS_SECURITY_TLS_MAX_PROBES` | `200` | Handshake budget for one scan, bounded 1–2000. Beyond it the scan reports `probe_budget_reached`. |
-| `SHODAN_API_KEY` | Empty | Shodan provider key for this worker, shared with the phishing Shodan worker. A key stored on the approved source account wins over it. |
-| `SHODAN_MIN_REQUEST_INTERVAL_SECONDS` | `1` | Bounded 0–3600 seconds between sequential provider requests. Shodan's free tier answers about one request per second. |
-| `SHODAN_REQUEST_TIMEOUT_SECONDS` | `30` | Bounded 5–120 seconds per provider request. |
-
-Set provider secrets only in the local `.env` or deployment secret manager.
-The core settings API does not accept or store them. Leaving the VirusTotal
-acknowledgement false is intentional until the operator confirms eligibility.
-The CT Logs acknowledgement works the same way and is a separate statement about a
-separate provider: its terms restrict keyless use to non-commercial purposes, so
-without a paid-tier token the worker performs no request at all until
-`DNS_SECURITY_CTLOGS_PUBLIC_NONCOMMERCIAL=true`. A configured token is that
-statement and needs no flag.
-
-### 3. Start only configured services
-
-RDAP, resolver and the TLS probe share `connector-core`. CT Logs, Shodan and VirusTotal share `connector-pro` and require individual tokens. For example, after approval use `python scripts/bootstrap_connectors.py --connectors dns-ctlogs,dns-shodan --apply`. Recreate the shared service after editing provider settings. Leave the personal-use VirusTotal integration off on business installations.
-
-### 4. Verify and scan
-
-```bash
-docker compose -f docker-compose.yml ps
-docker compose -f docker-compose.yml logs --tail=50 connector-core connector-pro
-docker compose -f docker-compose.yml exec -T backend python -m scripts.manage_connector_tokens list
-```
-
-In **Settings → Connectors**, check enabled status and a recent heartbeat (also
-available through authenticated `GET /api/v1/connectors/health`). Add an active
-`domain` asset, open `/dns-security`, and use **Rescan**. These workers consume
-active domains, not the keyword/email inventory; `dns-shodan` is the one worker
-that also consumes active `ip_address` assets, because it asks the index about our
-own addresses as well as their names. Follow pending/running and
-terminal results in Jobs history; a healthy container does not prove a provider
-scan succeeded. Review `provider_errors`, `observations`, and the terminal job
-status. Missing tokens cause authentication/startup failure; missing VT keys or
-acknowledgement cause an error scan, not a clean empty result.
-
-### Rotate or stop a source
-
-To replace a lost token use `python scripts/bootstrap_connectors.py --connectors dns-ctlogs --rotate --apply`. To pause only that worker disable its registry row in Settings. Stopping a shared container interrupts every worker it hosts.
+Historical findings from provider integrations remain separate from current coverage. Consult the [optional catalog](deployment.md#optional-packages) for availability. The descriptions of provider fields above document earlier integrations.
 
 ## API and permissions
 

@@ -11,6 +11,21 @@ with it.
 
 ## [Unreleased]
 
+## [0.11.0] - Release candidate
+
+### Breaking changes
+
+- **Upgrade from v0.10.0 only.** Schedule downtime, stop writes and wait for pending jobs, reports and notifications to settle. Keep the original images by digest, configuration, encryption keys and volumes. Back up PostgreSQL and the report store together and verify a separate restore before proceeding.
+- Import the verified bundle into a new installation using the [offline migration procedure](docs/upgrading.md#moving-from-v0100-to-v0110). A direct Compose upgrade is unsupported. Compare history, access, audit and PDFs before opening writes.
+- All imported connectors start disabled. Select the required functions, issue fresh credentials and review schedules. Configure channels, licenses and data-transfer consent again. Use new JWT signing and encryption keys. Sessions, active grants, provider keys, Telegram sessions, broker queues and the scheduler database do not carry over.
+- Before writes resume, stop the new installation and return to the untouched original or restore its verified v0.10.0 bundle. After new writes, preserve them and plan reconciliation before any rollback. Never start the old software against the new database.
+
+### Coverage and packaging
+
+- The default single-organization deployment includes DNS resolution, TLS certificate checks and DNSTwist. RDAP requires explicit registry approval. These checks do not establish complete threat intelligence coverage.
+- The combined optional worker and provider profiles have been retired. Inspect availability in Settings or with `python setup.py connectors list`. HIBP and the separate URLhaus, OpenPhish and Ransomware.live export processors require verified package releases and individual authorization. Exports are supplied by the operator.
+- Shodan and Netlas have offline contracts only. Other blocked catalog entries provide no live monitoring. Historical findings remain accessible.
+
 ## [0.10.0] - 2026-12-17
 
 ### Changed

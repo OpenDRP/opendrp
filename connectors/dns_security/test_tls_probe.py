@@ -27,9 +27,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-import main
+import dns_builtin as main
 import tls_probe
-from main import TLSProbeConnector
+from dns_builtin import TLSProbeConnector
 from test_dns_security import make_connector
 
 

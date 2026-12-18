@@ -53,6 +53,7 @@ jobs:
       - name: Require successful main CI for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUIRE_MIGRATION_PROOF: "1"
         run: python scripts/release_set.py ci
       - name: Fail if Compose images are missing from the release matrix
         run: |
@@ -127,12 +128,6 @@ jobs:
           - image: connector-dnstwist
             context: .
             dockerfile: ./connectors/dnstwist/Dockerfile
-          - image: connector-pro
-            context: .
-            dockerfile: ./connectors/pro/Dockerfile
-          - image: connector-telegram-intel
-            context: .
-            dockerfile: ./connectors/telegram_intel/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -232,7 +227,6 @@ jobs:
       # the matrix that is authoritative; this is the copy the job can iterate.
       RELEASE_IMAGES: >-
         backend frontend connector-core connector-dnstwist
-        connector-pro connector-telegram-intel
     permissions:
       contents: read
       # The images are private: reading them back is the whole exercise, and the
@@ -290,7 +284,7 @@ jobs:
           echo "images=$RELEASE_IMAGES" >> "$GITHUB_OUTPUT"
           echo "prefix=$OPENDRP_IMAGE_PREFIX" >> "$GITHUB_OUTPUT"
           echo "COMPOSE_FILE=docker-compose.yml:scanned.json" >> "$GITHUB_ENV"
-      - name: Pull exact candidate digests including all optional profiles
+      - name: Pull the base installation by digest
         run: |
           set -euo pipefail
           docker compose --profile '*' config --images | sort -u | xargs -r -n1 docker pull
@@ -298,6 +292,13 @@ jobs:
         run: >-
           docker compose up -d --wait --wait-timeout 600 --no-build --pull never
           postgres redis backend celery-worker celery-beat frontend
+      - name: Register and check both base worker images by digest
+        run: |
+          python3 scripts/bootstrap_connectors.py
+          docker compose up -d --no-build --pull never --wait connector-core connector-phishing-dnstwist
+          docker compose exec -T postgres sh -ec 'psql -XAt -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"' check \
+            "select name from drp_connectors where status='enabled' and last_seen_at > now()-interval '2 minutes' order by name" > "$RUNNER_TEMP/live"
+          printf '%s\n' dns-resolver dns-tlsprobe phishing-dnstwist | diff - "$RUNNER_TEMP/live"
 
       - name: Assert the API reports the version the tag names
         # The failure this catches is a release whose images were built from a
@@ -391,7 +392,7 @@ jobs:
           RELEASE_IMAGES: ${{ needs.smoke-published-images.outputs.images }}
           SCANNED_DIGESTS: ${{ needs.smoke-published-images.outputs.digests }}
         run: |
-          python scripts/release_set.py ci
+          REQUIRE_MIGRATION_PROOF=1 python scripts/release_set.py ci
           python scripts/release_set.py promote
 
   release:

@@ -16,27 +16,10 @@ regardless of which host, container or orchestrator it runs in. The second
 replica blocks until the first has finished, then runs `upgrade head` and finds
 nothing to do — a no-op rather than a failure.
 
-This is strictly a *deployment* convenience. Alembic itself remains the
-supported way to move the schema (`docker compose exec backend alembic upgrade
-head`, `alembic downgrade`), and both paths end in the same revision graph; the
-wrapper only serialises the automatic path.
-
-It also *adopts* a database that records a revision this checkout does not
-contain. That is the state of every installation created before the migration
-history was collapsed into the single baseline: its schema is the schema the
-baseline creates, but the revision id it recorded belonged to a file that no
-longer exists, and Alembic cannot resolve such an id — it aborts with "Can't
-locate revision" rather than moving the database forward. Recording the baseline
-is the correct move for exactly that database, and doing it here means an
-operator who pulls a new image and restarts does not have to know that the
-record was rewritten. The adoption is deliberately narrow: it requires the
-recorded id to be one this checkout cannot resolve *and* the database to carry
-this platform's own tables, so the record is never replaced on an unrelated
-schema. `alembic stamp` cannot make this edit — it resolves the recorded heads
-before it writes, so it fails with the same "Can't locate revision" on the one
-database being repaired — which is why the row is written directly, under the
-migration lock (`tests/test_alembic_migrations.py` runs that end to end against
-PostgreSQL).
+Fresh databases and package-aware installations use the normal revision
+chain. An existing pre-package registry must go through the offline importer
+before this path can run. A missing revision may be adopted only after the
+registry guard, under the same advisory lock.
 """
 
 from __future__ import annotations
@@ -146,6 +129,19 @@ def _unresolvable(config: Config, revision: str) -> bool:
     return False
 
 
+def _require_offline_import(connection: sa.Connection) -> None:
+    """Refuse a pre-package database before stamping or altering anything."""
+    if connection.execute(sa.text(
+        "SELECT to_regclass('public.drp_connectors') IS NOT NULL AND NOT EXISTS "
+        "(SELECT 1 FROM information_schema.columns WHERE table_schema='public' "
+        "AND table_name='drp_connectors' AND column_name='addon')"
+    )).scalar():
+        raise RuntimeError(
+            "Existing installation requires offline migration into a clean database. "
+            "Use scripts/migrate_v010.py with a verified v0.10.0 backup."
+        )
+
+
 def _adopt(connection: sa.Connection) -> None:
     """Record the baseline on a database whose recorded revision is gone.
 
@@ -175,7 +171,13 @@ def _adopt(connection: sa.Connection) -> None:
             "replaced. Point DATABASE_URL at the installation's database."
         )
 
-    head = ScriptDirectory.from_config(config).get_current_head()
+    # A pre-package schema must still run the column migration. Stamping it
+    # directly at head would make every connector query reference a missing column.
+    has_addon = connection.execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema='public' AND table_name='drp_connectors' AND column_name='addon')"
+    )).scalar()
+    head = "0002_connector_addon" if has_addon else "0001_initial_schema"
     # Written as an UPDATE rather than through `alembic stamp`: stamp reads the
     # recorded heads from the database before it writes, so it raises "Can't
     # locate revision" on exactly the database this function was written for.
@@ -222,6 +224,7 @@ def main() -> int:
             lock_connection.execute(sa.text(_LOCK_SQL), {"key": MIGRATION_LOCK_KEY})
             log.info("migration_lock_acquired", key=MIGRATION_LOCK_KEY)
             try:
+                _require_offline_import(lock_connection)
                 _adopt(lock_connection)
                 upgrade()
             finally:

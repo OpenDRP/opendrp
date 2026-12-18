@@ -14,8 +14,6 @@ the project's own instructions are easiest to get subtly wrong:
 * a password with a character that needs percent-encoding (`@`, `:`, `/`)
   produces a malformed connection URL, and Compose interpolates two of these
   passwords straight into URLs;
-* an *empty* `SHODAN_API_KEY` makes Compose refuse to start at all, so "I do not
-  use Shodan" must not be expressed by blanking the value;
 * `ENCRYPTION_KEY` must be exactly the Fernet shape, and a value that merely
   looks random is rejected at startup — by the application, minutes later,
   inside a container;
@@ -147,8 +145,8 @@ SENSITIVE_KEYS = frozenset(GENERATED_KEYS) | frozenset(
 # Compose service, profile and credential variable for each worker.
 CONNECTORS = {
     "dnstwist": "phishing-dnstwist",
-    "shodan": "phishing-shodan",
-    "hibp": "breaches-hibp",
+    "resolver": "dns-resolver",
+    "tls": "dns-tlsprobe",
 }
 
 #: The Compose file set an installation runs, and the only file set this wizard
@@ -1106,8 +1104,7 @@ class Answers:
     postgres_port: str = DEFAULT_POSTGRES_PORT
     redis_port: str = DEFAULT_REDIS_PORT
     release_version: str = ""
-    connectors: Tuple[str, ...] = ("dnstwist",)
-    api_keys: Dict[str, str] = field(default_factory=dict)
+    connectors: Tuple[str, ...] = ("dnstwist", "resolver", "tls")
     require_mfa: bool = False
     keep_defaults: bool = True
     #: Optional IPv4 /16 parent network (e.g. `172.30.0.0/16`) used to derive
@@ -1279,9 +1276,6 @@ def plan_writes(answers: Answers) -> Dict[str, str]:
     """
     values = installation_values(answers)
     values.update(generate_secrets())
-    for name, api_key in answers.api_keys.items():
-        if api_key:
-            values[name] = api_key
     return values
 
 
@@ -1489,35 +1483,9 @@ def wizard(answers: Answers) -> Answers:
         )
 
     print()
-    print("Connectors. Each scans one external source, and each gets its own")
-    print("credential from the core. dnstwist needs no account; Shodan and HIBP")
-    print("need an API key, and can also be enabled later.")
-    if not ask_yes_no("   Enable Shodan (phishing search engine)?", False):
-        answers.connectors = tuple(
-            name for name in answers.connectors if name != "shodan"
-        )
-    else:
-        answers.connectors = tuple(
-            sorted(set(answers.connectors) | {"shodan"})
-        )
-        answers.api_keys["SHODAN_API_KEY"] = ask_text(
-            "   Shodan API key",
-            hint=(
-                "Membership tier or higher for the SSL-text and favicon "
-                "searches; leave empty to set it later"
-            ),
-        )
-    if not ask_yes_no("   Enable HIBP (breach data)?", False):
-        answers.connectors = tuple(name for name in answers.connectors if name != "hibp")
-    else:
-        answers.connectors = tuple(sorted(set(answers.connectors) | {"hibp"}))
-        answers.api_keys["HIBP_API_KEY"] = ask_text(
-            "   HIBP API key",
-            hint=(
-                "00000000000000000000000000000000 is HIBP's integration key "
-                "for a test installation; leave empty to set it later"
-            ),
-        )
+    print("Base coverage includes DNS resolution, TLS checks and DNSTwist.")
+    print("RDAP requires registry approval. Review optional coverage with python setup.py connectors list.")
+    print("Moving from v0.10.0 requires a verified backup and an offline import on a clean host.")
 
     print()
     # Required by default, because an administrator route is a route into the
@@ -1986,10 +1954,8 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument(
         "--connectors",
         default=None,
-        help="comma-separated subset of dnstwist,shodan,hibp (default: dnstwist)",
+        help="comma-separated subset of dnstwist,resolver,tls (default: all three)",
     )
-    parser.add_argument("--shodan-api-key", default=None)
-    parser.add_argument("--hibp-api-key", default=None)
     parser.add_argument(
         "--mfa",
         dest="mfa",
@@ -2038,10 +2004,6 @@ def answers_from_args(args: argparse.Namespace) -> Answers:
         )
     if any(name not in CONNECTORS for name in answers.connectors):
         raise SystemExit("Unknown connector selection. See --help.")
-    if args.shodan_api_key:
-        answers.api_keys["SHODAN_API_KEY"] = args.shodan_api_key
-    if args.hibp_api_key:
-        answers.api_keys["HIBP_API_KEY"] = args.hibp_api_key
     if args.mfa is not None:
         answers.require_mfa = bool(args.mfa)
         answers.explicit.add("REQUIRE_MFA_FOR_ADMINS")
@@ -2059,6 +2021,11 @@ def answers_from_args(args: argparse.Namespace) -> Answers:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if args_list[:1] == ["connectors"]:
+        from scripts.addons import main as addons_main
+
+        return addons_main(args_list[1:], REPO_ROOT)
     args = parse_args(argv)
     template_path = Path(args.template).resolve() if args.template else DEFAULT_TEMPLATE
     target = Path(args.target).resolve() if args.target else DEFAULT_TARGET

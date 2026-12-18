@@ -113,8 +113,8 @@ explicit confirmation, refuses while another client is connected, and takes a
 safety copy of the current database before touching it.
 
 ```bash
-# 1. Stop every writer.
-docker compose -f docker-compose.yml --profile "*" stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist connector-pro connector-telegram-intel backup
+# 1. Disable active packages using the host installer, then stop every platform writer.
+docker compose -f docker-compose.yml --profile "*" stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist backup
 
 # 2. Restore. The script asks for CONFIRM_RESTORE=yes.
 CONFIRM_RESTORE=yes make restore FILE=backups/opendrp-20260913T041500Z-v1.dump
@@ -128,7 +128,7 @@ docker compose -f docker-compose.yml exec -T backend curl -fsS http://localhost:
 the Makefile passes the value through to it — the confirmation is a deliberate
 friction point, not a variable that quietly goes missing.
 
-Use the same project and overlays throughout. Keep external access closed while checking the restored data.
+Use the same project and overlays throughout. Follow [package recovery](deployment.md#optional-packages) before restarting optional workers. Keep external access closed while checking the restored data.
 
 Notes:
 

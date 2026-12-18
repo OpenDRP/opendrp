@@ -327,6 +327,13 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "exposure.observation.status_update",
         "exposure.asset.promoted",
         "exposure.asset.already_exists",
+        "addon.select",
+        "addon.consent",
+        "addon.withdraw",
+        "addon.verify",
+        "addon.activate",
+        "addon.disable",
+        "addon.remove",
         "connector.registered",
         "connector.findings.ingested",
         # The incident catalogue a breach connector submits (WI-13): the other half

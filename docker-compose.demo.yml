@@ -100,9 +100,3 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     logging: *demo-logging
-
-  connector-pro:
-    profiles: !reset []
-    mem_limit: 192m
-    cpus: "0.25"
-    logging: *demo-logging

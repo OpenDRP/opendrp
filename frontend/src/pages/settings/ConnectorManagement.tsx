@@ -292,6 +292,9 @@ export function SourceAccountsPanel({
                   ))}
                 </div>
               </div>
+              {account.source_id === "hibp" ? (
+                <p className="text-xs text-muted-foreground">Configure the HIBP key on the Docker host.</p>
+              ) : (
               <div className="flex flex-wrap items-end gap-2 text-xs">
                 <span className="text-muted-foreground">
                   {account.has_api_key
@@ -336,6 +339,7 @@ export function SourceAccountsPanel({
                   </Button>
                 )}
               </div>
+              )}
               <div className="flex flex-wrap items-end gap-2 text-xs">
                 <label className="grid gap-1">
                   Requests/minute

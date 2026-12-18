@@ -421,7 +421,7 @@ async def test_dns_worker_protocol_claim_submit_complete_and_read(client, db_ses
     from app.services.connector_credentials import ConnectorCredentials
 
     service = ConnectorService(db_session)
-    connector = await service.register(name="dns-ctlogs", connector_type="dns", api_version="1", default_job_type="dns.ctlogs", finding_kind="dns_observation", asset_types=["domain"])
+    connector = await service.register(name="dns-testcert", connector_type="dns", api_version="1", default_job_type="dns.testcert", finding_kind="dns_observation", asset_types=["domain"])
     token, _ = await ConnectorCredentials(db_session).issue(connector)
     headers = {"X-Connector-Token": token}
     queued = await client.post("/api/v1/dns-security/scan", headers=auth_headers_analyst)
@@ -447,7 +447,7 @@ async def test_dns_worker_protocol_claim_submit_complete_and_read(client, db_ses
     assert job.status == "success"
     assert job.started_at is not None
     assert job.finished_at is not None
-    listed = await client.get("/api/v1/dns-security/observations", headers=auth_headers_viewer, params={"source": "ctlogs"})
+    listed = await client.get("/api/v1/dns-security/observations", headers=auth_headers_viewer, params={"source": "testcert"})
     assert listed.status_code == 200
     assert listed.json()["total"] == 2
     assert {row["subject"] for row in listed.json()["items"]} == {"prod.egov.kz", "login.egov.kz"}

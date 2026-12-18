@@ -738,7 +738,6 @@ async def delete_threat(
 async def get_threat_takedown_kit(
     request: Request,
     threat_id: uuid.UUID,
-    refresh_rdap: bool = Query(False),
     db: AsyncSession = Depends(get_db),
     user=Depends(require_active_account),
 ):
@@ -746,7 +745,7 @@ async def get_threat_takedown_kit(
     t = (await db.execute(select(D).where(D.id == threat_id))).scalar_one_or_none()
     if not t:
         raise NotFoundException("Phishing threat not found")
-    kit = await build_takedown_kit(db, t, refresh_rdap=refresh_rdap)
+    kit = await build_takedown_kit(db, t)
     await AuditLogger.emit(
         db,
         action="phishing.takedown_kit.viewed",
@@ -755,7 +754,6 @@ async def get_threat_takedown_kit(
         details={
             "threat_id": str(threat_id),
             "phishing_domain": str(t.phishing_domain),
-            "refresh_rdap": refresh_rdap,
         },
         commit=False,
     )
@@ -774,7 +772,7 @@ async def download_threat_evidence_pack(
     t = (await db.execute(select(D).where(D.id == threat_id))).scalar_one_or_none()
     if not t:
         raise NotFoundException("Phishing threat not found")
-    kit = await build_takedown_kit(db, t, refresh_rdap=False)
+    kit = await build_takedown_kit(db, t)
     zip_bytes = build_evidence_zip(kit)
     filename = safe_evidence_filename(t.phishing_domain)
     await AuditLogger.emit(

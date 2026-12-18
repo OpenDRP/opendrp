@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
 from concurrent.futures import ThreadPoolExecutor
 
@@ -98,3 +99,25 @@ def require_safe_external_ip(value: str) -> str:
     if not is_safe_external_ip(value):
         raise ValueError(f"refusing connector network access to non-public address {value!r}")
     return str(value).strip()
+
+
+def normalized_host(value: object, *, allow_ip: bool = False) -> str:
+    """Normalize an observation subject without performing any network I/O."""
+    if not isinstance(value, str) or len(value) > 253:
+        raise ValueError("invalid_endpoint")
+    value = value.rstrip(".").lower()
+    if allow_ip:
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            pass
+    try:
+        value = value.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("invalid_endpoint") from exc
+    if not re.fullmatch(
+        r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+        value,
+    ):
+        raise ValueError("invalid_endpoint")
+    return value

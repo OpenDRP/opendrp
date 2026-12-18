@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
 class UpgradeError(RuntimeError):
@@ -17,11 +18,15 @@ def run(*args):
         return subprocess.run(args, check=True, capture_output=True, text=True, encoding="utf-8",
                               timeout=1800).stdout.strip()
     except (OSError, subprocess.SubprocessError, UnicodeError):
-        raise UpgradeError(f"Compose {args[6 if 'docker-compose.tls.yml' in args else 4]} failed or timed out") from None
+        raise UpgradeError(f"Compose {args[2 + 2 * args.count('-f')]} failed or timed out") from None
 
 
 def upgrade(command=run, *, build=False, wait=300):
     base = ["docker", "compose", "-f", "docker-compose.yml"]
+    if any(Path(".opendrp-addons").rglob("pending.json")):
+        raise UpgradeError("Recover the interrupted package operation before upgrading")
+    if Path(".opendrp-addons/compose.json").is_file():
+        base.extend(["-f", ".opendrp-addons/compose.json"])
     running = set(command(*base, "ps", "--orphans", "--status", "running", "--services").split())
     if "caddy" in running:
         base.extend(["-f", "docker-compose.tls.yml"])
@@ -59,7 +64,13 @@ def upgrade(command=run, *, build=False, wait=300):
     previous = probe("health")["version"]
     if not all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in (previous, target)):
         raise UpgradeError("Pin a numeric release in OPENDRP_VERSION")
-    if tuple(map(int, target.split("."))) <= tuple(map(int, previous.split("."))):
+    before = tuple(map(int, previous.split(".")))
+    after = tuple(map(int, target.split(".")))
+    if before < (0, 11, 0) <= after:
+        raise UpgradeError("This release requires a one-time data migration into a clean installation")
+    if any(s.startswith("addon-") for s in running) and target != "0.11.0":
+        raise UpgradeError("Disable add-ons before upgrading to an unsupported platform version")
+    if after <= before:
         raise UpgradeError("Target must be newer than the running release")
     apps = sorted(running - {"postgres", "redis", "backup", "caddy"})
     stopped = sorted(running - {"postgres", "redis"})

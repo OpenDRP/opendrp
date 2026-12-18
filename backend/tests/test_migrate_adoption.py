@@ -55,7 +55,8 @@ class _ScriptedConnection:
     an invisible one, and both facts are asserted on here.
     """
 
-    def __init__(self, *, revision=None, tables=(), rows=None) -> None:
+    def __init__(self, *, revision=None, tables=(), rows=None, has_addon=False) -> None:
+        self.has_addon = has_addon
         self._revision_present = revision is not None or rows is not None
         self._rows = list(rows) if rows is not None else ([revision] if revision else [])
         self._tables = list(tables)
@@ -66,6 +67,9 @@ class _ScriptedConnection:
         sql = str(statement)
         if "to_regclass" in sql:
             return _ScalarResult([1 if self._revision_present else None])
+        if "information_schema.columns" in sql:
+            assert "drp_connectors" in sql and "addon" in sql
+            return _ScalarResult([self.has_addon])
         if "information_schema.tables" in sql:
             return _ScalarResult(self._tables)
         if sql.startswith("UPDATE alembic_version"):
@@ -109,6 +113,14 @@ def test_a_vanished_revision_is_adopted_as_the_baseline() -> None:
     assert connection.commits == 1, "the upgrade that follows reads it on its own connection"
 
 
+def test_existing_package_column_is_not_added_twice():
+    connection = _ScriptedConnection(
+        revision=_VANISHED, tables=("drp_modules", "drp_audit_logs", "jobs"), has_addon=True
+    )
+    migrate._adopt(connection)
+    assert connection.adopted == ["0002_connector_addon"]
+
+
 def test_a_schema_without_this_platforms_tables_is_refused() -> None:
     connection = _ScriptedConnection(revision=_VANISHED, tables=("orders", "customers"))
 
@@ -140,10 +152,11 @@ def test_the_adoption_runs_before_the_upgrade(monkeypatch) -> None:
         "_adopt",
         lambda connection: order.append("adopt"),
     )
+    monkeypatch.setattr(migrate, "_require_offline_import", lambda connection: order.append("check"))
     monkeypatch.setattr(migrate, "upgrade", lambda: order.append("upgrade"))
 
     assert migrate.main() == 0
-    assert order == ["lock", "adopt", "upgrade", "unlock", "dispose"]
+    assert order == ["lock", "check", "adopt", "upgrade", "unlock", "dispose"]
 
 
 class _EngineConnection:
@@ -171,3 +184,13 @@ class _Engine:
 
     def dispose(self) -> None:
         self._order.append("dispose")
+
+
+def test_pre_package_database_is_refused_before_any_write() -> None:
+    class Existing:
+        def execute(self, statement):
+            assert "to_regclass" in str(statement) and "addon" in str(statement)
+            return _ScalarResult([True])
+
+    with pytest.raises(RuntimeError, match="offline migration"):
+        migrate._require_offline_import(Existing())

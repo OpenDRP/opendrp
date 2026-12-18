@@ -1,19 +1,4 @@
-"""Unified zero-key SMB connector host (``connector-core``).
-
-Runs OpenDRP's seven lightweight, zero-API-key connectors inside a single Python
-process with per-worker fault isolation:
-
-1. ``threat-feeds-open``   (URLhaus, OpenPhish, ransomware.live)
-2. ``phishing-ctlogs``     (crt.sh combosquatting)
-3. ``brand-appstore``      (Apple iTunes Search API)
-4. ``breaches-hudsonrock`` (Hudson Rock Cavalier infostealers)
-5. ``dns-rdap``            (RDAP domain expiry & registrar)
-6. ``dns-resolver``        (DNS records & email spoofing posture)
-7. ``dns-tlsprobe``        (Active TLS certificate probe)
-
-Each connector keeps its own independent registration, token, heartbeat, and
-Dashboard health card on the core, while sharing one slim container.
-"""
+"""Single-process host for the built-in DNS and TLS workers."""
 
 from __future__ import annotations
 
@@ -51,46 +36,6 @@ class WorkerSpec:
 
 CORE_WORKERS: tuple[WorkerSpec, ...] = (
     WorkerSpec(
-        name="threat-feeds-open",
-        connector_type="threat_feeds",
-        job_type="threat_feeds.open",
-        finding_kind="threat_feed_match",
-        asset_types="domain,ip_address,brand_name,keyword_domain",
-        token_env="CONNECTOR_TOKEN_OPEN_FEEDS",
-        module_name="open_feeds_worker",
-        class_name="OpenFeedsConnector",
-    ),
-    WorkerSpec(
-        name="phishing-ctlogs",
-        connector_type="phishing",
-        job_type="phishing.ctlogs",
-        finding_kind="phishing",
-        asset_types="domain,keyword_domain",
-        token_env="CONNECTOR_TOKEN_PHISHING_CTLOGS",
-        module_name="ctlogs_worker",
-        class_name="CTLogsPhishingConnector",
-    ),
-    WorkerSpec(
-        name="brand-appstore",
-        connector_type="brand_abuse",
-        job_type="brand_abuse.appstore",
-        finding_kind="brand_abuse",
-        asset_types="brand_name,keyword_title",
-        token_env="CONNECTOR_TOKEN_BRAND_APPSTORE",
-        module_name="brand_appstore_worker",
-        class_name="BrandAppStoreConnector",
-    ),
-    WorkerSpec(
-        name="breaches-hudsonrock",
-        connector_type="breaches",
-        job_type="breaches.hudsonrock",
-        finding_kind="breach",
-        asset_types="domain",
-        token_env="CONNECTOR_TOKEN_HUDSONROCK",
-        module_name="hudsonrock_worker",
-        class_name="HudsonRockConnector",
-    ),
-    WorkerSpec(
         name="dns-rdap",
         connector_type="dns",
         job_type="dns.rdap",
@@ -122,13 +67,11 @@ CORE_WORKERS: tuple[WorkerSpec, ...] = (
     ),
 )
 
-_TOKEN_ENV_KEYS = frozenset(spec.token_env for spec in CORE_WORKERS)
-
 
 def build_worker_env(spec: WorkerSpec, base_env: Mapping[str, str]) -> dict[str, str]:
     """Build an isolated environment dict for one bundled connector worker."""
     token = (base_env.get(spec.token_env) or "").strip()
-    env = {k: v for k, v in base_env.items() if k not in _TOKEN_ENV_KEYS}
+    env = {k: v for k, v in base_env.items() if not k.startswith("CONNECTOR_TOKEN_")}
     env["CORE_URL"] = base_env.get("CORE_URL", "http://backend:8000")
     env["CONNECTOR_TOKEN"] = token
     env["CONNECTOR_NAME"] = spec.name

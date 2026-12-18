@@ -41,8 +41,6 @@ def _compose_config() -> dict[str, object]:
         "frontend": (".", "./frontend/Dockerfile"),
         "connector-core": (".", "./connectors/core/Dockerfile"),
         "connector-dnstwist": (".", "./connectors/dnstwist/Dockerfile"),
-        "connector-pro": (".", "./connectors/pro/Dockerfile"),
-        "connector-telegram-intel": (".", "./connectors/telegram_intel/Dockerfile"),
     }
     return {
         "services": {
@@ -66,39 +64,39 @@ def test_compose_absolute_windows_paths_are_repo_relative() -> None:
 
 def test_missing_images_from_release_matrix_are_reported() -> None:
     source = _release().replace(
-        "          - image: connector-pro\n"
+        "          - image: connector-dnstwist\n"
         "            context: .\n"
-        "            dockerfile: ./connectors/pro/Dockerfile\n",
+        "            dockerfile: ./connectors/dnstwist/Dockerfile\n",
         "",
     ).replace(
-        "          - image: connector-telegram-intel\n"
+        "          - image: connector-core\n"
         "            context: .\n"
-        "            dockerfile: ./connectors/telegram_intel/Dockerfile\n",
+        "            dockerfile: ./connectors/core/Dockerfile\n",
         "",
     )
 
     failures = _GATE.validate_release_coverage(source, _compose_config())
 
-    assert any("connector-pro" in failure and "missing" in failure for failure in failures)
-    assert any("connector-telegram-intel" in failure and "missing" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "missing" in failure for failure in failures)
+    assert any("connector-core" in failure and "missing" in failure for failure in failures)
 
 
 def test_release_image_not_referenced_by_compose_is_reported() -> None:
     config = _compose_config()
-    del config["services"]["connector-pro"]
+    del config["services"]["connector-dnstwist"]
 
     failures = _GATE.validate_release_coverage(_release(), config)
 
-    assert any("connector-pro" in failure and "not referenced" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "not referenced" in failure for failure in failures)
 
 
 def test_wrong_dockerfile_for_a_published_image_is_reported() -> None:
     config = _compose_config()
-    config["services"]["connector-pro"]["build"]["dockerfile"] = "./connectors/core/Dockerfile"
+    config["services"]["connector-dnstwist"]["build"]["dockerfile"] = "./connectors/core/Dockerfile"
 
     failures = _GATE.validate_release_coverage(_release(), config)
 
-    assert any("connector-pro" in failure and "context/dockerfile" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "context/dockerfile" in failure for failure in failures)
 
 
 def test_matrix_parser_does_not_consume_a_later_job() -> None:
@@ -112,11 +110,11 @@ def test_matrix_parser_does_not_consume_a_later_job() -> None:
 
 def test_open_drp_image_without_build_metadata_is_reported() -> None:
     config = _compose_config()
-    del config["services"]["connector-pro"]["build"]
+    del config["services"]["connector-dnstwist"]["build"]
 
     failures = _GATE.validate_release_coverage(_release(), config)
 
-    assert any("connector-pro" in failure and "without build metadata" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "without build metadata" in failure for failure in failures)
 
 
 def test_missing_dockerfile_in_matrix_is_reported_even_without_compose_reference() -> None:
@@ -144,26 +142,26 @@ def test_matrix_paths_cannot_escape_the_repository() -> None:
 
 def test_missing_compose_build_is_reported_as_uncovered_image() -> None:
     config = _compose_config()
-    config["services"]["connector-pro"]["build"]["dockerfile"] = "./missing/Dockerfile"
+    config["services"]["connector-dnstwist"]["build"]["dockerfile"] = "./missing/Dockerfile"
 
     failures = _GATE.validate_release_coverage(_release(), config)
 
-    assert any("connector-pro" in failure and "uses context/dockerfile" in failure for failure in failures)
-    assert any("connector-pro" in failure and "Dockerfile does not exist" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "uses context/dockerfile" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "Dockerfile does not exist" in failure for failure in failures)
 
 
 def test_compose_image_without_registry_namespace_is_still_covered() -> None:
     config = _compose_config()
-    config["services"]["connector-pro"]["image"] = "connector-pro:0.2.0"
+    config["services"]["connector-dnstwist"]["image"] = "connector-dnstwist:0.2.0"
 
     assert _GATE.validate_release_coverage(_release(), config) == []
 
 
 def test_absolute_dockerfile_is_normalized_from_repository_root() -> None:
     config = _compose_config()
-    config["services"]["connector-pro"]["build"]["context"] = str(_ROOT.resolve())
-    config["services"]["connector-pro"]["build"]["dockerfile"] = str(
-        (_ROOT / "connectors/pro/Dockerfile").resolve()
+    config["services"]["connector-dnstwist"]["build"]["context"] = str(_ROOT.resolve())
+    config["services"]["connector-dnstwist"]["build"]["dockerfile"] = str(
+        (_ROOT / "connectors/dnstwist/Dockerfile").resolve()
     )
 
     assert _GATE.validate_release_coverage(_release(), config) == []
@@ -173,7 +171,7 @@ def test_unknown_release_registry_image_is_not_silently_ignored() -> None:
     config = _compose_config()
     config["services"]["untracked"] = {
         "image": "ghcr.io/opendrp/opendrp/connector-untracked:0.2.0",
-        "build": {"context": ".", "dockerfile": "./connectors/pro/Dockerfile"},
+        "build": {"context": ".", "dockerfile": "./connectors/dnstwist/Dockerfile"},
     }
 
     failures = _GATE.validate_release_coverage(_release(), config)
@@ -195,11 +193,11 @@ def test_every_compose_image_with_build_is_in_release_matrix() -> None:
 
 def test_dockerfile_outside_repository_is_reported_from_config() -> None:
     config = _compose_config()
-    config["services"]["connector-pro"]["build"]["dockerfile"] = "../outside/Dockerfile"
+    config["services"]["connector-dnstwist"]["build"]["dockerfile"] = "../outside/Dockerfile"
 
     failures = _GATE.validate_release_coverage(_release(), config)
 
-    assert any("connector-pro" in failure and "context/dockerfile" in failure for failure in failures)
+    assert any("connector-dnstwist" in failure and "context/dockerfile" in failure for failure in failures)
 
 
 def test_smoke_job_pulls_every_image_the_matrix_builds() -> None:
@@ -208,13 +206,13 @@ def test_smoke_job_pulls_every_image_the_matrix_builds() -> None:
 
 def test_smoke_image_list_missing_a_matrix_image_is_reported() -> None:
     source = _release().replace(
-        "connector-pro connector-telegram-intel",
-        "connector-pro",
+        "connector-core connector-dnstwist",
+        "connector-dnstwist",
     )
 
     failures = _GATE.validate_published_image_list(source)
 
-    assert any("connector-telegram-intel" in failure and "missing" in failure for failure in failures)
+    assert any("connector-core" in failure and "missing" in failure for failure in failures)
 
 
 def test_smoke_image_list_naming_an_unpublished_image_is_reported() -> None:

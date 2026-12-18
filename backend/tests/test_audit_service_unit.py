@@ -71,7 +71,13 @@ class TestAuditActionWhitelist:
         root = Path(__file__).resolve().parents[1] / "app"
         pattern = re.compile(r'action="([a-z][a-z0-9._]*)"')
         for path in root.rglob("*.py"):
-            emitted.update(pattern.findall(path.read_text(encoding="utf-8")))
+            source = path.read_text(encoding="utf-8")
+            if path == root / "services" / "addons.py":
+                # Expand the dynamic audit prefix into all supported transitions.
+                for action in ("select", "consent", "withdraw", "verify", "activate", "disable", "remove"):
+                    emitted.add(f"addon.{action}")
+                source = source.replace('action="addon." + action', "")
+            emitted.update(pattern.findall(source))
 
         unknown = sorted(emitted - AUDIT_ALLOWED_ACTIONS)
         assert unknown == [], f"emitted but not allowlisted: {unknown}"

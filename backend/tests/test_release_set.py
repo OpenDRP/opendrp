@@ -37,6 +37,16 @@ def test_main_gate(monkeypatch, defect):
     monkeypatch.setattr(gate, "api", api)
     if defect is None:
         gate.require_ci(SHA)
+        monkeypatch.setenv("REQUIRE_MIGRATION_PROOF", "1")
+        for status in (None, "failure", "skipped"):
+            if status:
+                jobs.append({"name": "migration-rollback", "conclusion": status})
+            with pytest.raises(ValueError, match="migration"):
+                gate.require_ci(SHA)
+            if status:
+                jobs.pop()
+        jobs.append({"name": "migration-rollback", "conclusion": "success"})
+        gate.require_ci(SHA)
     else:
         with pytest.raises(ValueError):
             gate.require_ci(SHA)
@@ -98,7 +108,8 @@ def test_registry_writes_wait_for_ci_scan_and_smoke():
     jobs = release["jobs"]
     assert release["concurrency"]["group"] == "release-opendrp"
     assert jobs["build-and-push"]["needs"] == "verify-version"
-    assert any(s.get("run") == "python scripts/release_set.py ci" for s in jobs["verify-version"]["steps"])
+    check, = [s for s in jobs["verify-version"]["steps"] if s.get("run") == "python scripts/release_set.py ci"]
+    assert check["env"]["REQUIRE_MIGRATION_PROOF"] == "1"
     assert "build-and-push" in jobs["smoke-published-images"]["needs"]
     assert "smoke-published-images" in jobs["promote"]["needs"]
     assert "promote" in jobs["release"]["needs"]

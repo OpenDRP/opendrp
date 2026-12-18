@@ -87,9 +87,6 @@ ALLOWED: dict[str, str] = {
     "backend/tests/test_alembic_migrations.py": (
         "a test that asserts they are absent has to name them"
     ),
-    "backend/tests/test_exposure_endpoints_connector.py": (
-        "uses a withdrawn provider as the unknown name a worker must reject"
-    ),
     "CHANGELOG.md": "the release note that announces the removal",
     "docs/dns-security.md": "states which providers were withdrawn and stay withdrawn",
     "docs/source-intelligence.md": "documents that Netlas is the only optional provider",

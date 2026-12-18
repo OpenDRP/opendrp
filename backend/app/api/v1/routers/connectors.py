@@ -33,6 +33,7 @@ from pydantic import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import addons
 from app.api.deps import (
     enforce_connector_protocol_rate_limit,
     extract_ip,
@@ -143,6 +144,12 @@ async def require_connector(
     if connector is None:
         _note_rejected_credential(request, x_connector_token)
         raise UnauthorizedException("Invalid or missing connector token")
+    if connector.name in addons.BLOCKED:
+        raise BadRequestException("Provider unavailable")
+    if connector.name in addons.OWNERS:
+        account = await ConnectorService(db)._provider_account(connector)
+        if not connector.is_enabled or addons.blocker(connector.addon or {}, account):
+            raise ForbiddenException("Package is disabled or no longer approved")
     if x_connector_name:
         try:
             claimed = normalize_connector_name(x_connector_name)
@@ -986,6 +993,12 @@ async def connector_health_items(
             isinstance(provider_error, str) and _PROVIDER_ERROR_RE.fullmatch(provider_error)
         ):
             provider_error = None
+        if conn.name in addons.OWNERS and conn.is_enabled:
+            reason = addons.blocker(conn.addon or {}, await ConnectorService(db)._provider_account(conn))
+            if reason or provider_error or credential_state in {"invalid", "unsupported"}:
+                health = "degraded"
+            if reason and is_admin:
+                blocked_reason = "package_not_approved"
         ready_checked_at = readiness.get("checked_at")
         if not isinstance(ready_checked_at, str):
             ready_checked_at = None
@@ -1066,6 +1079,94 @@ async def connector_health(
     return ConnectorHealthResponse(items=items, generated_at=now)
 
 
+class AddonRecord(BaseModel):
+    package: str
+    version: str
+    function: str
+    access: str
+    commercial: str
+    api: str
+    plan: str
+    terms: str
+    reviewed: str
+    expires: str
+    basis: str
+    recipients: list[str]
+    data: list[str]
+    rate: str
+    storage: str
+    display: str
+    attribution: str
+    image_digest: str | None = None
+
+
+class AddonStatus(BaseModel):
+    state: Literal["not_installed", "unconfigured", "disabled", "running", "degraded", "offline", "blocked"]
+    reason: str | None
+    fingerprint: str | None
+    approved: bool
+    can_consent: bool
+    can_activate: bool
+    coverage: list[str]
+    last_result: str
+    retained: bool
+    record: AddonRecord
+
+
+class AddonConsentResult(BaseModel):
+    ok: bool
+
+
+@router.get("/addons", response_model=AddonStatus)
+async def addon_catalog(db: AsyncSession = Depends(get_db), user=Depends(require_active_account)):
+    from app.services.addons import load, snapshot
+
+    return await snapshot(db, await load(db))
+
+
+class OptionalPackage(BaseModel):
+    package: str
+    state: str
+    functions: list[str]
+    reason: str | None
+    record: AddonRecord
+    plans: list[dict]
+    last_result: str
+    coverage: list[str]
+
+
+@router.get("/addons/catalog", response_model=list[OptionalPackage])
+async def optional_catalog(db: AsyncSession = Depends(get_db), user=Depends(require_active_account)):
+    from app.services.addons import load, snapshot
+    rows = []
+    for slug, meta in addons.OPTIONAL.items():
+        if slug in addons.FEEDS:
+            status = await snapshot(db, await load(db, slug=slug), slug=slug)
+        else:
+            status = {"record": addons.preview(slug), "state": "blocked",
+                      "reason": meta["functions"][0]["basis"], "last_result": "no_data", "coverage": []}
+        rows.append({**status, "package": slug, "plans": meta["plans"],
+                     "functions": [f["function"] for f in meta["functions"]]})
+    return rows
+
+
+class DataTransfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fingerprint: str = Field(pattern="^[0-9a-f]{64}$")
+    allow: StrictBool
+
+
+@router.put("/addons/hibp/consent", response_model=AddonConsentResult)
+async def addon_consent(payload: DataTransfer, request: Request,
+                        db: AsyncSession = Depends(get_db), user=Depends(require_admin)):
+    from app.services.addons import change
+    try:
+        return await change(db, "consent" if payload.allow else "withdraw", payload.model_dump(),
+                            actor=user.id, ip=extract_ip(request))
+    except addons.Refused as exc:
+        raise BadRequestException(str(exc)) from None
+
+
 @router.get("", response_model=list[ConnectorOut], dependencies=[Depends(require_admin)])
 async def list_connectors(
     request: Request,
@@ -1137,6 +1238,9 @@ async def update_connector_status(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_admin),
 ):
+    target = await db.get(Connector, connector_id)
+    if target and target.name in addons.MANAGED:
+        raise BadRequestException("Use the host package installer")
     conn = await ConnectorService(db).set_status(connector_id, payload.status, commit=False)
     await AuditLogger.emit(
         db,
@@ -1324,6 +1428,8 @@ async def bind_source_account(connector_id: uuid.UUID, account_id: uuid.UUID, re
     conn, account = await db.get(Connector, connector_id), await db.get(SourceAccount, account_id)
     if conn is None or account is None:
         raise BadRequestException("Connector or account not found")
+    if conn.name in addons.OWNERS and conn.is_enabled:
+        raise BadRequestException("Disable HIBP before changing the provider account")
     if conn.provider and conn.provider != account.source_id:
         raise BadRequestException("Account provider mismatch")
     if not conn.provider and conn.name not in {"netlas"}:
@@ -1394,6 +1500,8 @@ async def provision_connector(
         raise BadRequestException(
             f"connector '{clean}' is already registered as type '{conn.connector_type}'"
         )
+    if conn.name in addons.MANAGED:
+        raise BadRequestException("Use the host package installer")
     token, rotated = await ConnectorCredentials(db).issue(conn, commit=False)
     await AuditLogger.emit(
         db,
@@ -1421,6 +1529,8 @@ async def issue_connector_token(
     """Issue or rotate a connector's credential (the old token stops working)."""
     credentials = ConnectorCredentials(db)
     conn = await credentials.get(connector_id)
+    if conn.name in addons.MANAGED:
+        raise BadRequestException("Use the host package installer")
     token, rotated = await credentials.issue(conn, commit=False)
     await AuditLogger.emit(
         db,

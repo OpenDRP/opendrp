@@ -8,14 +8,12 @@ import json
 import uuid
 import zipfile
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from app.models.phishing import PhishingCandidateSignal, PhishingDomain
 from app.services.takedown_service import (
-    HostingRdapInfo,
-    lookup_ip_rdap,
     parse_rdap_ip_payload,
 )
 
@@ -47,22 +45,6 @@ def test_parse_rdap_ip_payload_extracts_org_asn_and_abuse_email():
     assert info.hosting_org == "Example Hosting Inc."
     assert info.hosting_asn == "AS13335"
     assert info.hosting_abuse_email == "abuse@example-host.net"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("bad_ip", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1", "not-an-ip", ""])
-async def test_lookup_ip_rdap_refuses_non_global_addresses(bad_ip: str):
-    mock_get = AsyncMock()
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=False)
-    mock_client.get = mock_get
-
-    with patch("app.services.takedown_service.httpx.AsyncClient", return_value=mock_client):
-        result = await lookup_ip_rdap(bad_ip)
-
-    assert result is None
-    mock_get.assert_not_awaited()
 
 
 async def _seed_phishing_threat(db_session) -> PhishingDomain:
@@ -125,15 +107,13 @@ async def test_takedown_lifecycle_stamps_timestamps(client, db_session, auth_hea
 
 
 @pytest.mark.asyncio
-async def test_get_takedown_kit_enriches_rdap_and_builds_notice(client, db_session, auth_headers_viewer):
+async def test_get_takedown_kit_uses_stored_rdap_and_builds_notice(client, db_session, auth_headers_viewer):
     threat = await _seed_phishing_threat(db_session)
-    fake_rdap = HostingRdapInfo(
-        hosting_org="CloudHost Corp",
-        hosting_asn="AS64512",
-        hosting_abuse_email="abuse@cloudhost.test",
-    )
-
-    with patch("app.services.takedown_service.lookup_ip_rdap", new=AsyncMock(return_value=fake_rdap)):
+    threat.hosting_org = "CloudHost Corp"
+    threat.hosting_asn = "AS64512"
+    threat.hosting_abuse_email = "abuse@cloudhost.test"
+    await db_session.flush()
+    with patch("httpx.AsyncClient.__init__", side_effect=AssertionError("unexpected outbound client")):
         resp = await client.get(
             f"/api/v1/phishing/threats/{threat.id}/takedown-kit",
             headers=auth_headers_viewer,

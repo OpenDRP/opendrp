@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "package": "hibp",
+  "version": "0.1.0",
+  "platform": "0.11.0",
+  "sdk": "0.11.1",
+  "protocol": 2,
+  "image": "ghcr.io/opendrp/opendrp-connectors/hibp",
+  "state": "stateless",
+  "settings": [
+    "HIBP_API_KEY"
+  ],
+  "functions": [
+    {
+      "function": "breaches-hibp",
+      "capabilities": [
+        "lease",
+        "heartbeat",
+        "findings",
+        "catalogue"
+      ],
+      "access": "BYOK",
+      "commercial": "licensed",
+      "api": "Have I Been Pwned API v3",
+      "plan": "Paid subscription covering the organization's own accounts and verified domains",
+      "terms": "https://haveibeenpwned.com/TermsOfUse",
+      "reviewed": "2026-12-17",
+      "expires": "2027-06-18",
+      "basis": "Review 2026-12-17. Internal monitoring only. Require active entitlement for the selected API and verified domain ownership.",
+      "registration": true,
+      "key": true,
+      "recipients": [
+        "haveibeenpwned.com"
+      ],
+      "data": [
+        "authorized account email",
+        "verified domain",
+        "breach name",
+        "subscription metadata"
+      ],
+      "rate": "Respect purchased plan, local quota and Retry-After",
+      "storage": "Internal access-controlled evidence only, subject to plan retention limits",
+      "display": "Only authorized staff. No resale or third-party reporting",
+      "attribution": "Credit Have I Been Pwned with a visible https://haveibeenpwned.com/ link"
+    }
+  ]
+}

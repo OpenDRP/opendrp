@@ -112,7 +112,8 @@ def test_the_wizard_takes_no_flag_that_selects_a_shape(capsys) -> None:
 def test_make_up_is_the_installation() -> None:
     makefile = _text(_MAKEFILE)
 
-    assert "COMPOSE = docker compose -f docker-compose.yml\n" in makefile
+    assert "ADDONS = $(if $(wildcard .opendrp-addons/compose.json),-f .opendrp-addons/compose.json)\n" in makefile
+    assert "COMPOSE = docker compose -f docker-compose.yml $(ADDONS)\n" in makefile
     assert not re.search(r"^SHAPE\s*[?:]?=", makefile, flags=re.M), (
         "a SHAPE variable is how the two file sets came back the last time"
     )

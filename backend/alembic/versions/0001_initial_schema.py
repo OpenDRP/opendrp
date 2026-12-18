@@ -4,24 +4,9 @@ Revision ID: 0001_initial_schema
 Revises:
 Create Date: 2026-09-24 00:00:00.000000
 
-The single baseline revision: it creates the schema this release runs on.
-
-This file is the whole migration history. The schema a deployment runs *is* the
-schema this revision creates, because the earlier chain was folded back into it
-once every step in that chain described a database created by a build nobody has
-outside this repository — a state no deployment can be in, and therefore one no
-test can exercise (`tests/test_no_legacy_surface.py` refuses a second file in
-this directory for the same reason).
-
-Folding history is schema-neutral, and it is not a data operation:
-
-* a *fresh* database runs this file once and reaches the current schema;
-* a database created by an earlier build already holds this schema, so this
-  revision is recorded onto it (``scripts/migrate.py`` does that itself when it
-  finds a recorded revision this file no longer contains; ``alembic stamp``
-  cannot, because it resolves the recorded revision before it writes).
-  :doc:`../../docs/upgrading.md` states the procedure and the equality check
-  that precedes it.
+The v0.10.0 baseline is the parent of the separate connector add-on revision.
+The offline importer verifies a restored database against this schema before
+upgrading its disposable copy. Fresh installations run both revisions.
 
 Three things are raw SQL rather than ``op.*`` calls, deliberately:
 
@@ -139,7 +124,7 @@ _MODULE_SEED = (
     {
         "id": "threat_feeds",
         "label": "Threat Feeds",
-        "description": "Zero-key community threat intelligence and ransomware leak-site matches against monitored assets.",
+        "description": "Match separately licensed feed exports against monitored assets.",
         "finding_kind": "threat_feed_match",
         "asset_types": ["domain", "ip_address", "brand_name", "keyword_domain"],
         "fields": {
@@ -260,6 +245,8 @@ _CONNECTOR_SEED = (
     },
     {
         "name": "dns-rdap",
+        # A fresh installation has no approved registry policy.
+        "status": "disabled",
         "connector_type": "dns",
         "default_job_type": "dns.rdap",
         "manifest": {

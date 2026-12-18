@@ -12,11 +12,8 @@ RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY connectors/open_feeds/main.py /app/open_feeds_worker.py
-COPY connectors/ctlogs/main.py /app/ctlogs_worker.py
-COPY connectors/brand_appstore/main.py /app/brand_appstore_worker.py
-COPY connectors/hudsonrock/main.py /app/hudsonrock_worker.py
-COPY connectors/dns_security/main.py /app/dns_security_worker.py
+COPY connectors/dns_security/dns_common.py /app/dns_common.py
+COPY connectors/dns_security/dns_builtin.py /app/dns_security_worker.py
 COPY connectors/dns_security/tls_probe.py /app/tls_probe.py
 COPY connectors/core/main.py /app/main.py
 RUN useradd --system --uid 10001 connector

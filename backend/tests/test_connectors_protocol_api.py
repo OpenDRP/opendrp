@@ -1418,11 +1418,11 @@ async def test_submit_findings_returns_400_not_500_for_invalid_phishing_domain(
     """Pydantic ValueError in ctx must serialize to HTTP 400 rather than crashing with 500."""
     _, job = await _register_and_enqueue(
         db_session,
-        name="phishing-shodan",
+        name="phishing-test",
         connector_type="phishing",
-        job_type="phishing.shodan",
+        job_type="phishing.test",
     )
-    headers = await _auth(db_session, "phishing-shodan", "phishing")
+    headers = await _auth(db_session, "phishing-test", "phishing")
     work = await client.get("/api/v1/connectors/me/work", headers=headers)
     assert work.status_code == 200
     lease = work.json()["lease_token"]

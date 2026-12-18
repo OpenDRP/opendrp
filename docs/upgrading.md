@@ -8,32 +8,39 @@ Plan a maintenance window. Keep the installation closed to users until the
 automated checks and a test notification have succeeded. The API applies
 migrations under a PostgreSQL advisory lock at startup.
 
+## Moving from v0.10.0 to v0.11.0
+
+**Breaking change.** Use this procedure once for a single v0.10.0 installation. Skip the ordinary in-place upgrade and downgrade steps below for this transition.
+
+1. Schedule downtime, stop writes and scheduling, drain workers and take a matching database and report backup with its manifest. Save configuration, encryption keys, image digests and the original volumes separately. Verify restoration on an isolated copy. Keep the original offline.
+2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and the trusted v0.11.0 backend, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
+
+```sh
+python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key"
+python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
+```
+
+3. Stop on any discrepancy. Require a completed output manifest and successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
+5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
+
 ## Versioning and where a version lives
 
 Releases are Git tags of the form `vX.Y.Z`, published as container images at
 `ghcr.io/<owner>/opendrp/<image>:X.Y.Z`, with an SBOM and build provenance
 attached (see `.github/workflows/release.yml`).
 
-The platform version is declared once, in `backend/app/__init__.py`, and
-`GET /api/v1/health` reports it — that endpoint is the authoritative answer for
-"what am I running". The connector images are built and tagged from that same
-release, and each connector registers that version as its `api_version`, so a
-connector's row in **Settings → Connectors** names the release it came from.
-`scripts/check_version_consistency.py` fails the build when that value,
-`backend/pyproject.toml`, the newest `CHANGELOG.md` entry, the connector SDK
-(its `__version__`, the `SDK_VERSION` it registers with, and
-`connectors/base/pyproject.toml`) or `frontend/package.json` disagree, and the
-release workflow refuses to publish a tag that does not match the code, so a tag
-cannot name a version the images do not report.
-
-The connector protocol revision is a different number: `protocol_version` is an
-integer describing the shape of the connector protocol and is deliberately not
-compared with the release.
+The platform version is declared in `backend/app/__init__.py` and reported by
+`GET /api/v1/health`. The base images ship with that platform version.
+`scripts/check_version_consistency.py` checks platform metadata separately
+from the SDK. The v0.11.0 platform uses SDK 0.11.1 and connector protocol 2.
+Optional packages have their own versions and pinned image digests. Check
+compatibility against the package manifest before updating each one.
 
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.10.0
+OPENDRP_VERSION=0.11.0
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always
@@ -124,115 +131,9 @@ receiver. Do not reopen on a failed check. Keep the pre-upgrade copy outside
 automatic retention. Test both a successful transition and a readiness failure
 on an isolated copy before scheduling production maintenance.
 
-## The schema and its single revision
+## Schema revisions
 
-`backend/alembic/versions/` holds one revision, `0001_initial_schema`, and it has
-no parent. It creates the whole schema in one step — identity, assets, phishing,
-breaches, DNS Security observations, exposure inventory, modules, findings, jobs,
-connectors, source accounts, settings, the audit trail with its archive, the alert
-queue and the report lifecycle — and seeds the built-in modules, the connectors
-this release ships and the source accounts they draw on. A fresh installation
-applies it once through the normal `alembic upgrade head` startup path, and
-`docker compose exec backend alembic heads` confirms it inside a running
-installation: there is no intermediate state left to rehearse and no
-revision-by-revision checklist to read, because the schema a deployment runs is
-the schema this release describes.
-
-Nothing in the baseline deletes anything. The providers this platform does not
-ship (Censys, FOFA, Criminal IP) are simply not seeded, and their provider code is
-not in the repository; observations already recorded for them stay readable as
-evidence.
-
-The two index families described below are the only part of the baseline that
-behaves differently on a populated database than on an empty one, so a populated
-database still moves in a maintenance window — the collapse changed the shape of
-that window, not whether one is needed.
-
-### A database created by an earlier build
-
-A database an earlier build of this repository created already holds this schema.
-Alembic cannot move it on its own, because the revision id recorded in
-`alembic_version` names a file this release no longer ships, and `alembic upgrade
-head` refuses to start rather than guess what that file would have done. Adopting
-it means recording the revision the database is already at:
-
-```bash
-make backup                       # the dump is what makes this reversible
-docker compose exec backend python -m scripts.migrate
-```
-
-`scripts/migrate.py` recognises a recorded revision outside the script directory,
-logs `migration_adopted` and records `0001_initial_schema`: nothing is created and
-nothing is dropped. A revision it cannot place is refused rather than guessed at,
-which is the case of a database this project did not create.
-
-When the API container is not running, the same step by hand is the row itself —
-`alembic stamp` cannot do it, because stamp reads the recorded revision before it
-writes and stops on the id this one command exists to replace:
-
-```bash
-docker compose exec postgres psql -U opendrp -d opendrp -c "UPDATE alembic_version SET version_num = '0001_initial_schema'"
-```
-
-Recording the revision states a decision; it does not check one, so confirm the
-equality first.
-`make check-backend-migrations` runs both halves of that check inside the running
-backend container — the ORM models against the schema the revision builds, and
-`Base.metadata` against a database migrated from scratch — and
-`tests/test_alembic_migrations.py` does the same round trip in a disposable
-database. If`make backup` or `make backup-verify` did not succeed, stop here rather than recording the revision: restoring that dump is the only path back.
-
-Then add only the integration variables `.env.example` has gained; existing
-provider and worker secrets must be preserved. Two of them are new and optional —
-Compose's defaults apply when the file omits them: `MIGRATION_LOCK_TIMEOUT_MS`
-bounds how long the upgrade waits for a lock before failing with PostgreSQL's own
-`lock_timeout` error (the alternative is a container that is merely "unhealthy"
-while the startup migration blocks, with nothing naming the wait), and
-`MIGRATION_STATEMENT_TIMEOUT_MS` is `0` on purpose, because the index builds below
-are legitimately the longest statement this platform runs. Configure DNS sources
-through the [DNS connection guide](dns-security.md#connect-the-workers) and paid
-passive providers through the
-[source intelligence guide](source-intelligence.md#opt-in-setup).
-Schedules dispatch ready sources independently, but disabled or unconfigured
-entries stay blocked, and provider workers still need explicit enablement and an
-approved source-account budget. The base Compose startup does not enable optional
-worker profiles.
-
-> For legacy pre-`v0.8.0` databases adopted from an older baseline snapshot, run
-> `make check-backend-migrations` to verify there is no schema drift against
-> `0001_initial_schema` (refer to git history of `docs/upgrading.md` at tag
-> `v0.8.1` if you ever need incremental manual DDL adoption snippets).
-
-### The baseline's index families take a write lock
-
-Building an index is not a lock-free operation: `CREATE INDEX` holds a lock that
-blocks writes to the table for the duration of the build, and Alembic runs the
-whole revision in one transaction. The baseline creates the indexes behind asset
-matching, the asset list order and substring search, and — over expressions rather
-than columns — the ones the matching rule itself compares. On an installation with
-a large `drp_findings`, `drp_phishing_domains` or `source_observations` table those
-builds are the longest part of the upgrade, so run it in a maintenance window
-rather than during peak ingestion; a fresh database builds them in milliseconds.
-`CREATE INDEX CONCURRENTLY` is not an option here: it cannot run inside a
-transaction, and therefore not inside an Alembic revision.
-
-The baseline also installs the `pg_trgm` extension, which its substring-search
-indexes use, and `uuid-ossp` for the UUID defaults. The role that runs migrations
-must therefore be allowed to create extensions in the database — which is the case
-in the shipped Compose deployment, where the application role owns the database.
-`downgrade()` drops the indexes and deliberately leaves both extensions installed:
-an extension is database-wide, and another index or an operator's own query may be
-using it.
-
-The expression indexes exist because the matching rule never compares a stored
-column: it compares `lower(rtrim(trim(x), '.'))`, and an index on the bare column
-cannot serve that predicate. Without them the involvement counters on the asset
-list and the `has_findings` filter fall back to scanning the module tables —
-measurably (2000 assets, 100k breaches: 7.6 s for a page of 20
-rows, and a `statement_timeout` refusal when the same rule was used as a filter).
-The expression has to stay character-for-character equal to the one
-`app/services/asset_matching.py` renders; a test compares the stored definition
-so a refactor of the helper cannot silently orphan the indexes.
+The v0.11.0 target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
 
 ### Values worth checking by hand
 
@@ -261,51 +162,7 @@ together with the images that match it, which is what the next section is about.
 
 ### Source accounts and uniform connector labels
 
-The labels are one scheme, and the baseline seeds exactly it. Every bundled
-connector is named `<module>-<provider>` — `phishing-dnstwist`, `phishing-shodan`,
-`phishing-netlas`, `breaches-hibp`, `dns-rdap`, `dns-resolver`, `dns-ctlogs`,
-`dns-tlsprobe`, `dns-virustotal`, `dns-shodan`, `dns-netlas` — with a `-<task>` suffix where one provider serves
-several sources, as in `exposure-netlas-endpoints`, and the module id is the word
-the job type uses (`dns.rdap`, not `dns_security.rdap`). Compose service names
-follow the label (`connector-phishing-dnstwist`, `connector-core`).
-
-Each seeded row also carries its earlier label as an alias, and the first alias is
-what the source identity is derived from: a connector image that registers under
-the name it was built with still authenticates, still owns its job type, and still
-attaches its observations to the same provider, so an upgrade does not fork a
-source's history. The same holds for `CONNECTOR_NAME` values and issued-token
-labels. `dns_security` remains accepted as an alias for the module id and for a
-connector's type, and the `schedule_dns_security` column keeps its name. Provision
-new connectors with the current label rather than an earlier one, which would be a
-second identity for the same source.
-
-A provider account is separate from an individual module worker. Existing
-account groups are created with `approved: false`, so explicitly review Settings
-→ Connectors → Provider accounts and set a conservative requests/minute and
-daily budget before enabling a provider worker. Credentials stay in each
-worker's environment/secret manager; `credential_ref` stores only the variable
-name. Jobs freeze account limits, connector config, manifest and target assets
-when queued, so editing a policy affects future jobs only.
-
-The breach worker is one of them. `breaches-hibp` used to sit outside this
-mechanism: its row declared no provider, so a revoked key produced a short list
-that read like "no breaches" and its requests were not drawn from any account.
-On the first start after the upgrade the startup seeder creates the `hibp`
-account with `approved: false` and binds the connector to it, for an adopted
-database as well as a fresh one. Until you open Settings → Connectors → Provider
-accounts and approve that policy, a breach scan is refused as
-`account_policy_unapproved` — a named reason in the Jobs page rather than an
-empty result. Approve it with a requests/minute you are willing to spend (10 is
-the worker's own default and matches the conservative reading of the lowest paid
-HIBP tier); `HIBP_API_KEY` in the worker's environment remains the credential,
-and a key stored on the account takes precedence over it.
-
-Breach identity is per source account: `(source_id, breach_name, matched_email)`,
-with the partial-index domain fallback where a provider reports no address. Two
-providers reporting the same incident are two rows, which is the point — the same
-breach seen twice is evidence, not a duplicate. Run
-`python -m scripts.check_schema_drift` before the deployment and perform the
-PostgreSQL migration round-trip in a disposable test database before rollout.
+Keep historical connector identities and aliases. For new coverage, review the [optional packages](deployment.md#optional-packages) individually. A historical account confers no new access.
 
 ## The broker password and the network split
 
@@ -642,18 +499,7 @@ cost of those sessions.
   recreate that connector:
   `docker compose up -d connector-phishing-dnstwist`. No other connector is affected,
   and no core secret is involved.
-- **Provider keys** (`SHODAN_API_KEY`, `HIBP_API_KEY`, `DNS_SECURITY_CTLOGS_API_TOKEN`, `DNS_SECURITY_VT_API_KEY`) live either in a connector
-  container's environment or on the source account that owns the credential
-  (`PUT /api/v1/connectors/accounts/{account_id}/api-key`), where the ciphertext is
-  covered by the `rewrap` above. Rotate them at the provider, update whichever of
-  the two holds the key, and recreate the affected connector:
-  `docker compose up -d connector-pro`.
-
-Both cases need a *recreate*, not a restart: Compose fixes a container's
-environment when it creates it, so `docker compose restart` keeps the value the
-container started with (the same reason the Compose file's own comments give
-`up -d` rather than `restart`). For a provider-key change in the tooling
-stack, use `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate connector-pro`.
+- **Provider keys** are scoped to an installed package. Disable that package, rotate the key with the provider, and repeat [verification and activation](deployment.md#optional-packages). Keep the provider key out of the base environment.
 
 Connector scan jobs use a lease and active heartbeat. Upgrading or restarting a
 connector can therefore recover an interrupted job automatically. The job is
@@ -692,28 +538,3 @@ environment by every process that connects.
 The GitHub secret-scanning gate (`.github/workflows/ci.yml`, the `secrets` job)
 catches a committed credential, but nothing catches a leaked one, which is why
 this list exists.
-
-### Confirming a provider plan before a capability spends
-
-Two workers now treat the plan entitlement as an operator statement rather than as
-something implied by a switch. This is a behaviour change on upgrade, and it is
-deliberate: a capability that is on but not permitted would spend an account's credits
-and break the vendor's terms at the same time.
-
-* **Shodan.** The five capabilities added with the budget wave — page body, certificate
-  subject, HTML hash, organisation/network pivots and the free host lookup — no longer
-  run on their toggle alone. Set `provider_terms_acknowledged: true` in the connector's
-  configuration form, or `SHODAN_TERMS_ACKNOWLEDGED=true` in the service environment.
-  The three historical questions (`ssl`, page title, favicon) keep running unchanged:
-  they were already being asked when this gate arrived.
-* **Netlas.** An `http.body` search runs only when `http_body_acknowledged: true`
-  (registry config) or `INTELLIGENCE_HTTP_BODY_ACKNOWLEDGED=true` (environment). On an
-  installation that relied on the previous default, the body question stops until the
-  statement is made; certificate, title, favicon, WHOIS and MX questions are unaffected,
-  and a scan with a brand but no acknowledgement reports
-  `licence_acknowledgement_required` in its summary (`partial` when the other questions
-  still produced findings, `skipped` when they produced none).
-
-Both refusals send nothing to the provider, so an upgrade cannot spend a credit before
-the operator has confirmed the plan. Nothing in the database changes and no SQL is
-needed.

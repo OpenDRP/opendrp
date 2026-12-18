@@ -34,7 +34,6 @@ async def test_seed_demo_data_creates_viewer_optional_admin_and_three_assets_ide
         db_session,
         admin_email="admin@opendrp.dev",
         admin_password="StrongAdminPassword123!",
-        enable_providers=set(),
         trigger_scans=False,
     )
     assert first == {
@@ -69,7 +68,6 @@ async def test_seed_demo_data_creates_viewer_optional_admin_and_three_assets_ide
         db_session,
         admin_email="admin@opendrp.dev",
         admin_password="StrongAdminPassword123!",
-        enable_providers=set(),
         trigger_scans=False,
     )
     assert second == {
@@ -83,7 +81,7 @@ async def test_seed_demo_data_creates_viewer_optional_admin_and_three_assets_ide
 
 
 @pytest.mark.asyncio
-async def test_seed_demo_approves_and_enables_keyed_connectors_when_configured(
+async def test_seed_demo_cannot_approve_or_enable_optional_providers(
     db_session, monkeypatch
 ) -> None:
     monkeypatch.setattr(settings, "DEMO_MODE", True)
@@ -111,10 +109,9 @@ async def test_seed_demo_approves_and_enables_keyed_connectors_when_configured(
 
     first = await seed_demo.seed_demo_data(
         db_session,
-        enable_providers={"hibp"},
         trigger_scans=False,
     )
-    assert first["connectors_enabled"] == ["breaches-hibp"]
+    assert first["connectors_enabled"] == []
 
     hibp = (
         await db_session.execute(select(Connector).where(Connector.name == "breaches-hibp"))
@@ -122,40 +119,12 @@ async def test_seed_demo_approves_and_enables_keyed_connectors_when_configured(
     shodan = (
         await db_session.execute(select(Connector).where(Connector.name == "phishing-shodan"))
     ).scalar_one()
-    assert hibp.status == ConnectorStatus.ENABLED
-    assert hibp.source_account_id is not None
+    assert hibp.status == ConnectorStatus.DISABLED
+    assert hibp.source_account_id is None
     assert shodan.status == ConnectorStatus.DISABLED
     assert shodan.source_account_id is None
 
-    hibp_acct = (
-        await db_session.execute(
-            select(SourceAccount).where(SourceAccount.id == hibp.source_account_id)
-        )
-    ).scalar_one()
-    assert hibp_acct.source_id == "hibp"
-    assert hibp_acct.name == "default"
-    assert hibp_acct.credential_ref == "HIBP_API_KEY"
-    assert hibp_acct.policy["approved"] is True
-
-    second = await seed_demo.seed_demo_data(
-        db_session,
-        enable_providers={"hibp", "shodan"},
-        trigger_scans=False,
-    )
-    assert second["connectors_enabled"] == ["breaches-hibp", "phishing-shodan"]
-
-    await db_session.refresh(shodan)
-    assert shodan.status == ConnectorStatus.ENABLED
-    assert shodan.source_account_id is not None
-
-    shodan_acct = (
-        await db_session.execute(
-            select(SourceAccount).where(SourceAccount.id == shodan.source_account_id)
-        )
-    ).scalar_one()
-    assert shodan_acct.source_id == "shodan"
-    assert shodan_acct.credential_ref == "SHODAN_API_KEY"
-    assert shodan_acct.policy["approved"] is True
+    assert (await db_session.execute(select(SourceAccount))).scalars().all() == []
 
 
 @pytest.mark.asyncio
@@ -182,9 +151,9 @@ async def test_seed_demo_enqueues_initial_scans_once_idempotently(
                 },
             ),
             Connector(
-                name="dns-rdap",
+                name="dns-resolver",
                 connector_type="dns",
-                default_job_type="dns.rdap",
+                default_job_type="dns.resolver",
                 provider=None,
                 status=ConnectorStatus.ENABLED,
                 last_seen_at=now,
@@ -195,19 +164,17 @@ async def test_seed_demo_enqueues_initial_scans_once_idempotently(
 
     first = await seed_demo.seed_demo_data(
         db_session,
-        enable_providers={"hibp"},
         trigger_scans=True,
     )
-    assert set(first["scans_queued"]) == {"breaches-hibp", "dns-rdap"}
+    assert set(first["scans_queued"]) == {"dns-resolver"}
 
     jobs = list((await db_session.execute(select(Job))).scalars().all())
-    assert len(jobs) == 2
+    assert len(jobs) == 1
 
     second = await seed_demo.seed_demo_data(
         db_session,
-        enable_providers={"hibp"},
         trigger_scans=True,
     )
     assert second["scans_queued"] == []
     jobs_after = list((await db_session.execute(select(Job))).scalars().all())
-    assert len(jobs_after) == 2
+    assert len(jobs_after) == 1

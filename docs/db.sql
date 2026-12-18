@@ -209,6 +209,7 @@ CREATE TABLE drp_connectors (
     provider character varying(32),
     quota_group character varying(64),
     readiness json,
+    addon json,
     last_success_at timestamp with time zone,
     source_account_id uuid,
     aliases json DEFAULT '[]'::json NOT NULL,

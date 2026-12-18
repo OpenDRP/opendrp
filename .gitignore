@@ -157,3 +157,6 @@ nul
 # Example: .env.example;C, README.md;C — these are empty directories from interrupted copies
 *;C
 **/*;C
+
+# Private connector selections, approvals and runtime secrets
+.opendrp-addons/

@@ -30,6 +30,9 @@ def require_ci(sha: str) -> None:
     jobs = api(f"actions/runs/{ci['id']}/jobs?filter=latest&per_page=100")["jobs"]
     if [j["conclusion"] for j in jobs if j["name"] == "ci-required"] != ["success"]:
         raise ValueError("Required CI gate missing or unsuccessful")
+    if os.environ.get("REQUIRE_MIGRATION_PROOF") == "1":
+        if [j["conclusion"] for j in jobs if j["name"] == "migration-rollback"] != ["success"]:
+            raise ValueError("Release requires successful one-time migration and rollback on this commit")
     print(f"Verified main CI run {ci['id']} for {sha}")
 
 

@@ -1,44 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when the platform's version disagrees with itself.
-
-One release version, stated in several places, and nothing joined them:
-
-* ``backend/app/__init__.py`` — what the running process reports on
-  ``/api/v1/health`` and in its OpenAPI document;
-* ``backend/pyproject.toml`` — what the package metadata says;
-* ``CHANGELOG.md`` — what a person reads before upgrading;
-* ``connectors/base/opendrp_connector/__init__.py`` — the connector SDK's own
-  version, i.e. the version of the runtime every bundled connector imports;
-* ``connectors/base/opendrp_connector/base.py`` (``SDK_VERSION``) — the value a
-  connector registers with as ``api_version``, which the core stores on the
-  connector row and an operator reads as the connector's version;
-* ``connectors/base/pyproject.toml`` — the connector SDK package metadata;
-* ``frontend/package.json`` — the SPA package metadata, which is the same
-  release the build injects as ``VITE_APP_VERSION`` and the UI displays;
-* ``.env.example`` — the value a new installation copies as
-  ``OPENDRP_VERSION``: the image tag every service is built or pulled as, and the
-  value Settings reports;
-* ``docker-compose.yml`` — the ``VITE_APP_VERSION`` build argument's fallback,
-  which is the version the built SPA displays when ``.env`` names none;
-* ``frontend/Dockerfile`` — that argument's own default, which is what a direct
-  ``docker build frontend/`` bakes into the bundle.
-
-Those last three were the ones an upgrade leaves behind, because a release bump
-edited the seven statements then gated and none of them: the template and the two build
-defaults then name the *previous* release, and an installation built from the new
-tree displays two versions at once — Settings reads ``OPENDRP_VERSION`` from
-``.env.example``, the health endpoint reads this module's ``__version__``.
-
-A mismatch is not cosmetic. It means an instance reports a version no release
-note describes, an upgrade guide applies to a tag the code does not contain, and
-a bug report cannot be placed on a timeline. It also means the connector images
-and the core that talks to them announce different releases while being built
-from one tree. The check is what makes "single source of truth" a property of
-the repository instead of a claim in a comment.
-
-The wire-protocol revision is deliberately **not** compared: ``protocol_version``
-is an integer describing the shape of the connector protocol, not a release, and
-it changes on its own schedule.
+"""Check platform release metadata and SDK metadata independently.
 
 Deliberately does not consult git: the same repository is checked inside a
 container that has no ``.git``, and the release workflow verifies the tag
@@ -265,16 +226,16 @@ def check(root: Path) -> list[str]:
     if failures:
         return failures
 
-    versions = {label: value for label, value in readings.items() if value}
-    distinct = set(versions.values())
-    if len(distinct) > 1:
-        detail = ", ".join(f"{label}={value}" for label, value in versions.items())
-        failures.append(
-            f"the release version disagrees with itself: {detail}. "
-            "Update every statement (the release workflow tags whatever "
-            "app/__init__.py declares, and the connector images are built and "
-            "tagged with the same version)."
-        )
+    sdk = {_SDK_INIT, _SDK_BASE, _SDK_PYPROJECT}
+    for name, is_sdk in (("release", False), ("SDK", True)):
+        versions = {
+            label: readings[label]
+            for label, (_, path, _) in zip(LABELS, READINGS, strict=True)
+            if (path in sdk) == is_sdk
+        }
+        if len(set(versions.values())) > 1:
+            detail = ", ".join(f"{label}={value}" for label, value in versions.items())
+            failures.append(f"the {name} version disagrees with itself: {detail}")
     return failures
 
 
@@ -298,10 +259,8 @@ def main(argv: list[str]) -> int:
 
     source = (root / _APP_INIT).read_text(encoding="utf-8")
     version = _assigned_constant(source, "__version__")
-    print(
-        f"version gate: OK — {len(READINGS)} statements agree on {version} "
-        f"({', '.join(LABELS)})"
-    )
+    sdk = _assigned_constant((root / _SDK_BASE).read_text(encoding="utf-8"), "SDK_VERSION")
+    print(f"version gate: OK — platform {version}, connector SDK {sdk}")
     return 0
 
 

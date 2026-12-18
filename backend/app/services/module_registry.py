@@ -83,7 +83,7 @@ BUILTIN_MODULE_DEFINITIONS: tuple[dict, ...] = (
     {
         "id": "threat_feeds",
         "label": "Threat Feeds",
-        "description": "Zero-key community threat intelligence and ransomware leak-site matches against monitored assets.",
+        "description": "Match separately licensed feed exports against monitored assets.",
         "finding_kind": "threat_feed_match",
         "asset_types": ["domain", "ip_address", "brand_name", "keyword_domain"],
         "fields": {
