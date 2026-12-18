@@ -4,13 +4,7 @@ This guide configures a small single-node VPS (**1 vCPU, 1 GB RAM, 20 GB SSD**) 
 
 ## Why a dedicated overlay is used
 
-The default SMB Compose file caps 8 containers at ~5.88 GiB aggregate limits and runs
-two Celery processes (`celery-worker` and `celery-beat`). On a 1 GB RAM VPS, `docker-compose.demo.yml` layers on top of `docker-compose.yml` to:
-
-- consolidate Celery Beat + `default,reports,alerts` queues into a single `celery-worker` process (saving ~205 MiB RAM);
-- tune PostgreSQL (`shared_buffers=32MB`, `max_connections=40`, `192m` cap) and Redis (`--maxmemory 48mb`, `64m` cap);
-- enable `DEMO_MODE=true` for one-click read-only sign-in (`demo@opendrp.dev` with role `viewer`) while blocking password changes, MFA enrolment, and session revocation on that shared account;
-- start DNS resolution and TLS checks in `connector-core` and DNSTwist in its own service. The seeder never grants permissions or enables optional providers.
+The [public showcase overlay](../scripts/demo/showcase.yml) adds isolated volumes and a synthetic dataset to the small VPS configuration. Only the web application, database, broker and report worker run. There are no scheduled scans or live provider calls. A visible notice distinguishes simulated findings from real monitoring. The shared viewer receives empty session and security histories. Only administrators can open audit logs or the user directory.
 
 ## 1. Provision the VPS (Ubuntu/Debian)
 
@@ -64,28 +58,11 @@ systemctl reload caddy
 
 Ensure `APP_ENV=production`, `CORS_ORIGINS=["https://demo.opendrp.dev"]`, `CANONICAL_ORIGIN=https://demo.opendrp.dev`, `HSTS_ENABLED=true`, and `AUTH_COOKIE_SECURE=true` are set in `/opt/opendrp/.env`.
 
-## 3. Initial Stack Setup & Demo Viewer Account
+## 3. Prepare the dedicated host
 
-Switch to `deploy`, copy `.env.example` to `/opt/opendrp/.env`, fill in secrets (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`), and start the stack once:
+The workflow updates an **existing** demo. It requires Linux, Docker Compose v2, Bash, flock, OpenSSL, curl, Python 3 and enough disk for both installations. On a new host, provision the release Compose files and a private production `.env` as described above. Set `DEMO_MODE=true`, pin the version and start only PostgreSQL, Redis, the backend and frontend. Keep public traffic closed until the first successful showcase deployment. The host must answer the local demo-status check on port 3000.
 
-```bash
-su - deploy
-cd /opt/opendrp
-# Copy docker-compose.yml, docker-compose.demo.yml, scripts/bootstrap_connectors.py from the repo
-docker compose -f docker-compose.yml -f docker-compose.demo.yml pull
-docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --wait
-
-# Bootstrap connector tokens into .env and recreate connector containers
-python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-resolver,dns-tlsprobe --apply
-```
-
-Create the admin, read-only demo viewer, and starter demo assets in one command (`DEMO_MODE=true` is required):
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.demo.yml exec -T backend python -m scripts.seed_demo
-```
-
-Note: every run of `Deploy Demo` performs a full hard reset (`docker compose down -v --remove-orphans`) on the demo VPS, re-bootstraps the 9 connector tokens (`--rotate --apply`), runs `python -m scripts.seed_demo` to recreate `demo@opendrp.dev` plus the starter demo assets (`hibp-integration-tests.com`, `pwned`, `Have I Been Pwned`), and prunes unused images (`docker image prune -f`). Optional `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` entries in `.env` will automatically recreate the private admin account on every deploy.
+Do not use the development seed command or enable external providers. Every deployment creates two users, 15 assets, four DNS records, 30 simulated phishing findings, 16 exposure records, 30 daily job snapshots and one downloadable PDF. Dates move with the deployment day. No previous visitors or accounts are imported.
 
 ## 4. Configure GitHub Actions SSH CD
 
@@ -111,7 +88,13 @@ Create a GitHub Environment named **`demo`** in **Settings → Environments** wi
 | `DEMO_DEPLOY_DIR` | `/opt/opendrp` |
 | `DEMO_SSH_KEY` | Full contents of private key `opendrp_demo_cd` |
 | `DEMO_SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -p <PORT> -H <HOST>` |
-| `DEMO_ADMIN_EMAIL` | *(Optional)* Private admin account email provisioned by `seed_demo` on every deploy (overrides `.env` on the VPS) |
-| `DEMO_ADMIN_PASSWORD` | *(Optional)* Private admin account password provisioned by `seed_demo` on every deploy (overrides `.env` on the VPS) |
+| `DEMO_ADMIN_EMAIL` | Private demo administrator, distinct from the viewer |
+| `DEMO_ADMIN_PASSWORD` | Private administrator password |
 
-Remove the local private key `opendrp_demo_cd` once saved in GitHub Secrets. For each published regular release, the workflow checks out its exact tag before copying files. A manual `latest` request resolves to the latest published release. The smoke check reports provider failures as warnings and fails on application errors, version drift, degraded audit, or silent connectors. This workflow resets demo volumes and must only target the disposable demo host. Every successful `Release` tag run will now automatically deploy `docker-compose.yml` + `docker-compose.demo.yml` to the VPS and prune unused images (`docker image prune -f`) to stay within the 20 GB SSD budget.
+## 5. Release, verification and recovery
+
+Deploy Demo runs after a successful platform Release push, or manually from main for a supported version. The GitHub runner rehearses the switch with generated credentials before reaching the VPS. On v0.11.0 the demo mounts the reviewed guest privacy handlers and showcase seeder read-only over the original tagged backend. Later releases must include these files. The published images and tags stay unchanged.
+
+The script pulls images before downtime, stops writers and checks the PostgreSQL dump inventory. It retains the previous volumes, images and private configuration. It switches to new volumes and tests both roles, including two independent guest sign-ins and PDF download. A failed switch stops the candidate and attempts to start the previous services. On success, `.demo/current` points to the active directory under the deployment root. Use all three Compose files there, in order — docker-compose.yml, docker-compose.demo.yml and showcase.yml.
+
+Keep the private `previous/` directory restricted to the deployment account. It contains the dump, the old configuration, the previous directory and the list of running services. Treat these files and retired volumes as sensitive. Check free space before deployments and remove obsolete backups and unused volumes under your retention policy after acceptance. The workflow does not prune unrelated Docker resources. Verify a full restore separately before relying on the dump.

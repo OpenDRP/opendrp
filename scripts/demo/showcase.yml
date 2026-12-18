@@ -1,0 +1,27 @@
+# Public walkthrough only. Compose project-scoped volumes replace the installation names.
+volumes:
+  postgres_data:
+    name: ${DEMO_SLOT:?missing demo slot}-postgres
+  redis_data:
+    name: ${DEMO_SLOT:?missing demo slot}-redis
+  reports_store:
+    name: ${DEMO_SLOT:?missing demo slot}-reports
+services:
+  backend:
+    environment:
+      DEMO_MODE: "true"
+      DEMO_DATASET: showcase
+    volumes:
+      - ./auth_common.py:/app/app/api/v1/routers/auth_common.py:ro
+      - ./auth.py:/app/app/api/v1/routers/auth.py:ro
+      - ./auth_sessions.py:/app/app/api/v1/routers/auth_sessions.py:ro
+      - ./seed_showcase.py:/app/scripts/seed_showcase.py:ro
+  frontend:
+    volumes:
+      - ./index.html:/usr/share/nginx/html/index.html:ro
+  connector-core:
+    profiles: ["disabled-on-demo"]
+  connector-phishing-dnstwist:
+    profiles: ["disabled-on-demo"]
+  celery-worker:
+    command: celery -A app.core.celery_app worker --loglevel=warning --queues=reports -P solo
