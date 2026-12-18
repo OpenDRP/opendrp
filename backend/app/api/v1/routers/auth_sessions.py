@@ -16,9 +16,11 @@ from app.api.v1.routers.auth_common import (
     _REFRESH_COOKIE,
     _current_family_id,
     _forbid_demo_account_mutation,
+    _is_demo_locked_user,
     _issue_session,
     _mfa_is_locked,
     _record_mfa_failure,
+    _self_profile,
 )
 from app.core.audit import AuditLogger
 from app.core.exceptions import ConflictException, UnauthorizedException
@@ -41,7 +43,7 @@ router = APIRouter()
 
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: User = Depends(require_self_service)) -> UserResponse:
-    return UserResponse.model_validate(current_user)
+    return _self_profile(current_user)
 
 
 @router.post("/password", response_model=TokenResponse)
@@ -133,6 +135,8 @@ async def list_sessions(
     current_user: User = Depends(require_self_service),
 ) -> list[SessionResponse]:
     """List active refresh-token sessions for the current user."""
+    if _is_demo_locked_user(current_user):
+        return []
     current_family = _current_family_id(refresh_cookie, request)
     rows = (
         await db.execute(
@@ -239,6 +243,8 @@ async def security_activity(
     current_user: User = Depends(require_self_service),
 ) -> list[SecurityActivityResponse]:
     """Show recent security events for this account, with secrets excluded."""
+    if _is_demo_locked_user(current_user):
+        return []
     security_actions = (
         "auth.login.success",
         "auth.login.failure",

@@ -36,6 +36,7 @@ from app.api.v1.routers.auth_common import (
     _rate_limiter,
     _record_failed_login,
     _record_mfa_failure,
+    _self_profile,
     _user_is_db_locked,
 )
 from app.api.v1.routers.auth_mfa import router as mfa_router
@@ -71,7 +72,6 @@ from app.schemas.user import (
     LoginRequest,
     RefreshTokenRequest,
     TokenResponse,
-    UserResponse,
 )
 from app.services import invitations
 from app.services.refresh_sessions import revoke_refresh_families
@@ -559,7 +559,7 @@ async def refresh_token(
     new_refresh, new_refresh_expires, new_jti, _ = create_refresh_token(
         data, family_id=family_id_str
     )
-    user_response = UserResponse.model_validate(user)
+    user_response = _self_profile(user)
     response.set_cookie(
         _REFRESH_COOKIE,
         new_refresh,

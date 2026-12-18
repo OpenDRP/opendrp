@@ -2,7 +2,7 @@
 #
 # Runs automatically when the `Release` workflow publishes a GitHub release
 # (after Trivy scan and release smoke tests succeed), or manually via
-# workflow_dispatch for any release version. Requires the `demo` GitHub
+# workflow_dispatch for a supported platform version. Requires the `demo` GitHub
 # Environment with SSH secrets documented in docs/demo-deployment.md.
 
 name: Deploy Demo
@@ -11,12 +11,10 @@ on:
   workflow_run:
     workflows: ["Release"]
     types: [completed]
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       version:
-        description: Release version to deploy (e.g. 0.2.5 or latest)
+        description: Release version to deploy (e.g. 0.11.0 or latest)
         required: true
         default: latest
         type: string
@@ -31,8 +29,7 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'release' && !github.event.release.prerelease) || (
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository
@@ -41,7 +38,7 @@ jobs:
     environment:
       name: demo
       url: https://demo.opendrp.dev
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Determine target release version
         id: target
@@ -49,16 +46,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             version="${INPUT_VERSION#v}"
-          elif [ "${EVENT_NAME}" = "workflow_run" ]; then
-            version="${WORKFLOW_RUN_BRANCH#v}"
           else
-            version="${RELEASE_TAG#v}"
+            version="${WORKFLOW_RUN_BRANCH#v}"
           fi
           if [[ "$version" == latest ]]; then
             tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
@@ -81,6 +75,35 @@ jobs:
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: deployment
+          persist-credentials: false
+
+      - name: Stage the reviewed demo configuration for the released images
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir staged
+          cp docker-compose.yml docker-compose.demo.yml staged/
+          cp deployment/scripts/demo/{showcase.yml,deploy.sh,verify.py} staged/
+          # v0.11.0 predates guest isolation. Apply only the reviewed demo
+          # modules, without changing a published image or a Git tag.
+          source=backend
+          if [[ "$VERSION" == 0.11.0 ]]; then
+            test "$(git rev-parse HEAD)" = 4416e434d3d00cb3e2703a0ef7c0153548982576
+            source=deployment/backend
+            cmp backend/app/__init__.py "$source/app/__init__.py"
+          fi
+          cp "$source/app/api/v1/routers/"{auth,auth_common,auth_sessions}.py "$source/scripts/seed_showcase.py" staged/
+          bash -n staged/deploy.sh
+      - name: Rehearse the rollout on an isolated runner before reaching the demo host
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: bash deployment/scripts/demo/rehearse.sh "$VERSION" staged
+
       - name: Configure SSH client
         env:
           DEMO_SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
@@ -102,7 +125,7 @@ jobs:
           printf '%s\n' "${DEMO_SSH_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
           chmod 644 "${HOME}/.ssh/known_hosts"
 
-      - name: Sync Compose manifests and deploy release via SSH
+      - name: Deploy a fresh demo and verify both roles
         env:
           DEMO_SSH_HOST: ${{ secrets.DEMO_SSH_HOST }}
           DEMO_SSH_PORT: ${{ secrets.DEMO_SSH_PORT || '22' }}
@@ -113,122 +136,17 @@ jobs:
           TARGET_VERSION: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
-          ssh_opts=(-i "${HOME}/.ssh/id_ed25519" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
-
-          ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
-            "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' bash -s" <<'PRECLEAN'
-          set -euo pipefail
-          mkdir -p "${DEPLOY_DIR}/scripts"
-          if [ -d "${DEPLOY_DIR}" ] && [ -f "${DEPLOY_DIR}/docker-compose.yml" ] && [ -f "${DEPLOY_DIR}/docker-compose.demo.yml" ]; then
-            cd "${DEPLOY_DIR}"
-            COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml docker compose down -v --remove-orphans </dev/null || true
-          fi
-          # Reclaim disk space from previous release images BEFORE scp/sed/pull so
-          # a small demo VPS never hits "No space left on device" mid-deploy.
-          docker image prune -af || true
-          docker builder prune -af || true
-          df -h /
-          PRECLEAN
-
-          scp "${ssh_opts[@]}" -P "${DEMO_SSH_PORT}" \
-            docker-compose.yml docker-compose.demo.yml \
-            "${DEMO_SSH_USER}@${DEMO_SSH_HOST}:${DEMO_DEPLOY_DIR}/"
-          scp "${ssh_opts[@]}" -P "${DEMO_SSH_PORT}" \
-            scripts/bootstrap_connectors.py \
-            "${DEMO_SSH_USER}@${DEMO_SSH_HOST}:${DEMO_DEPLOY_DIR}/scripts/"
-
-          demo_admin_email_b64="$(printf '%s' "${DEMO_ADMIN_EMAIL:-}" | base64 -w0)"
-          demo_admin_password_b64="$(printf '%s' "${DEMO_ADMIN_PASSWORD:-}" | base64 -w0)"
-          if [ -n "${demo_admin_password_b64}" ]; then
-            echo "::add-mask::${demo_admin_password_b64}"
-          fi
-
-          ssh "${ssh_opts[@]}" -p "${DEMO_SSH_PORT}" "${DEMO_SSH_USER}@${DEMO_SSH_HOST}" \
-            "DEPLOY_DIR='${DEMO_DEPLOY_DIR}' TARGET_VERSION='${TARGET_VERSION}' DEMO_ADMIN_EMAIL_B64='${demo_admin_email_b64}' DEMO_ADMIN_PASSWORD_B64='${demo_admin_password_b64}' bash -s" <<'REMOTE'
-          set -euo pipefail
-          cd "${DEPLOY_DIR}"
-          if [ ! -f .env ]; then
-            echo "ERROR: ${DEPLOY_DIR}/.env does not exist on target host." >&2
-            exit 1
-          fi
-          if grep -qE '^OPENDRP_VERSION=' .env; then
-            sed -i -E "s|^OPENDRP_VERSION=.*|OPENDRP_VERSION=${TARGET_VERSION}|" .env
-          else
-            printf '\nOPENDRP_VERSION=%s\n' "${TARGET_VERSION}" >> .env
-          fi
-          export COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml
-          docker compose down -v --remove-orphans </dev/null
-          docker compose pull </dev/null
-          docker compose up -d --wait postgres redis backend frontend celery-worker </dev/null
-          python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-resolver,dns-tlsprobe --rotate --apply </dev/null
-          docker compose up -d --wait </dev/null
-          read_env_val() {
-            grep -E "^$1=" .env | head -n1 | cut -d= -f2- | sed -E "s/^[\"']|[\"']$//g; s/^[[:space:]]+|[[:space:]]+$//g" || true
-          }
-          demo_admin_email="$(printf '%s' "${DEMO_ADMIN_EMAIL_B64:-}" | base64 -d)"
-          demo_admin_password="$(printf '%s' "${DEMO_ADMIN_PASSWORD_B64:-}" | base64 -d)"
-          if [ -z "${demo_admin_email}" ]; then
-            demo_admin_email="$(read_env_val DEMO_ADMIN_EMAIL)"
-          fi
-          if [ -z "${demo_admin_password}" ]; then
-            demo_admin_password="$(read_env_val DEMO_ADMIN_PASSWORD)"
-          fi
-          docker compose exec -T \
-            -e "DEMO_ADMIN_EMAIL=${demo_admin_email}" \
-            -e "DEMO_ADMIN_PASSWORD=${demo_admin_password}" \
-            backend python -m scripts.seed_demo </dev/null
-          curl -fsS http://127.0.0.1:3000/api/v1/ready
-          echo
-          # Post-deploy smoke verification: confirm target version, zero silent
-          # connectors and healthy audit chain. Report upstream errors separately.
-          TARGET_VERSION="${TARGET_VERSION}" python3 - <<'PY'
-          import json, os, sys, time, urllib.request, http.cookiejar
-
-          BASE = "http://127.0.0.1:3000"
-          target = os.environ.get("TARGET_VERSION", "")
-          cj = http.cookiejar.CookieJar()
-          op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-
-          def req(method, path, body=None, headers=None):
-              hdrs = {"Accept": "application/json", **(headers or {})}
-              data = None
-              if body is not None:
-                  hdrs["Content-Type"] = "application/json"
-                  data = json.dumps(body).encode()
-              r = urllib.request.Request(BASE + path, data=data, headers=hdrs, method=method)
-              with op.open(r, timeout=20) as resp:
-                  return json.loads(resp.read().decode())
-
-          health = req("GET", "/api/v1/health")
-          if target and target != "latest" and health.get("version") != target:
-              raise SystemExit(f"Version mismatch: expected {target}, got {health.get('version')}")
-
-          login = req("POST", "/api/v1/auth/demo-login", {})
-          auth = {"Authorization": f"Bearer {login['access_token']}"}
-          stats = req("GET", "/api/v1/dashboard/stats", headers=auth)
-          platform = stats.get("platform") or {}
-          if platform.get("audit_degraded"):
-              raise SystemExit("Post-deploy smoke check failed: audit_degraded is true")
-          conns = platform.get("connectors") or {}
-          if int(conns.get("silent") or 0) > 0:
-              raise SystemExit(f"Post-deploy smoke check failed: silent connectors={conns}")
-
-          # Wait briefly for initial demo jobs to settle, then ensure none errored.
-          time.sleep(10)
-          jobs = (req("GET", "/api/v1/jobs?limit=25", headers=auth) or {}).get("items", [])
-          errors = [job for job in jobs if job.get("status") == "error"]
-          upstream = [job for job in errors if job.get("error_message") == "connector provider error"]
-          if upstream:
-              print(f"::warning title=Demo provider health::{len(upstream)} initial jobs reported provider errors")
-          if len(errors) != len(upstream):
-              raise SystemExit("Post-deploy smoke failed: initial jobs reported application errors")
-          print(
-              f"Demo smoke OK: version={health.get('version')}, "
-              f"enabled_connectors={conns.get('enabled')}, jobs_checked={len(jobs)}"
-          )
-          PY
-          docker image prune -af || true
-          REMOTE
+          test -n "$DEMO_ADMIN_EMAIL" && test -n "$DEMO_ADMIN_PASSWORD" || exit 1
+          [[ "$DEMO_DEPLOY_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          slot="demo-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          remote="$DEMO_SSH_USER@$DEMO_SSH_HOST"
+          opts=(-i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+          ssh "${opts[@]}" -p "$DEMO_SSH_PORT" "$remote" \
+            "cd '$DEMO_DEPLOY_DIR' && umask 077 && mkdir -p .demo && mkdir '.demo/$slot'"
+          scp "${opts[@]}" -P "$DEMO_SSH_PORT" staged/* "$remote:$DEMO_DEPLOY_DIR/.demo/$slot/"
+          python3 -c 'import json,os; print(json.dumps(dict(email=os.environ["DEMO_ADMIN_EMAIL"], password=os.environ["DEMO_ADMIN_PASSWORD"])))' | \
+            ssh "${opts[@]}" -p "$DEMO_SSH_PORT" "$remote" \
+              "cd '$DEMO_DEPLOY_DIR' && bash '.demo/$slot/deploy.sh' '$slot' '$TARGET_VERSION'"
 
       - name: Clean up SSH key
         if: always()

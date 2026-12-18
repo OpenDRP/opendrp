@@ -122,4 +122,8 @@ def test_registry_writes_wait_for_ci_scan_and_smoke():
 def test_demo_checks_out_the_selected_release():
     steps = yaml.safe_load((ROOT / ".github/workflows/deploy-demo.yml").read_text())["jobs"]["deploy"]["steps"]
     refs = [s["with"]["ref"] for s in steps if s.get("uses", "").startswith("actions/checkout@")]
-    assert refs == ["refs/tags/v${{ steps.target.outputs.version }}"]
+    assert refs == ["refs/tags/v${{ steps.target.outputs.version }}", "${{ github.sha }}"]
+    launch = (ROOT / "scripts/demo/deploy.sh").read_text()
+    assert "down -v" not in launch and "prune" not in launch
+    assert launch.index("next pull") < launch.index("pg_dump") < launch.index("old down")
+    assert launch.index('python3 "$dir/verify.py"') < launch.index('mv -Tf')

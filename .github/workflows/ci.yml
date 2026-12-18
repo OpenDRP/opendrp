@@ -491,7 +491,19 @@ jobs:
       - name: Validate the installation shape (base file only, as `make up` uses)
         run: docker compose -f docker-compose.yml config --quiet
       - name: Validate the demo overlay shape
-        run: docker compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet
+          DEMO_SLOT=demo-ci docker compose -f docker-compose.yml -f docker-compose.demo.yml -f scripts/demo/showcase.yml config --quiet
+          bash -n scripts/demo/deploy.sh
+          bash -n scripts/demo/rehearse.sh
+      - name: Rehearse the demo on published 0.11.0 images
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir staged
+          cp docker-compose.yml docker-compose.demo.yml scripts/demo/{deploy.sh,verify.py,showcase.yml} staged/
+          cp backend/app/api/v1/routers/{auth,auth_common,auth_sessions}.py backend/scripts/seed_showcase.py staged/
+          # The rehearsal uses its own environment, network and synthetic credentials.
+          env -i PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" bash scripts/demo/rehearse.sh 0.11.0 staged
       - name: Validate the Caddy TLS overlay shape
         env:
           PUBLIC_DOMAIN: drp.example.com

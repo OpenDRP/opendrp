@@ -108,3 +108,36 @@ async def test_demo_viewer_cannot_mutate_password_mfa_or_sessions(
         headers=auth_headers_admin,
     )
     assert admin_mfa.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_guests_share_no_session_or_audit_history(
+    client, db_session, auth_headers_admin, monkeypatch
+):
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "DEMO_VIEWER_EMAIL", "guest@example.org")
+    db_session.add(User(
+        email=settings.DEMO_VIEWER_EMAIL,
+        password_hash=hash_password("DemoOnlyLongPass123!"),
+        role=UserRole.viewer.value,
+        is_active=True,
+    ))
+    await db_session.commit()
+    guests = []
+    for _ in range(2):
+        result = await client.post("/api/v1/auth/demo-login")
+        assert result.status_code == 200
+        assert result.json()["user"]["last_login_at"] is None
+        guests.append({"Authorization": "Bearer " + result.json()["access_token"]})
+    for headers in guests:
+        me = (await client.get("/api/v1/auth/me", headers=headers)).json()
+        assert me["last_login_at"] is None and me["updated_at"] == me["created_at"]
+        for path in ("auth/sessions", "auth/security-activity"):
+            response = await client.get("/api/v1/" + path, headers=headers)
+            assert response.status_code == 200 and response.json() == []
+        for path in ("audit/logs", "audit/actions", "users"):
+            assert (await client.get("/api/v1/" + path, headers=headers)).status_code == 403
+    audit = await client.get("/api/v1/audit/logs", headers=auth_headers_admin,
+                             params={"user_id": me["id"], "action": "auth.login.success"})
+    assert audit.status_code == 200
+    assert audit.json()["total"] >= 2

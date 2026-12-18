@@ -146,7 +146,7 @@ async def _issue_session(
             access_token=access_token,
             token_type="bearer",
             expires_in=expires_in,
-            user=UserResponse.model_validate(user),
+            user=_self_profile(user),
         ),
         refresh_fid,
     )
@@ -160,6 +160,17 @@ def _is_demo_locked_user(user: User) -> bool:
         user.email.strip().lower() == settings.DEMO_VIEWER_EMAIL.strip().lower()
         and role_name(user.role) == "viewer"
     )
+
+
+def _self_profile(user: User) -> UserResponse:
+    """Shared guests have no private sign-in history. Keep the admin view intact."""
+    profile = UserResponse.model_validate(user)
+    if _is_demo_locked_user(user):
+        profile.last_login_at = None
+        profile.updated_at = profile.created_at
+        profile.failed_login_attempts = 0
+        profile.locked_until = None
+    return profile
 
 
 def _forbid_demo_account_mutation(user: User) -> None:
