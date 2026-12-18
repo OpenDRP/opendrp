@@ -1,7 +1,6 @@
 """Self-service Takedown Kit & Evidence Pack builder for confirmed phishing threats.
 
-Assembles registrar & hosting abuse contacts (with best-effort public IP RDAP
-enrichment), a structured RFC-2142 abuse notice, direct reporting links for
+Assembles registrar & hosting abuse contacts from stored evidence, a structured RFC-2142 abuse notice, direct reporting links for
 major blocklists, and a downloadable ZIP evidence bundle with SHA-256 hashes.
 """
 
@@ -9,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import ipaddress
 import json
 import re
 import zipfile
@@ -18,7 +16,6 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-import httpx
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,9 +24,6 @@ from app.models.phishing import PhishingCandidateSignal, PhishingDomain
 
 log = structlog.get_logger()
 
-_RDAP_IP_BASE = "https://rdap.org/ip/"
-_RDAP_MAX_REDIRECTS = 3
-_RDAP_TIMEOUT_SECONDS = 6.0
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -97,61 +91,6 @@ def parse_rdap_ip_payload(data: dict[str, Any]) -> HostingRdapInfo:
         hosting_asn=hosting_asn[:64] if hosting_asn else None,
         hosting_abuse_email=abuse_email or fallback_email,
     )
-
-
-async def lookup_ip_rdap(ip_raw: str | None) -> HostingRdapInfo | None:
-    """Best-effort global IP RDAP lookup via IANA RDAP bootstrap (ARIN/RIPE/APNIC/LACNIC/AFRINIC).
-
-    Refuses private, loopback, link-local, and non-global addresses and validates
-    every redirect hop through ``ensure_allowed(..., strict=True)`` so no internal
-    address is ever queried.
-    """
-    import asyncio
-    from urllib.parse import urljoin, urlsplit
-    from app.core.outbound import OutboundBlocked, ensure_allowed
-
-    if not ip_raw:
-        return None
-    candidate = ip_raw.strip().split(",")[0].strip()
-    try:
-        addr = ipaddress.ip_address(candidate)
-    except ValueError:
-        return None
-    if not addr.is_global:
-        return None
-
-    url = f"{_RDAP_IP_BASE}{addr.compressed}"
-    try:
-        async with httpx.AsyncClient(
-            timeout=_RDAP_TIMEOUT_SECONDS,
-            follow_redirects=False,
-        ) as client:
-            resp = None
-            for _ in range(_RDAP_MAX_REDIRECTS + 1):
-                host = (urlsplit(url).hostname or "").strip()
-                if not host:
-                    return None
-                await asyncio.to_thread(ensure_allowed, host, strict=True)
-                resp = await client.get(
-                    url,
-                    headers={"Accept": "application/rdap+json, application/json"},
-                )
-                if resp.status_code in {301, 302, 303, 307, 308}:
-                    location = resp.headers.get("location")
-                    if not location:
-                        return None
-                    next_url = urljoin(url, location)
-                    if not next_url.lower().startswith("https://"):
-                        return None
-                    url = next_url
-                    continue
-                break
-        if resp is None or resp.status_code != 200:
-            return None
-        return parse_rdap_ip_payload(resp.json())
-    except (httpx.HTTPError, ValueError, OutboundBlocked) as exc:
-        log.debug("takedown_rdap_lookup_unavailable", ip=addr.compressed, err=type(exc).__name__)
-        return None
 
 
 async def check_open_takedown_liveness(db: AsyncSession, *, limit: int = 50) -> dict[str, int]:
@@ -304,21 +243,8 @@ def build_abuse_notice(
 async def build_takedown_kit(
     db: AsyncSession,
     threat: PhishingDomain,
-    *,
-    refresh_rdap: bool = False,
 ) -> dict[str, Any]:
-    """Build a structured Takedown Kit for one phishing threat row."""
-    if threat.ip_address and (refresh_rdap or not threat.hosting_abuse_email):
-        rdap = await lookup_ip_rdap(threat.ip_address)
-        if rdap is not None:
-            if rdap.hosting_org and (refresh_rdap or not threat.hosting_org):
-                threat.hosting_org = rdap.hosting_org
-            if rdap.hosting_asn and (refresh_rdap or not threat.hosting_asn):
-                threat.hosting_asn = rdap.hosting_asn
-            if rdap.hosting_abuse_email and (refresh_rdap or not threat.hosting_abuse_email):
-                threat.hosting_abuse_email = rdap.hosting_abuse_email
-            await db.flush()
-
+    """Use stored evidence only. No IP registry has been approved for disclosure."""
     sig_rows = list(
         (
             await db.execute(

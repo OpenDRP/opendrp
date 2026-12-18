@@ -18,10 +18,10 @@ finally:
 class Stack:
     def __init__(self):
         self.calls = []
-        self.running = "postgres redis backend frontend celery-beat celery-worker connector-core connector-pro backup caddy"
+        self.running = "postgres redis backend frontend celery-beat celery-worker connector-core connector-phishing-dnstwist backup caddy"
         self.configured = self.running
         self.ready = "ok"
-        self.version = "0.10.0"
+        self.version = "0.11.1"
         self.pending = "0"
 
     def __call__(self, *args):
@@ -31,11 +31,11 @@ class Stack:
         if "ps" in args:
             return self.running
         if "config" in args:
-            services = {s: {"image": f"local/{s}:0.10.0"} for s in self.configured.split()}
+            services = {s: {"image": f"local/{s}:0.11.1"} for s in self.configured.split()}
             return json.dumps({"services": services})
         if args[-1].endswith("/health"):
             target = any("up" in c for c in self.calls)
-            return json.dumps({"version": self.version if target else "0.9.1", "status": "ok"})
+            return json.dumps({"version": self.version if target else "0.11.0", "status": "ok"})
         if args[-1].endswith("/ready"):
             return json.dumps({"status": "ready", "audit_degraded": False,
                                "checks": {"database": "ok", "redis": "ok", "audit": self.ready}})
@@ -53,13 +53,13 @@ def test_profiles_tls_and_verified_snapshot_before_start():
     steps = [" build ", " stop ", "BACKUP_ONCE=1", "verify_restore.sh", " up ", "/ready", "last_seen_at"]
     indices = [next(i for i, c in enumerate(calls) if step in c) for step in steps]
     assert indices == sorted(indices)
-    assert "OPENDRP_VERSION=0.9.1" in calls[indices[2]]
+    assert "OPENDRP_VERSION=0.11.0" in calls[indices[2]]
     assert "docker-compose.tls.yml" in calls[indices[4]]
-    assert any(" up " in c and "connector-pro" in c and "celery-beat" in c for c in calls)
+    assert any(" up " in c and "connector-phishing-dnstwist" in c and "celery-beat" in c for c in calls)
     assert not any("prune" in c or " down " in c for c in calls)
 
 
-@pytest.mark.parametrize("field,value", [("version", "0.9.1"), ("ready", "degraded"), ("pending", "2")])
+@pytest.mark.parametrize("field,value", [("version", "0.11.0"), ("ready", "degraded"), ("pending", "2")])
 def test_failure_keeps_writers_stopped(field, value):
     stack = Stack()
     setattr(stack, field, value)
@@ -73,7 +73,7 @@ def test_failure_keeps_writers_stopped(field, value):
 
 def test_profile_drift_aborts_before_downtime():
     stack = Stack()
-    stack.configured = stack.running.replace("connector-pro", "")
+    stack.configured = stack.running.replace("backup", "")
     with pytest.raises(upgrade.UpgradeError):
         upgrade.upgrade(stack)
     assert not any("stop" in c for c in stack.calls)
@@ -139,3 +139,33 @@ def test_backup_permissions_checked_before_downtime():
     with pytest.raises(upgrade.UpgradeError, match="Cannot write"):
         upgrade.upgrade(denied)
     assert not any("stop" in call or "pull" in call for call in stack.calls)
+
+
+def test_crossing_the_data_migration_boundary_never_stops_services():
+    stack = Stack()
+
+    def before(*args):
+        if args[-1].endswith("/health"):
+            return json.dumps({"version": "0.10.0", "status": "ok"})
+        return stack(*args)
+
+    with pytest.raises(upgrade.UpgradeError, match="one-time data migration"):
+        upgrade.upgrade(before)
+    assert not any("stop" in args or "pull" in args or "build" in args for args in stack.calls)
+
+
+def test_addon_preflight_precedes_downtime(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    directory = tmp_path / ".opendrp-addons"
+    directory.mkdir()
+    (directory / "compose.json").write_text("{}")
+    stack = Stack()
+    stack.running += " addon-hibp"
+    stack.configured = stack.running
+    with pytest.raises(upgrade.UpgradeError, match="unsupported platform version"):
+        upgrade.upgrade(stack)
+    assert all(".opendrp-addons/compose.json" in call for call in stack.calls)
+    assert not any("stop" in call for call in stack.calls)
+    (directory / "pending.json").write_text("{}")
+    with pytest.raises(upgrade.UpgradeError, match="interrupted"):
+        upgrade.upgrade(stack)

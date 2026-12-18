@@ -1,3 +1,4 @@
+import { AddonPanel } from "@/pages/settings/AddonPanel";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, RefreshCw, Rocket, Globe, Calendar, Hash, Trash2, Mail, Eraser, PlusCircle } from "lucide-react";
@@ -610,6 +611,7 @@ export default function BreachesPage() {
         </div>
       </div>
 
+      <AddonPanel />
       <Card>
         <CardHeader className="pb-4">
           <CardTitle className="text-base">Filters</CardTitle>

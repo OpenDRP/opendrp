@@ -1,16 +1,4 @@
-"""The version gate has to see a tree whose release version disagrees with itself.
-
-The gate used to compare three statements inside the core. Two more trees state
-the same release — the connector SDK every bundled connector imports and
-registers with, and the SPA package — and both had drifted: the connector
-runtime announced `1.2.0` as its `api_version`, the SDK package metadata and
-`__version__` said `1.0.0`, and `frontend/package.json` said `1.0.0`, while the
-platform was `0.2.0`. Nothing was red, because nothing compared them.
-
-Each test below builds the smallest checkout that demonstrates one failure mode,
-and the shipped tree is asserted to be consistent as well — a gate that only
-fails on a synthetic tree is a rule nobody satisfies.
-"""
+"""Check drift within the platform release and within the independent SDK."""
 
 from __future__ import annotations
 
@@ -96,7 +84,7 @@ def test_the_shipped_tree_declares_one_release_version() -> None:
 # Disagreement
 # ==============================================================================
 def test_a_connector_announcing_another_release_is_reported(tmp_path: Path) -> None:
-    """The connector's `api_version` is the release it was built from, not its own."""
+    """All three declarations of the SDK release must agree."""
     root = _checkout(
         tmp_path,
         {"connectors/base/opendrp_connector/base.py": 'SDK_VERSION = "1.2.0"\n'},
@@ -233,4 +221,11 @@ def test_the_wire_protocol_revision_is_not_a_release(tmp_path: Path) -> None:
         },
     )
 
+    assert gate.check(root) == []
+
+def test_sdk_can_ship_independently(tmp_path: Path) -> None:
+    root = _checkout(tmp_path, {})
+    for path in (root / "connectors/base").rglob("*"):
+        if path.is_file():
+            path.write_text(path.read_text().replace("0.2.0", "0.11.1"))
     assert gate.check(root) == []

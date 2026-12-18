@@ -452,8 +452,7 @@ const cases: Case[] = [
     name: "getPhishingTakedownKit",
     method: "get",
     url: `/phishing/threats/${id}/takedown-kit`,
-    params: { refresh_rdap: true },
-    call: () => endpoints.getPhishingTakedownKit(id, { refresh_rdap: true }),
+    call: () => endpoints.getPhishingTakedownKit(id),
   },
   {
     name: "downloadPhishingEvidencePack",
@@ -689,6 +688,15 @@ const cases: Case[] = [
   },
   { name: "getJob", method: "get", url: `/jobs/${id}`, call: () => endpoints.getJob(id) },
   { name: "deleteJob", method: "delete", url: `/jobs/${id}`, call: () => endpoints.deleteJob(id) },
+  { name: "optionalPackages", method: "get", url: "/connectors/addons/catalog", call: () => endpoints.optionalPackages() },
+  { name: "addonStatus", method: "get", url: "/connectors/addons", call: () => endpoints.addonStatus() },
+  {
+    name: "addonConsent",
+    method: "put",
+    url: "/connectors/addons/hibp/consent",
+    body: { fingerprint: "a".repeat(64), allow: true },
+    call: () => endpoints.addonConsent("a".repeat(64), true),
+  },
   { name: "listConnectors", method: "get", url: "/connectors", call: () => endpoints.listConnectors() },
   {
     name: "listSourceAccounts",

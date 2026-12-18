@@ -14,8 +14,7 @@
 #
 # Typical use, in this order:
 #
-#   docker compose stop backend celery-worker celery-beat connector-phishing-dnstwist \
-#                        connector-pro connector-telegram-intel
+#   docker compose stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist
 #   make restore FILE=backups/opendrp-20260913T041500Z.dump
 #   docker compose up -d
 #
@@ -76,7 +75,7 @@ if [ "${others:-0}" -gt 0 ]; then
     fail "${others} other client connection(s) to '${PGDATABASE}'.
        Stop the services that hold them first, then restore:
          docker compose stop backend celery-worker celery-beat \\
-                              connector-core connector-phishing-dnstwist connector-pro connector-telegram-intel"
+                              connector-core connector-phishing-dnstwist"
 fi
 
 # Verify this exact timestamp, even if a new latest.id appears concurrently.

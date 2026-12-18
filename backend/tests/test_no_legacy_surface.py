@@ -177,19 +177,13 @@ def test_the_removed_machinery_is_not_back_under_the_same_name() -> None:
     assert not offences, "removed compatibility machinery is back:\n" + "\n".join(offences)
 
 
-def test_there_is_exactly_one_migration_and_it_is_the_baseline() -> None:
-    """A second revision would be a migration this release cannot need.
-
-    Everything the schema ever required is in the baseline, so a new file here
-    means either a compatibility migration or a change that should have gone into
-    the baseline.
-    """
+def test_addon_revision_extends_the_published_baseline() -> None:
     versions = _ROOT / "backend" / "alembic" / "versions"
-    revisions = sorted(
-        path.name for path in versions.glob("*.py") if not path.name.startswith("__")
-    )
-
-    assert revisions == [f"{_BASELINE}.py"], f"unexpected revision files: {revisions}"
+    revisions = sorted(path.stem for path in versions.glob("*.py") if not path.name.startswith("__"))
+    assert revisions == [_BASELINE, "0002_connector_addon"]
+    addon = (versions / "0002_connector_addon.py").read_text(encoding="utf8")
+    assert f'down_revision = "{_BASELINE}"' in addon
+    assert 'revision = "0002_connector_addon"' in addon
 
 
 def test_the_baseline_starts_from_nothing() -> None:

@@ -801,10 +801,10 @@ def _next_steps(monkeypatch: pytest.MonkeyPatch, has_make: bool, **kwargs) -> st
 
 @pytest.mark.parametrize("has_make", [True, False])
 def test_next_steps_use_one_bootstrap_command(monkeypatch, has_make):
-    out = _next_steps(monkeypatch, has_make=has_make, connectors=("dnstwist", "hibp", "shodan"))
+    out = _next_steps(monkeypatch, has_make=has_make, connectors=("dnstwist", "resolver", "tls"))
     assert out.count(" --apply") == 1
     assert "--dry-run" in out
-    assert "--connectors phishing-dnstwist,breaches-hibp,phishing-shodan --apply" in out
+    assert "--connectors phishing-dnstwist,dns-resolver,dns-tlsprobe --apply" in out
     assert "--include-defaults" not in out
     assert "manage_connector_tokens issue" not in out
     assert "make connector-token " not in out
@@ -815,7 +815,7 @@ def test_next_steps_use_one_bootstrap_command(monkeypatch, has_make):
 @pytest.mark.parametrize("has_make", [True, False])
 @pytest.mark.parametrize("selection,expected", [
     (("dnstwist",), "phishing-dnstwist"),
-    (("hibp", "shodan"), "breaches-hibp,phishing-shodan"),
+    (("resolver", "tls"), "dns-resolver,dns-tlsprobe"),
 ])
 def test_wizard_preserves_exact_worker_selection(monkeypatch, has_make, selection, expected):
     out = _next_steps(monkeypatch, has_make=has_make, connectors=selection)
@@ -858,7 +858,7 @@ def test_next_steps_keep_every_command_on_one_line(monkeypatch) -> None:
         out = _next_steps(
             monkeypatch,
             has_make=has_make,
-            connectors=("dnstwist", "shodan"),
+            connectors=("dnstwist", "resolver"),
         )
         for line in out.splitlines():
             assert not line.rstrip().endswith(continuations), (has_make, line)
@@ -931,8 +931,6 @@ def test_the_public_url_prompt_shows_the_shape_of_an_answer(
             "",  # the public URL: empty is refused, and the example is already on screen
             "https://drp.example.com",
             "",  # keep the default loopback bindings
-            "n",  # no Shodan
-            "n",  # no HIBP
             "",  # require MFA (the default)
             "",  # keep the default retention windows
         ],

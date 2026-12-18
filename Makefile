@@ -23,7 +23,8 @@
 # the wrong shape — and that matters most for `backup`, which writes to a
 # different path in each shape and would otherwise archive an empty directory
 # without complaint.
-COMPOSE = docker compose -f docker-compose.yml
+ADDONS = $(if $(wildcard .opendrp-addons/compose.json),-f .opendrp-addons/compose.json)
+COMPOSE = docker compose -f docker-compose.yml $(ADDONS)
 TOOLS = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 
 help:
@@ -269,22 +270,9 @@ migrate:
 #        make connector-token-rotate NAME=phishing-dnstwist
 CONNECTOR_CREDENTIALS = \
 	phishing-dnstwist=CONNECTOR_TOKEN_DNSTWIST \
-	phishing-ctlogs=CONNECTOR_TOKEN_PHISHING_CTLOGS \
-	phishing-shodan=CONNECTOR_TOKEN_SHODAN \
-	phishing-netlas=CONNECTOR_TOKEN_NETLAS_PHISHING \
-	threat-feeds-open=CONNECTOR_TOKEN_OPEN_FEEDS \
-	brand-appstore=CONNECTOR_TOKEN_BRAND_APPSTORE \
-	breaches-hudsonrock=CONNECTOR_TOKEN_HUDSONROCK \
-	breaches-hibp=CONNECTOR_TOKEN_HIBP \
-	dns-netlas=CONNECTOR_TOKEN_NETLAS_DNS_SECURITY \
 	dns-rdap=CONNECTOR_TOKEN_DNS_RDAP \
 	dns-resolver=CONNECTOR_TOKEN_DNS_RESOLVER \
-	dns-tlsprobe=CONNECTOR_TOKEN_DNS_TLSPROBE \
-	dns-ctlogs=CONNECTOR_TOKEN_DNS_CTLOGS \
-	dns-virustotal=CONNECTOR_TOKEN_DNS_VIRUSTOTAL \
-	exposure-netlas=CONNECTOR_TOKEN_NETLAS_EXPOSURE \
-	exposure-netlas-endpoints=CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS \
-	exposure-shodan-endpoints=CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS
+	dns-tlsprobe=CONNECTOR_TOKEN_DNS_TLSPROBE
 CONNECTOR_TOKEN_VAR = $(shell for pair in $(CONNECTOR_CREDENTIALS); do case "$$pair" in "$(NAME)="*) found="$${pair#*=}";; esac; done; echo "$${found:-CONNECTOR_TOKEN_$$(echo "$(NAME)" | tr '[:lower:]-' '[:upper:]_')}")
 
 connector-token:
@@ -370,9 +358,11 @@ backup-verify:
 # forwarded into the container with `-e`: a container gets the environment its
 # service declares, not the shell it was started from, so a variable set only on
 # the command line would never reach the script that reads it. Stop the writers:
-#   docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist connector-pro
+#   docker compose -f docker-compose.yml stop backend celery-worker celery-beat connector-core connector-phishing-dnstwist
 #   make restore FILE=backups/opendrp-20260913T041500Z.dump
 restore:
+	@if test -n "$(wildcard .opendrp-addons/pending.json .opendrp-addons/*/pending.json)"; then echo "Recover the interrupted package operation before restoring."; exit 1; fi
+	@if test -f .opendrp-addons/compose.json && grep -q '"addon-' .opendrp-addons/compose.json; then echo "Disable add-ons on the host before restoring."; exit 1; fi
 	@test -n "$(FILE)" || (echo "Usage: make restore FILE=<dump>  (CONFIRM_RESTORE=yes is demanded by the script)" && exit 2)
 	BACKUP_REPORTS_MOUNT_MODE=rw $(COMPOSE) run --rm -e CONFIRM_RESTORE -e REQUIRE_REPORT_ARCHIVE -e RESTORE_SKIP_SAFETY_COPY backup \
 		sh /backup-scripts/restore.sh /backups/$(if $(filter backups/pre-upgrade/%,$(FILE)),pre-upgrade/)$(notdir $(FILE))

@@ -1,3 +1,4 @@
+import { AddonPanel, PackageCatalog } from "@/pages/settings/AddonPanel";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -298,11 +299,19 @@ export default function SettingsPage() {
   });
 
   // Connector registry (core + connector architecture).
-  const { data: connectors } = useQuery({
+  const catalog = useQuery({
+    queryKey: ["connectors", "addons", "catalog"],
+    queryFn: () => endpoints.optionalPackages(),
+    refetchInterval: 30000,
+    retry: false,
+  });
+  const managed = new Set(catalog.data?.flatMap(row => row.functions));
+  const { data: registered } = useQuery({
     queryKey: ["connectors"],
     queryFn: endpoints.listConnectors,
     refetchInterval: 15_000,
   });
+  const connectors = registered?.filter(c => !managed.has(c.name));
   const { data: sourceAccounts = [] } = useQuery({
     queryKey: ["source-accounts"],
     queryFn: () => endpoints.listSourceAccounts ? endpoints.listSourceAccounts() : Promise.resolve([]),
@@ -655,8 +664,10 @@ export default function SettingsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {(connectors || []).some((connector: Connector) => connector.provider) && <IntelligenceSetupWizard
-                  connectors={(connectors || []).filter((connector: Connector) => !!connector.provider)}
+                <AddonPanel manage />
+                <PackageCatalog rows={catalog.data} failed={catalog.isError} />
+                {(connectors || []).some((connector: Connector) => connector.provider && connector.name !== "breaches-hibp") && <IntelligenceSetupWizard
+                  connectors={(connectors || []).filter((connector: Connector) => !!connector.provider && connector.name !== "breaches-hibp")}
                   accounts={sourceAccounts || []}
                   selectedId={setupConnectorId}
                   onSelect={setSetupConnectorId}
@@ -708,7 +719,7 @@ export default function SettingsPage() {
                     container: without a credential a worker cannot register or claim work.
                   </p>
                 )}
-                {(connectors || []).map((c: Connector) => (
+                {(connectors || []).filter(c => c.name !== "breaches-hibp").map((c: Connector) => (
                   <ConnectorRow
                     key={c.id}
                     conn={c}

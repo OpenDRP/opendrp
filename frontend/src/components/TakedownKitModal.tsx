@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, ExternalLink, Mail, RefreshCw, ShieldAlert } from "lucide-react";
+import { Copy, Download, ExternalLink, Mail, ShieldAlert } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
 import { threatStatusLabel } from "@/lib/labels";
@@ -38,22 +38,6 @@ export function TakedownKitModal({
     queryKey: ["phishing-takedown-kit", threat?.id],
     queryFn: () => endpoints.getPhishingTakedownKit(threat!.id),
     enabled: open && Boolean(threat?.id),
-  });
-
-  const refreshRdapMut = useMutation({
-    mutationFn: () => endpoints.getPhishingTakedownKit(threat!.id, { refresh_rdap: true }),
-    onSuccess: (data) => {
-      qc.setQueryData(["phishing-takedown-kit", threat?.id], data);
-      qc.invalidateQueries({ queryKey: ["phishing"] });
-      toast({ title: "Hosting RDAP refreshed" });
-    },
-    onError: (err) => {
-      toast({
-        title: "RDAP refresh failed",
-        description: describeApiError(err),
-        variant: "destructive",
-      });
-    },
   });
 
   const statusMut = useMutation({
@@ -122,7 +106,7 @@ export function TakedownKitModal({
 
         {kitQuery.isLoading && (
           <div className="py-8 text-center text-muted-foreground text-xs">
-            Assembling takedown kit and hosting RDAP metadata…
+            Assembling takedown kit…
           </div>
         )}
 
@@ -203,19 +187,8 @@ export function TakedownKitModal({
 
               <div className="rounded-md border p-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">Hosting Abuse Contact (IP RDAP)</span>
-                  {kit.ip_address && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-2 text-xs"
-                      disabled={refreshRdapMut.isPending}
-                      onClick={() => refreshRdapMut.mutate()}
-                    >
-                      <RefreshCw className={`w-3 h-3 mr-1 ${refreshRdapMut.isPending ? "animate-spin" : ""}`} />
-                      RDAP
-                    </Button>
-                  )}
+                  <span className="font-semibold text-foreground">Hosting Abuse Contact</span>
+                  <span className="text-xs text-muted-foreground">Stored evidence only</span>
                 </div>
                 <div className="text-muted-foreground">
                   Host:{" "}

@@ -10,7 +10,7 @@ two Celery processes (`celery-worker` and `celery-beat`). On a 1 GB RAM VPS, `do
 - consolidate Celery Beat + `default,reports,alerts` queues into a single `celery-worker` process (saving ~205 MiB RAM);
 - tune PostgreSQL (`shared_buffers=32MB`, `max_connections=40`, `192m` cap) and Redis (`--maxmemory 48mb`, `64m` cap);
 - enable `DEMO_MODE=true` for one-click read-only sign-in (`demo@opendrp.dev` with role `viewer`) while blocking password changes, MFA enrolment, and session revocation on that shared account;
-- provision seven keyless workers in `connector-core` and `connector-phishing-dnstwist`, plus Shodan and HIBP in `connector-pro` (profile `pro`). Check provider credentials and account approval before enabling collection.
+- start DNS resolution and TLS checks in `connector-core` and DNSTwist in its own service. The seeder never grants permissions or enables optional providers.
 
 ## 1. Provision the VPS (Ubuntu/Debian)
 
@@ -66,7 +66,7 @@ Ensure `APP_ENV=production`, `CORS_ORIGINS=["https://demo.opendrp.dev"]`, `CANON
 
 ## 3. Initial Stack Setup & Demo Viewer Account
 
-Switch to `deploy`, copy `.env.example` to `/opt/opendrp/.env`, fill in secrets (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, plus optional `SHODAN_API_KEY` and `HIBP_API_KEY`), and start the stack once:
+Switch to `deploy`, copy `.env.example` to `/opt/opendrp/.env`, fill in secrets (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`), and start the stack once:
 
 ```bash
 su - deploy
@@ -76,7 +76,7 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml pull
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --wait
 
 # Bootstrap connector tokens into .env and recreate connector containers
-python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-rdap,dns-resolver,dns-tlsprobe,threat-feeds-open,phishing-ctlogs,brand-appstore,phishing-shodan,breaches-hibp --apply
+python3 scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-resolver,dns-tlsprobe --apply
 ```
 
 Create the admin, read-only demo viewer, and starter demo assets in one command (`DEMO_MODE=true` is required):

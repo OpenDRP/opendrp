@@ -119,8 +119,6 @@ updates:
     directories:
       - /connectors/core
       - /connectors/dnstwist
-      - /connectors/pro
-      - /connectors/telegram_intel
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
@@ -151,8 +149,6 @@ updates:
       - /connectors/base
       - /connectors/dns_security
       - /connectors/dnstwist
-      - /connectors/shodan
-      - /connectors/telegram_intel
     schedule:
       interval: monthly
     open-pull-requests-limit: 3

@@ -1,6 +1,8 @@
 # OpenDRP
 
-OpenDRP is a self-hosted Digital Risk Protection platform for monitoring domains, IP addresses, email accounts, and brand keywords. It detects phishing and look-alike infrastructure, searches Have I Been Pwned (HIBP) breach data, monitors DNS/registration/certificate evidence through DNS Security, generates PDF reports, sends alerts, and records security-relevant activity in an audit trail.
+> **Breaking changes in v0.11.0** — Existing v0.10.0 installations require an [offline migration](docs/upgrading.md#moving-from-v0100-to-v0110) and fresh connector credentials. Keep the old installation intact until acceptance.
+
+OpenDRP is a self-hosted Digital Risk Protection platform for one organization. It monitors domain variations, DNS records and TLS certificates, generates PDF reports, sends configured alerts and records activity in an audit trail. Optional packages extend coverage.
 
 The platform uses a **core + connector** architecture. The FastAPI core owns application state, authorization, validation, jobs, ingestion, deduplication, alerts, scheduling, audit logs, and the web API. External data sources run in independent connector containers and communicate with the core over HTTP.
 
@@ -44,8 +46,6 @@ Browser
 
 connector-core               --> core connector API (shared keyless workers)
 connector-phishing-dnstwist  --> core connector API (standalone)
-connector-pro                --> core connector API (profile pro)
-connector-telegram-intel     --> core connector API (profile telegram-intel)
 ```
 
 The connectors are stateless from the platform perspective:
@@ -60,112 +60,28 @@ The core performs all database writes and applies deduplication, enrichment, ale
 
 ### First-party connectors
 
-A bare `make up` starts two keyless connector services: `connector-core` (bundling
-six zero-key workers: `threat-feeds-open`, `phishing-ctlogs`, `brand-appstore`,
-`dns-rdap`, `dns-resolver`, and `dns-tlsprobe`) and `connector-phishing-dnstwist`.
-Review `python scripts/bootstrap_connectors.py --dry-run`, then run it with
-`--apply`. Hudson Rock shares `connector-core` and requires an explicit
-`--include-defaults --connectors breaches-hudsonrock` selection. It sends
-domains to a third party. Optional HTTP workers use the `pro` profile and
-separate connector tokens. Telegram uses `telegram-intel`. Keep `backup`
-in `COMPOSE_PROFILES` when enabling scheduled local backups.
+A bare `make up` starts `connector-core` (DNS resolver and TLS checks) and the separate `connector-phishing-dnstwist` service. Neither needs a provider account. Review `python scripts/bootstrap_connectors.py --dry-run` before using `--apply`. RDAP requires a separately configured registry and is off by default.
 
 | Connector | Module | Source and scope | Main configuration |
 |---|---|---|---|
 | `phishing-dnstwist` | `phishing` | DNSTwist mutations and DNS resolution for active domain assets | `CONNECTOR_NAME=phishing-dnstwist`, `CONNECTOR_TYPE=phishing` |
-| `phishing-shodan` | `phishing` | Shodan SSL text, HTTP title, and favicon searches (profile `pro`) | `SHODAN_API_KEY`, `SHODAN_SCAN_SSL_TEXT`, `SHODAN_SCAN_HTTP_TITLE`, `SHODAN_SCAN_FAVICON` |
-| `breaches-hibp` | `breaches` | HIBP breached-account and breached-domain lookups (profile `pro`) | `HIBP_API_KEY` |
-| `dns-rdap` | `dns` | Registration/registrar/expiry via RDAP | `CONNECTOR_TOKEN_DNS_RDAP` |
 | `dns-resolver` | `dns` | Current DNS RRsets for active domains | `CONNECTOR_TOKEN_DNS_RESOLVER`, `DNS_NAMESERVERS`, `DNS_SECURITY_RESOLVER_*` |
-| `dns-ctlogs` | `dns` | Historical certificate/subdomain evidence | `CONNECTOR_TOKEN_DNS_CTLOGS`, optional `DNS_SECURITY_CTLOGS_API_TOKEN` |
 | `dns-tlsprobe` | `dns` | The certificate a host serves now, from one bounded handshake per asset and port | `CONNECTOR_TOKEN_DNS_TLSPROBE`, `DNS_SECURITY_TLS_*` |
-| `dns-virustotal` | `dns` | Historical passive-DNS/subdomain intelligence (profile `pro`) | `CONNECTOR_TOKEN_DNS_VIRUSTOTAL`, `DNS_SECURITY_VT_API_KEY`, explicit noncommercial opt-in |
-| `dns-shodan` | `dns` | What our own addresses serve as an independent index saw it, and where else a certificate of ours is served (profile `pro`, shared with `phishing-shodan`) | `CONNECTOR_TOKEN_DNS_SHODAN`, `SHODAN_API_KEY` or the approved source account's stored key |
 
-RDAP, resolver and TLS use `connector-core`. DNS CT Logs, VirusTotal and
-Shodan use `connector-pro`. Keep personal-use VirusTotal disabled in a business
-deployment. See the
-[DNS Security connection guide](docs/dns-security.md#connect-the-workers)
-for per-worker tokens, environment configuration, selective startup and quotas.
-Settings also provides setup controls for provider-backed intelligence workers (core-token issuance, readiness, enabling and account quotas); it does not install provider API secrets or start containers. DNS Security workers use the separate manual token and Compose steps in the guide.
+For built-in DNS workers see the [DNS Security connection guide](docs/dns-security.md#connect-the-workers).
 
-Provider-side limits are worth knowing before the first scan:
+### Optional providers
 
-- **Shodan.** The connector's `ssl:"…"` and `http.favicon.hash` searches use
-  query filters that Shodan does not serve on every plan, so full coverage needs
-  a key of at least the **Membership** tier. A lower-tier key is not reported as
-  a clean scan: the provider's refusal appears in the job summary as a partial
-  scan, and `scan_http_title` is the capability a free key can exercise.
-- **HIBP.** HIBP publishes an integration key for validating an installation
-  without a subscription — `HIBP_API_KEY=00000000000000000000000000000000`. With
-  it, a breaches scan returns the documented fixture breaches for
-  `account-exists@hibp-integration-tests.com` and for `hibp-integration-tests.com`,
-  so adding those two as an `email_account` asset and a `domain` asset gives a
-  new installation a working end-to-end scan. It is a test identity, not a
-  secret: it only ever returns fixture data, and real results need a real key.
+The base installation needs no catalog, commercial feed or provider key. It does not check for breaches, passive DNS, certificate transparency or threat feed matches. Missing coverage is not a clean result. Historical evidence remains available.
 
-  A monitored `domain` is a different lookup from a monitored address: HIBP
-  answers `GET /breacheddomain/{domain}` only for a domain that is **verified**
-  with HIBP and inside the subscription's domain allowance, and refuses an
-  unverified one with `403`. Enrolment is a product flow rather than a dashboard
-  trip: `POST /api/v1/breaches/domain-verification` with `action: "generate"`
-  answers with the TXT record to publish, `action: "verify"` checks whether the
-  source can see it, and the attempt is audited as
-  `breach.domain_verification.requested` whether or not it could be queued. Read
-  the outcome from `GET /api/v1/breaches/provider-readiness`: per domain it says
-  `asked` (the source was put the question), `unscanned` with the source's own
-  reason (`domain_not_verified`, `domain_outside_allowance`,
-  `domain_access_denied`) or `unknown` (the scan stopped before reaching it), and
-  `verifications` carries the newest attempt with `status`
-  (`generated`/`verified`/`not_verified`/`failed`) and the record exactly as the
-  source stated it. An empty Breaches page for a domain is therefore read against
-  that card, not guessed at: a scan that found nothing and a scan the provider
-  refused are both empty on the page, and only the readiness card and the job
-  summary say which one happened.
-
-The connector registry is stored in `drp_connectors`. Administrators can enable or disable a registered connector and update its validated configuration from **Settings → Connectors**. For Shodan, registry settings override environment fallbacks on the next scan.
-
-See [connectors/README.md](connectors/README.md) for the connector protocol and SDK contract.
-
-### Optional passive intelligence
-
-Netlas, including endpoint lookups, and Shodan run under the `pro` profile with separate credentials. Capabilities differ by module and are listed per worker in [Passive source intelligence](docs/source-intelligence.md): the phishing worker searches certificates for a brand, page titles and body text, our own favicon (byte-for-byte and near-duplicate) and the registration and mail facts of confirmed candidates; the DNS worker reads passive A/AAAA/NS records and certificate names; the exposure workers ask what a host serves. The vendor's reputation and tag collections are not read. Account-level quotas, explicit approval and unverified provider-plan limits are on that page too.
-
-### Provider terms, and what the platform keeps of them
-
-A third-party answer is evidence about a name or an address, not a dataset this
-installation is licensed to hold or hand on. Both vendors draw that line, and the
-platform is built to sit inside it:
-
-- **Shodan** permits the API to be integrated into a product **with attribution to
-  Shodan**, and reserves reproduction, resale and redistribution for a separate
-  agreement — redistributing the database itself is the Enterprise Data License
-  ([Terms of Service](https://static.shodan.io/legal/terms.html),
-  [API plans](https://account.shodan.io/billing)). The key is shareable inside your own
-  organization per that FAQ and is not an asset to transfer; the plan tier decides
-  which filters exist at all, which is why a lower-tier key shows up as a partial scan
-  rather than as an empty one.
-- **Netlas** permits commercial client services and "derived findings" on a paid plan,
-  reserves resale and white-label use for an Enterprise add-on, and forbids use that
-  builds or supports a competing product. Credentials are per-account and may not be
-  shared or transferred ([Terms & Conditions](https://netlas.io/legal/terms_and_conditions/)).
-
-What the installation therefore stores is bounded facts about the operator's own
-assets — a name, an address, a port, a certificate, a title, a hash — compared against
-the inventory and scored there. Raw provider response bodies are neither retained nor
-rendered, no provider dataset is mirrored, and `GET /api/v1/exposure/observations`
-serves observations rather than the vendor's records. Neither vendor publishes a
-customer-side retention limit, so how long a fact is kept is this platform's own
-setting (the `*_RETENTION_DAYS` values in [Retention](#retention)); check your own agreement before
-assuming a longer one is permitted, and before enabling a capability whose plan
-entitlement you have not confirmed in the vendor's own console.
+[Optional packages](docs/deployment.md#optional-packages) require separate installation, rights and administrator approval. HIBP requires a suitable account. The three feed readers use operator-supplied licensed snapshots. Shodan and Netlas have offline contracts only. Restricted entries cannot be activated.
 
 ## Features
 
 - Asset inventory with `domain`, `ip_address`, `email_account`, `keyword_domain`, and `keyword_title` types.
 - Asset criticality and active/inactive state management, with canonical per-type uniqueness and bounded search/pagination.
-- DNSTwist, Shodan, and HIBP connector scans.
-- DNS Security: source-scoped DNS RRsets, RDAP registration expiry, historical CT/wildcard evidence, VirusTotal and Netlas passive DNS, and the certificate an active TLS handshake reads from the service itself; observed hosts/IPs can be promoted to assets after review. Certificates are also reviewed as objects rather than as rows: the daily sweep projects that evidence into fingerprint identities and the addresses each one was served from, and reports a certificate of ours appearing on a foreign address, one key inside two different certificates, and a certificate for our name we did not deploy — with a verdict per sighting and a scope exception per identity, so a CDN or partner appliance is a recorded decision instead of a recurring alert.
+- DNSTwist domain variations and DNS resolution.
+- DNS records and certificates served by your monitored hosts. Historical observations remain available after migration.
 - Manual `Rescan` actions and configurable UTC schedules for `phishing`, `breaches`, `dns`, and optional `exposure`; daily registration and exact-CT certificate expiry reminders at 30/14/7/3/1-day thresholds and once after expiry, subject to fresh successful checks.
 - Matched-asset resolution for breach findings: an exact `email_account` asset wins when the breached address is monitored itself, otherwise the finding resolves through the address's domain, and raw provider values stay intact when nothing in the inventory matches.
 - **Modules are data, not code.** `drp_modules` declares a module's findings kind, consumed inventory, field schema, deduplication keys and storage target, so an operator can register a new source with `POST /api/v1/modules` and its findings land in `drp_findings` without a core change. Declared findings are read through `GET /api/v1/findings` and triaged through `PATCH /api/v1/findings/{finding_id}`.
@@ -214,11 +130,7 @@ entitlement you have not confirmed in the vendor's own console.
   rest, among them — are installed inside the images from
   `backend/requirements.txt`, not on the host. A Compose deployment needs nothing
   on the host except Docker, and Python only for this one provisioning step.)
-- **Network access** for the configured Shodan, HIBP, DNS/WHOIS, SMTP and
-  Telegram integrations. Shodan needs a key of at least the Membership tier for
-  the SSL-text and favicon capabilities, and HIBP has a documented integration
-  key that makes a test installation work without a subscription — see
-  [First-party connectors](#first-party-connectors).
+- **Network access** for DNS and authorized TLS checks, and for any notification channels or optional providers you enable.
 
 ## Quick start
 
@@ -244,7 +156,7 @@ reads `<placeholder>` as input redirection.
    this checkout declares, so Enter accepts the one the images are built from),
    the public URL users will reach (the prompt carries an example; nothing guesses
    an origin), the loopback bindings this host publishes, the connectors to
-   enable, administrator MFA and retention defaults —   then does the rest. There is no deployment profile to choose: the wizard
+   enable, administrator MFA and retention defaults — then does the rest. There is no deployment profile to choose: the wizard
    writes one shape, the production one, and `make up` starts it. Every secret
    (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`)
    is generated with the operating system's CSPRNG, so none
@@ -292,7 +204,7 @@ reads `<placeholder>` as input redirection.
    python scripts/bootstrap_connectors.py --apply
    ```
 
-4. For optional connectors, configure provider credentials first. For example, `python scripts/bootstrap_connectors.py --connectors breaches-hibp,phishing-shodan --apply` persists the `pro` profile. Check account approval, registration and the first successful collection in Settings. See [connector setup and recovery](docs/deployment.md#6-provision-connectors).
+4. Verify registration and the first completed job for each built-in connector in Settings.
 
 5. Create the first administrator. Replace the quoted temporary password with
    one that meets the CLI's bootstrap minimum (8 characters, one uppercase letter
@@ -326,7 +238,7 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-This checkout declares version `0.10.0`, including DNS Security and passive source intelligence. For this local source installation, set `OPENDRP_VERSION=0.10.0` and build the images from the checkout; a version's registry images are published by the release run on its tag, never from a working tree, so pin `OPENDRP_VERSION` to a released version when pulling instead. The setup checks and application reject the moving `latest` tag in production.
+This checkout declares `0.11.0`. For a local source build set `OPENDRP_VERSION=0.11.0` and build the images from this checkout. Use a published version when pulling images. Production requires a pinned version.
 
 The public health endpoint is:
 
@@ -346,10 +258,8 @@ Non-production API documentation is available at `/api/docs`, `/api/redoc`, and 
 | `redis` | — | Celery broker, plus the counters behind login throttling, provider admission and the short-lived scheduler guards. |
 | `celery-worker` | — | Background report generation, WHOIS enrichment, retention, schedule dispatch, and the durable alert-delivery queue (`default,reports,alerts`). |
 | `celery-beat` | — | One-minute scheduler for database-configured scan schedules; it enqueues the 15-second delivery drain and the daily expiry check into the `alerts` queue. |
-| `connector-core` | — | Unified zero-key SMB connector host running `threat-feeds-open` (URLhaus, OpenPhish, ransomware.live), `phishing-ctlogs` (crt.sh), `brand-appstore` (iTunes Search API), `dns-rdap`, `dns-resolver`, and `dns-tlsprobe` in one container. |
+| `connector-core` | — | DNS resolver and TLS certificate checks. RDAP requires explicit approval. See [optional packages](docs/deployment.md#optional-packages) for the separate provider catalog. |
 | `connector-phishing-dnstwist` | — | Phishing connector for DNSTwist. |
-| `connector-pro` | `pro` | Optional HTTP workers for DNS, phishing, breaches, brand, leaks, exposure and OpenCTI. |
-| `connector-telegram-intel` | `telegram-intel` | Read-only Telegram channel monitor with a separate session. |
 | `backup` | `backup` | Scheduled database and report backups. One-off backup and restore commands also use this service. |
 
 The Compose deployment persists PostgreSQL, Redis, the generated reports and the Celery Beat schedule in named volumes, `reports_store` among them. The tooling overlay (`make up-tools`) bind-mounts `./reports_store` instead, which is why a command that reads the report directory has to name the file set it runs in. All of it is runtime data and must not be committed.
@@ -392,12 +302,10 @@ Groups worth knowing about:
   Compose bridge subnet, kept in step with `TRUSTED_PROXY_IPS`), and
   `CONNECTOR_HEALTH_STALE_AFTER_SECONDS` (how long a connector may stay silent
   before `/connectors/health` reports it as unhealthy).
-- Per-connector credentials (`CONNECTOR_TOKEN_DNSTWIST`, `CONNECTOR_TOKEN_SHODAN`, `CONNECTOR_TOKEN_HIBP`). Each connector gets its own token, issued by the core, stored only as a digest and revocable on its own; there is no platform-wide connector secret.
-- `CONNECTOR_TOKEN_DNS_RDAP`, `CONNECTOR_TOKEN_DNS_RESOLVER`, `CONNECTOR_TOKEN_DNS_CTLOGS`, `CONNECTOR_TOKEN_DNS_TLSPROBE`, `CONNECTOR_TOKEN_DNS_VIRUSTOTAL` and `CONNECTOR_TOKEN_DNS_SHODAN` are independent core-issued DNS worker credentials. They are distinct from provider API keys.
-- `COMPOSE_PROFILES` is the switch for every service that does not start by default — the keyed connectors, the optional Netlas and endpoint workers, and the backup runner. It is the only place an installation decides which optional services a bare `make up` brings up, and a service started by name is not remembered by the next one.
-- `SHODAN_API_KEY`, `HIBP_API_KEY`, `DNS_SECURITY_CTLOGS_API_TOKEN`, and `DNS_SECURITY_VT_API_KEY` are supplied only to their matching connector containers, and the Netlas and endpoint workers read `NETLAS_API_TOKEN` and `SHODAN_API_KEY` the same way, beside their own `CONNECTOR_TOKEN_NETLAS_*` and `CONNECTOR_TOKEN_EXPOSURE_*` credentials. The DNS Security Shodan worker (`connector-pro`) reads `SHODAN_API_KEY` as its fallback too, and (like the phishing Shodan worker) prefers the key stored on the approved source account. A provider key can also live in the core instead of the environment: an administrator stores one per source account (`PUT /api/v1/connectors/accounts/{account_id}/api-key`), it is encrypted with `ENCRYPTION_KEY`, returned only as a masked hint, and handed to the connector bound to that account at `GET /api/v1/connectors/me/credential`. DNS resolver settings and the explicit VT noncommercial acknowledgement are documented in the [DNS environment table](docs/dns-security.md#2-configure-the-provider-environment).
+- Core workers have separate credentials in `CONNECTOR_TOKEN_DNSTWIST`, `CONNECTOR_TOKEN_DNS_RESOLVER` and `CONNECTOR_TOKEN_DNS_TLSPROBE`. RDAP requires separate registry approval and `CONNECTOR_TOKEN_DNS_RDAP`.
+- Set `COMPOSE_PROFILES=backup` for scheduled backups. Provider packages are independent of platform profiles.
 - `ALERT_HEALTH_CHECK_TIMEOUT_SECONDS` bounds alert-channel health checks. Finding alerts use the durable delivery queue: `ALERT_DELIVERY_TIMEOUT_SECONDS` bounds one SMTP/Telegram attempt, `ALERT_DELIVERY_MAX_ATTEMPTS` and `ALERT_DELIVERY_RETRY_BASE_SECONDS` control transient retries, `ALERT_AGGREGATION_DELAY_SECONDS` groups findings until a connector job is terminal, and `ALERT_RECIPIENT_HOLD_SECONDS` is how long a send whose acceptance is unknown keeps its recipient out of the queue. `ALERT_MAX_FINDINGS_PER_MESSAGE` and `ALERT_MAX_TELEGRAM_MESSAGE_LENGTH` bound notification size, and `ALERT_NO_CHANNEL_RETRY_HOURS` is how long a finding that no configured channel can receive is held before the outbox tries it again. The alert budget is those values plus the phishing thresholds — `ALERT_CONFIDENCE_DIRECT`, `ALERT_CONFIDENCE_DIGEST`, `ALERT_PHISHING_DIGEST_ENABLED`, `ALERT_PHISHING_DIGEST_HOUR_UTC`, `ALERT_NO_CHANNEL_RETRY_HOURS` and `ALERT_CANDIDATE_CHANGE_NOTIFICATIONS` — and an installation can restate any of them in Settings → **Alert budget**; a field left blank keeps answering from `.env`, and `GET /api/v1/settings/alert-policy` reports which values are in force, which source answered and which stored fields were refused as contradictory.
-- Shodan capability fallbacks: `SHODAN_SCAN_SSL_TEXT`, `SHODAN_SCAN_HTTP_TITLE`, and `SHODAN_SCAN_FAVICON`. These reach the connector and apply until an administrator changes the capability in its configuration form; the registry value then takes precedence for every later scan. Connector-scoped settings are namespaced after their connector, because `.env` is one namespace shared by every service (`scripts/check_env_template.py` enforces it).
+- Review each optional package and its restrictions with `python setup.py connectors list`.
 
 - `METRICS_TOKEN` is what creates the scrape endpoint — with it unset, `GET /api/v1/metrics` answers `404` — and a scraper presents it as `X-Metrics-Token: …` or `Authorization: Bearer …`. `MIGRATION_LOCK_TIMEOUT_MS` bounds how long the startup migration waits behind another session's open transaction; `MIGRATION_STATEMENT_TIMEOUT_MS` stays `0` on purpose, because the baseline's index builds are legitimately the longest statement the platform runs. Thresholds and a scrape configuration are in [docs/observability.md](docs/observability.md).
 
@@ -413,7 +321,7 @@ Administrators configure the following at `/settings`:
 
 The **Send test email** action saves the current SMTP form values before testing them. This means a newly entered Mailtrap or SMTP configuration can be tested immediately; it does not test stale values from the previous saved configuration. SMTP password, sender address, and alert-recipient address are encrypted at rest and are never returned in plaintext.
 
-SMTP password, SMTP sender address, alert-recipient address, and Telegram bot token are encrypted at rest using `ENCRYPTION_KEY`. Provider scan execution and provider health checks are performed by connector containers, and provider credentials are connector runtime secrets (`SHODAN_API_KEY`, `HIBP_API_KEY`, `DNS_SECURITY_CTLOGS_API_TOKEN`, `DNS_SECURITY_VT_API_KEY` — see `.env.example`) or a key an administrator stored against a source account. `system_settings` holds only the settings the core itself uses and never holds a provider key; the `source_accounts` rows are where a key the core accepted for a connector is kept, as Fernet ciphertext whose plaintext is only ever handed to the connector that account is bound to.
+SMTP credentials, alert recipients and Telegram bot tokens use `ENCRYPTION_KEY` for storage. Keep optional provider keys in the package-specific secret files described in [deployment](docs/deployment.md#optional-packages).
 
 For Mailtrap Sandbox, use the hostname and credentials shown by Mailtrap under its SMTP integration instructions. A typical setup uses `smtp.sandbox.mailtrap.io` with port `2525` (STARTTLS), the Mailtrap username/password, a valid sender address, and a test recipient. After entering these values, click **Send test email**; the UI persists the form and then performs the connection and authenticated delivery. Port `465` uses implicit TLS. Do not paste provider credentials into source files, issue trackers, or chat; rotate any credential that was exposed.
 
@@ -430,40 +338,22 @@ A manual scan or schedule creates jobs for enabled connectors:
 
 ### Scan job types
 
-Every connector **declares its own job type** at registration (see
-`connectors/README.md`). The core does not carry a list of known connectors:
-it accepts any namespaced type and hands each job to the one connector that
-declared it, which is what keeps work isolated between connectors and modules.
+Each worker declares a job type at registration. The table lists the default installation. Optional jobs require [separate packages](docs/deployment.md#optional-packages). Historical jobs can still refer to retired workers.
 
 | Job type | Module | Declared by | Scope |
 |---|---|---|---|
-| `phishing.dnstwist` | phishing | dnstwist | Active `domain` assets. |
-| `phishing.shodan` | phishing | shodan | Active `domain`, `keyword_domain`, and `keyword_title` assets; active domains/IPs are exclusions. |
-| `breaches.hibp` | breaches | hibp | Active `email_account` and `domain` assets, including the targeted single-email and single-domain lookups. |
-| `dns.rdap` | dns | dns-rdap | Active domains: registration and expiry. |
+| `phishing.dnstwist` | phishing | phishing-dnstwist | Active `domain` assets. |
 | `dns.resolver` | dns | dns-resolver | Active domains: current DNS RRsets. |
-| `dns.ctlogs` | dns | dns-ctlogs | Active domains: historical CT evidence. |
 | `dns.tlsprobe` | dns | dns-tlsprobe | Active domains: the certificate each host and port serves now, read from a bounded handshake. |
-| `dns.virustotal` | dns | dns-virustotal | Active domains: historical passive-DNS/subdomain intelligence. |
-| `dns.shodan` | dns | dns-shodan | Profile `shodan`. Active domains and `ip_address` assets: what each of our own addresses serves, plus a capped per-scan search for where else a certificate of ours is served. |
-| `phishing.netlas` | phishing | phishing-netlas | Profile `netlas`; asks the certificate collection for the *brand*, page titles and page text, our own favicon (exact and near-duplicate) and the registration and mail facts of confirmed candidates. |
-| `dns.netlas` | dns | dns-netlas | Profile `netlas`. |
-| `exposure.netlas` | exposure | exposure-netlas | Profile `netlas`: host and service observations for monitored domains and addresses. |
-| `exposure.netlas-endpoints` | exposure | exposure-netlas-endpoints | Profile `netlas-endpoints`. |
-| `exposure.shodan-endpoints` | exposure | exposure-shodan-endpoints | Profile `shodan-endpoints`. |
 | `report.generate` | reports | Celery/core | PDF report generation (core-owned). |
 | `system` | system | — | Reserved system jobs. |
 
 `GET /api/v1/connectors/modules` reports the modules and job types that are
 actually registered, which is what the module pages use to filter job history.
 
-The module-wide phishing `Rescan` queues both DNSTwist and Shodan when those connectors are enabled. The breaches `Rescan` queues the enabled HIBP connector. DNS Security's manual `Rescan` queues only enabled sources with a recent heartbeat and reports offline sources separately; it refuses to enqueue when none are online. Schedules queue enabled sources, so disable unused DNS connectors in Settings even if their containers are stopped.
+Manual rescans require available, enabled sources. Review worker heartbeats and coverage in Settings. A missing source or a historical finding provides no evidence of a current check.
 
-Provider API keys are connector-owned runtime secrets. They are never accepted by the core settings API or stored in `system_settings`; configure them only for the matching connector container. After changing `SHODAN_API_KEY` or `HIBP_API_KEY` in `.env`, recreate the affected service; `restart` preserves the old environment:
-
-```text
-docker compose -f docker-compose.yml up -d --force-recreate connector-pro
-```
+Configure each provider credential only for its separately installed package. The base Compose file does not start provider services.
 
 The UI has one address: the public URL it was built with, in `CORS_ORIGINS`. `CANONICAL_ORIGIN` is what makes the bundle send a browser that reached the SPA under some *other* origin to that one, and it is empty in a generated `.env` — an installation has a single browser origin, so there is nothing to redirect from. A Rescan is asynchronous: its job remains visible as `Pending`/`Running`, findings refresh after terminal completion, and lease recovery retries work after a connector restart. Provider errors and partial results are shown in Jobs history instead of being presented as an empty clean result.
 
@@ -841,7 +731,7 @@ Authenticated views are:
 3. **DNS Security** — `/dns-security`: source-filtered observations, wildcard-aware evidence, asset promotion, `Rescan`, admin orphan cleanup and per-source jobs.
 4. **Exposure** — `/exposure`: provider-observed hosts and services with a triage status, asset promotion, and the module's own `Rescan`.
 5. **Phishing** — filtered findings, status updates, source badges, the age of a registration and a row that opens to name the registrar, the abuse contact and the sources that reported the candidate, `Rescan`, orphan cleanup, and module-specific jobs.
-6. **Breaches** — HIBP findings, resolved matched asset and type, `Rescan`, orphan cleanup, and module-specific jobs.
+6. **Breaches** — historical findings and results from an approved HIBP installation, resolved matched asset and type, `Rescan`, orphan cleanup, and module-specific jobs.
 7. **Modules** — one page per enabled module declared in the registry (`/modules/<module id>`), showing the
    findings of that module with a per-row triage status. The built-in modules keep
    their dedicated pages, so this navigation entry appears only after an operator

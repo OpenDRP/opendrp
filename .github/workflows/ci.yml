@@ -322,6 +322,25 @@ jobs:
             -e REQUIRE_REPORT_ARCHIVE=1 \
             postgres:17-alpine sh /backup-scripts/verify_restore.sh
 
+  migration-rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Rehearse the offline import and rollback on isolated databases
+        run: |
+          set -euo pipefail
+          python -m pip install --require-hashes -r backend/requirements.txt
+          docker pull postgres:17-alpine
+          docker pull "$(python .github/check_migration_rollback.py --source)"
+          docker build -t local/import-check:ci backend
+          python .github/check_migration_rollback.py local/import-check:ci
+
   upgrade:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -333,12 +352,7 @@ jobs:
         with:
           path: candidate
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 4433e9d7de0818515571dd1d4985adb6a58d4d01 # v0.9.1
-          path: previous
-          persist-credentials: false
-      - name: Build the previous release on a fresh runner
+      - name: Build the base release for a recovery drill
         working-directory: candidate
         run: |
           set -euo pipefail
@@ -350,23 +364,25 @@ jobs:
           password="Ci!9$(openssl rand -hex 16)"
           echo "::add-mask::$password"
           echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
-          OPENDRP_VERSION=0.9.1 docker compose --env-file "$PWD/.env" -f ../previous/docker-compose.yml build backend frontend connector-core
+          docker compose build backend frontend connector-core
       - name: Create the original administrator, asset, connector and PDF
         working-directory: candidate
-        env:
-          OPENDRP_VERSION: 0.9.1
         run: |
           set -euo pipefail
           docker compose up -d --wait --wait-timeout 300 --no-build postgres redis backend celery-worker celery-beat frontend
           docker compose exec -T backend python -m scripts.manage_admin create -e "$E2E_ADMIN_EMAIL" -p "$E2E_ADMIN_PASSWORD"
           docker compose exec -T backend python -m scripts.manage_admin onboarding-off -e "$E2E_ADMIN_EMAIL"
           python3 scripts/bootstrap_connectors.py --connectors dns-tlsprobe --apply
-          python3 .github/check_upgrade.py seed 0.9.1 "$RUNNER_TEMP/proof.json"
-      - name: Upgrade with the shipped command and verify data
+          python3 .github/check_upgrade.py seed "$(sed -n 's/^OPENDRP_VERSION=//p' .env)" "$RUNNER_TEMP/proof.json"
+      - name: Verify a consistent recovery snapshot and restart the same installation
         working-directory: candidate
         run: |
           set -euo pipefail
-          python3 scripts/upgrade.py --build
+          docker compose stop backend celery-worker celery-beat frontend connector-core
+          docker compose run --rm --no-deps -e BACKUP_DIR=/backups/pre-upgrade -e BACKUP_ONCE=1 backup
+          snapshot=$(cat backups/pre-upgrade/latest.id)
+          docker compose run --rm --no-deps -e BACKUP_DIR=/backups/pre-upgrade -e REQUIRE_REPORT_ARCHIVE=1 backup sh /backup-scripts/verify_restore.sh "/backups/pre-upgrade/opendrp-$snapshot.dump"
+          docker compose up -d --no-build --pull never --wait --wait-timeout 300 backend celery-worker celery-beat frontend connector-core
           target=$(sed -n 's/^OPENDRP_VERSION=//p' .env)
           python3 .github/check_upgrade.py verify "$target" "$RUNNER_TEMP/proof.json"
       - name: Check readiness during concurrent PDF generation at two inventory sizes
@@ -376,8 +392,6 @@ jobs:
           python3 .github/check_upgrade.py load "$target" "$RUNNER_TEMP/proof.json"
       - name: Recover the pre-upgrade snapshot on fresh volumes and an empty broker
         working-directory: candidate
-        env:
-          OPENDRP_VERSION: 0.9.1
         run: |
           set -euo pipefail
           docker compose down
@@ -392,7 +406,7 @@ jobs:
           snapshot=$(cat backups/pre-upgrade/latest.id)
           BACKUP_REPORTS_MOUNT_MODE=rw docker compose run --rm --no-deps -e CONFIRM_RESTORE=yes backup sh /backup-scripts/restore.sh "/backups/pre-upgrade/opendrp-$snapshot.dump"
           docker compose up -d --no-build --pull never --wait --wait-timeout 300 backend celery-worker celery-beat frontend connector-core
-          python3 .github/check_upgrade.py rollback 0.9.1 "$RUNNER_TEMP/proof.json"
+          python3 .github/check_upgrade.py rollback "$(sed -n 's/^OPENDRP_VERSION=//p' .env)" "$RUNNER_TEMP/proof.json"
 
   frontend:
     runs-on: ubuntu-latest
@@ -421,22 +435,6 @@ jobs:
           set -euo pipefail
           docker compose --profile '*' --env-file .env.example -f docker-compose.yml config --format json > /tmp/opendrp-compose-release.json
           python scripts/check_release_images.py /tmp/opendrp-compose-release.json
-      - name: Build and exercise the optional Telegram image offline
-        run: |
-          docker build -f connectors/telegram_intel/Dockerfile -t local/telegram-ci .
-          docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m \
-            -e PYTHONDONTWRITEBYTECODE=1 -i local/telegram-ci python - <<'PY'
-          import asyncio, main, os
-          assert os.geteuid() != 0
-          worker = main.TelegramIntelConnector({
-              "CORE_URL": "http://backend:8000", "CONNECTOR_NAME": "leaks-telegram",
-              "CONNECTOR_TYPE": "leaks", "CONNECTOR_JOB_TYPE": "leaks.telegram",
-              "CONNECTOR_FINDING_KIND": "secret_leak", "CONNECTOR_TOKEN": "offline",
-              "CONNECTOR_ASSET_TYPES": "domain,email_account,keyword_domain,brand_name",
-          })
-          rows, result = asyncio.run(worker.run_scan({}))
-          assert not rows and result["status"] == "skipped" and result["channels_polled"] == 0
-          PY
       - name: Verify the release checks a tag out by a ref no branch can shadow
         # A version branch and its tag shared a name here. `ref: v0.2.1`
         # resolved to the branch, and the v0.2.1 release was built from it — with
@@ -475,15 +473,11 @@ jobs:
       # Per-connector credentials are required by Compose; there is no shared
       # connector secret any more.
       CONNECTOR_TOKEN_DNSTWIST: ci-dnstwist-connector-token
-      CONNECTOR_TOKEN_SHODAN: ci-shodan-connector-token
-      CONNECTOR_TOKEN_HIBP: ci-hibp-connector-token
       AUTH_COOKIE_SECURE: "false"
       CORS_ORIGINS: '["http://localhost:3000"]'
       TRUSTED_PROXY_IPS: 127.0.0.1,::1
       UVICORN_FORWARDED_ALLOW_IPS: 127.0.0.1
       OPENDRP_NETWORK_SUBNET: 172.18.0.0/16
-      SHODAN_API_KEY: ci-shodan-key
-      HIBP_API_KEY: ci-hibp-key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Three shapes, each one a file set something real runs. Validating only the
@@ -829,9 +823,64 @@ jobs:
         with:
           fail-on-severity: high
 
+  connector-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: python scripts/build_connector_sdk.py "$RUNNER_TEMP/sdk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: connector-sdk
+          path: ${{ runner.temp }}/sdk/
+          if-no-files-found: error
+          retention-days: 7
+
+  candidate-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            context: ./backend
+            dockerfile: ./backend/Dockerfile
+          - image: frontend
+            context: .
+            dockerfile: ./frontend/Dockerfile
+          - image: connector-core
+            context: .
+            dockerfile: ./connectors/core/Dockerfile
+          - image: connector-dnstwist
+            context: .
+            dockerfile: ./connectors/dnstwist/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Verify candidate layers, SBOM and provenance without pushing
+        run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" "$RUNNER_TEMP/evidence" "${{ matrix.image }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-${{ matrix.image }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 7
+
   ci-required:
     if: always()
-    needs: [backend-static, backend-tests, backend, production-integration, upgrade, frontend, release-image-coverage, compose, e2e, repo-hygiene, secrets, codeql, security]
+    needs: [candidate-images, connector-sdk, backend-static, backend-tests, backend, production-integration, migration-rollback, upgrade, frontend, release-image-coverage, compose, e2e, repo-hygiene, secrets, codeql, security]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

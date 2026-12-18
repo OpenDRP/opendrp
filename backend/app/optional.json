@@ -1,0 +1,883 @@
+{
+  "apify": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "Apify",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Confirm the Actor license and original source terms.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "brand query"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "brand-apify",
+        "key": true,
+        "plan": "Actor specific terms",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Apify and selected Actor"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://docs.apify.com/legal/general-terms-and-conditions"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/apify",
+    "package": "apify",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "APIFY_API_TOKEN"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "apple": {
+    "functions": [
+      {
+        "access": "optional-external",
+        "api": "Apple App Store",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Choose a storefront explicitly. No approved polling interval. Promotional rights do not establish rights to retain metadata or icons for monitoring.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "brand",
+          "country"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "brand-appstore",
+        "key": false,
+        "plan": "iTunes Search storefront",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Apple"
+        ],
+        "registration": false,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://performance-partners.apple.com/search-api"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/apple",
+    "package": "apple",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "crtsh": {
+    "functions": [
+      {
+        "access": "optional-external",
+        "api": "crt.sh",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Public access does not establish permission for automated storage or reports.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "brand domain"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "phishing-ctlogs",
+        "key": false,
+        "plan": "Public CT interface",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "crt.sh"
+        ],
+        "registration": false,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://groups.google.com/g/crtsh/c/QXQFoy331pE"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/crtsh",
+    "package": "crtsh",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "ctlogs": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "ctlogs.dev",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Free keys and anonymous access are non-commercial. Review commercial retention and reporting rights.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "domain"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "dns-ctlogs",
+        "key": true,
+        "plan": "Commercial API plan",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "ctlogs.dev"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://ctlogs.dev/terms"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/ctlogs",
+    "package": "ctlogs",
+    "plans": [
+      {
+        "commercial": "non-commercial",
+        "plan": "Anonymous and free"
+      },
+      {
+        "commercial": "licensed",
+        "plan": "Paid commercial API"
+      }
+    ],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "DNS_SECURITY_CTLOGS_API_TOKEN"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "github": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "GitHub",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Authorization and retention of third-party content have not been verified.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization search terms"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "leaks-github",
+        "key": true,
+        "plan": "API terms",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "GitHub"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/github",
+    "package": "github",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "GITHUB_TOKEN"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "hudsonrock": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "Hudson Rock",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Public web tools have no verified automated access grant. The commercial API requires an authorized agreement.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "verified domain"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "breaches-hudsonrock",
+        "key": true,
+        "plan": "Cavalier and licensed API",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Hudson Rock"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://docs.hudsonrock.com/reference/authentication"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/hudsonrock",
+    "package": "hudsonrock",
+    "plans": [
+      {
+        "access": "optional-external",
+        "commercial": "unverified",
+        "plan": "Public web tools",
+        "terms": "https://www.hudsonrock.com/threat-intelligence-cybercrime-tools/"
+      },
+      {
+        "access": "BYOK",
+        "commercial": "licensed",
+        "plan": "Contracted API"
+      }
+    ],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "HUDSONROCK_API_KEY"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "netlas": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "Netlas API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Community plans do not cover commercial use. Verify plan, retention and report permissions before activation.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "phishing-netlas",
+        "key": true,
+        "plan": "Paid plan for internal use",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Netlas"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://netlas.io/legal/license_agreement/"
+      },
+      {
+        "access": "BYOK",
+        "api": "Netlas API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Community plans do not cover commercial use. Verify plan, retention and report permissions before activation.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "dns-netlas",
+        "key": true,
+        "plan": "Paid plan for internal use",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Netlas"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://netlas.io/legal/license_agreement/"
+      },
+      {
+        "access": "BYOK",
+        "api": "Netlas API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Community plans do not cover commercial use. Verify plan, retention and report permissions before activation.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "exposure-netlas",
+        "key": true,
+        "plan": "Paid plan for internal use",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Netlas"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://netlas.io/legal/license_agreement/"
+      },
+      {
+        "access": "BYOK",
+        "api": "Netlas API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Community plans do not cover commercial use. Verify plan, retention and report permissions before activation.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "exposure-netlas-endpoints",
+        "key": true,
+        "plan": "Paid plan for internal use",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Netlas"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://netlas.io/legal/license_agreement/"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/netlas",
+    "package": "netlas",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "NETLAS_API_TOKEN"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "opencti": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "OpenCTI",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Platform licensing does not grant rights to feeds loaded in that instance. Verify the instance and data markings.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization indicator"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "intel-opencti",
+        "key": true,
+        "plan": "Organization instance",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Approved OpenCTI instance"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://github.com/OpenCTI-Platform/opencti/blob/master/LICENSE"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/opencti",
+    "package": "opencti",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "OPENCTI_TOKEN"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "openphish": {
+    "functions": [
+      {
+        "access": "optional-external",
+        "api": "OpenPhish",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Prior written authorization for commercial security operations and local retention is required.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "licensed",
+        "data": [
+          "local inventory and authorized feed export"
+        ],
+        "display": "Authorized staff only under written permission",
+        "expires": "2027-06-18",
+        "function": "threat-feed-openphish",
+        "key": false,
+        "plan": "Licensed local export only",
+        "rate": "One local snapshot per job, bounded by the approved daily quota",
+        "recipients": [
+          "Local worker only"
+        ],
+        "registration": false,
+        "reviewed": "2026-12-18",
+        "storage": "Private snapshot and internal matches only, subject to written rights",
+        "terms": "https://www.openphish.com/terms.html"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/openphish",
+    "package": "openphish",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "ransomware-live": {
+    "functions": [
+      {
+        "access": "optional-external",
+        "api": "Ransomware.live",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Require express rights for a licensed export, automated internal use and reporting. No republication.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "licensed",
+        "data": [
+          "local inventory and authorized feed export"
+        ],
+        "display": "Authorized staff only under written permission",
+        "expires": "2027-06-18",
+        "function": "threat-feed-ransomware-live",
+        "key": false,
+        "plan": "Licensed local export only",
+        "rate": "One local snapshot per job, bounded by the approved daily quota",
+        "recipients": [
+          "Local worker only"
+        ],
+        "registration": false,
+        "reviewed": "2026-12-18",
+        "storage": "Private snapshot and internal matches only, subject to written rights",
+        "terms": "https://www.ransomware.live/"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/ransomware-live",
+    "package": "ransomware-live",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "search": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "Brand search",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "No implicit fallback. Check storage, attribution and commercial rights for the selected API.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "brand query"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "brand-search",
+        "key": true,
+        "plan": "Select one search provider",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Selected provider"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://brave.com/search/api/"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/search",
+    "package": "search",
+    "plans": [
+      {
+        "commercial": "unverified",
+        "plan": "Brave",
+        "terms": "https://brave.com/search/api/"
+      },
+      {
+        "commercial": "unverified",
+        "plan": "Serper",
+        "terms": "https://serper.dev/terms"
+      },
+      {
+        "commercial": "unverified",
+        "plan": "Google CSE",
+        "terms": "https://developers.google.com/custom-search/v1/overview"
+      }
+    ],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "SEARCH_API_KEY"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "shodan": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "Shodan API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Research access does not cover commercial use. Obtain plan-specific rights for automated use, retention and reporting.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "phishing-shodan",
+        "key": true,
+        "plan": "Organization subscription only",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Shodan"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://static.shodan.io/legal/terms.html"
+      },
+      {
+        "access": "BYOK",
+        "api": "Shodan API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Research access does not cover commercial use. Obtain plan-specific rights for automated use, retention and reporting.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "dns-shodan",
+        "key": true,
+        "plan": "Organization subscription only",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Shodan"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://static.shodan.io/legal/terms.html"
+      },
+      {
+        "access": "BYOK",
+        "api": "Shodan API",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Research access does not cover commercial use. Obtain plan-specific rights for automated use, retention and reporting.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "organization asset identifiers"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "exposure-shodan-endpoints",
+        "key": true,
+        "plan": "Organization subscription only",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Shodan"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://static.shodan.io/legal/terms.html"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/shodan",
+    "package": "shodan",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "SHODAN_API_KEY"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "telegram": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "Telegram",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Requires new authorization for this installation, channel permissions and a reviewed retention policy. No imported sessions.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "approved channel IDs"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "leaks-telegram",
+        "key": true,
+        "plan": "Channel reader",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "Telegram"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://core.telegram.org/api/terms"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/telegram",
+    "package": "telegram",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "TELEGRAM_API_ID"
+    ],
+    "state": "installation-local",
+    "version": "0.1.0"
+  },
+  "urlhaus": {
+    "functions": [
+      {
+        "access": "optional-external",
+        "api": "URLhaus",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Verify commercial export and local matching rights under the applicable abuse.ch agreement.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "licensed",
+        "data": [
+          "local inventory and authorized feed export"
+        ],
+        "display": "Authorized staff only under written permission",
+        "expires": "2027-06-18",
+        "function": "threat-feed-urlhaus",
+        "key": false,
+        "plan": "Licensed local export only",
+        "rate": "One local snapshot per job, bounded by the approved daily quota",
+        "recipients": [
+          "Local worker only"
+        ],
+        "registration": false,
+        "reviewed": "2026-12-18",
+        "storage": "Private snapshot and internal matches only, subject to written rights",
+        "terms": "https://abuse.ch/terms-of-use/"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/urlhaus",
+    "package": "urlhaus",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "virustotal": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "VirusTotal API v3",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Public API excludes business workflows. Confirm the private license and retention policy.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "domain"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "dns-virustotal",
+        "key": true,
+        "plan": "Premium only",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "VirusTotal"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://docs.virustotal.com/reference/public-vs-premium-api"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/virustotal",
+    "package": "virustotal",
+    "plans": [
+      {
+        "commercial": "non-commercial",
+        "plan": "Public API"
+      },
+      {
+        "commercial": "licensed",
+        "plan": "Premium"
+      }
+    ],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "DNS_SECURITY_VT_API_KEY"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  },
+  "youtube": {
+    "functions": [
+      {
+        "access": "BYOK",
+        "api": "YouTube Data API v3",
+        "attribution": "Preserve provider name and all applicable notices",
+        "basis": "Storage, refresh and attribution policy has not been confirmed for these reports.",
+        "capabilities": [
+          "lease",
+          "heartbeat",
+          "findings"
+        ],
+        "commercial": "unverified",
+        "data": [
+          "brand query"
+        ],
+        "display": "No new display or reports",
+        "expires": "2027-06-18",
+        "function": "brand-youtube",
+        "key": true,
+        "plan": "API project",
+        "rate": "No provider requests permitted",
+        "recipients": [
+          "YouTube"
+        ],
+        "registration": true,
+        "reviewed": "2026-12-18",
+        "storage": "No new data until approved",
+        "terms": "https://developers.google.com/youtube/terms/developer-policies"
+      }
+    ],
+    "image": "ghcr.io/opendrp/opendrp-connectors/youtube",
+    "package": "youtube",
+    "plans": [],
+    "platform": "0.11.0",
+    "protocol": 2,
+    "schema": 1,
+    "sdk": "0.11.1",
+    "settings": [
+      "YOUTUBE_API_KEY"
+    ],
+    "state": "stateless",
+    "version": "0.1.0"
+  }
+}

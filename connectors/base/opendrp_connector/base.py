@@ -121,12 +121,8 @@ def configure_connector_logging() -> None:
         cache_logger_on_first_use=False,
     )
 
-#: The version this connector runtime reports to the core as ``api_version``.
-#: It is the release the worker was built from, so it is the platform's own
-#: version — the same value ``backend/app/__init__.py`` declares, which
-#: ``scripts/check_version_consistency.py`` enforces. The wire-protocol revision
-#: is a separate number (``protocol_version``), and it is an integer.
-SDK_VERSION = "0.10.0"
+#: SDK release advertised for diagnostics. The wire revision is protocol_version.
+SDK_VERSION = "0.11.1"
 
 #: Default liveness file. Lives on the connector's tmpfs, so it costs no disk
 #: and always starts absent after a container restart. The directory is asked

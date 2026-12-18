@@ -85,3 +85,6 @@ reports-*.tgz
 # Windows copy/corrupt artefacts (same as .gitignore)
 *;C
 **/*;C
+
+# Private connector selections, approvals and runtime secrets
+.opendrp-addons/

@@ -59,6 +59,8 @@ class Connector(Base, UUIDMixin, TimestampMixin):
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     source_account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_accounts.id", ondelete="SET NULL"), nullable=True)
     quota_group: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Non-secret local package identity and grants. Never supplied by a worker.
+    addon: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     readiness: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

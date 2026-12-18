@@ -1464,3 +1464,52 @@ export interface TestWebhookResult {
   signed: boolean;
   error?: string | null;
 }
+
+export interface OptionalPackage {
+  package: string;
+  state: string;
+  functions: string[];
+  reason: string | null;
+  record: AddonRecord;
+  plans: Record<string, string>[];
+  last_result: string;
+  coverage: string[];
+}
+
+export interface AddonStatus {
+  state: "not_installed" | "unconfigured" | "disabled" | "running" | "degraded" | "offline" | "blocked";
+  reason: string | null;
+  fingerprint: string | null;
+  approved: boolean;
+  can_consent: boolean;
+  can_activate: boolean;
+  coverage: string[];
+  last_result: string;
+  retained: boolean;
+  record: AddonRecord;
+}
+
+export interface AddonConsentResult {
+  ok: boolean;
+}
+
+export interface AddonRecord {
+  package: string;
+  version: string;
+  function: string;
+  access: string;
+  commercial: string;
+  api: string;
+  plan: string;
+  terms: string;
+  reviewed: string;
+  expires: string;
+  basis: string;
+  recipients: string[];
+  data: string[];
+  rate: string;
+  storage: string;
+  display: string;
+  attribution: string;
+  image_digest?: string;
+}

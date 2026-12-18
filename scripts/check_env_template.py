@@ -97,12 +97,6 @@ HOST_ONLY_VARS: Dict[str, str] = {
 #: that connector's name. Each needs a reason, because the alternative reading —
 #: "we forgot" — is what rule 5 exists to catch. Keep it as short as you can.
 CONNECTOR_SHARED_VARS: Dict[str, str] = {
-    **{
-        name: "Provider-account namespace shared by the intelligence workers; never a core setting."
-        for name in (
-            "NETLAS_API_TOKEN",
-        )
-    },
     "DNS_NAMESERVERS": (
         "a resolver list, not a capability: the name says what it does, no "
         "connector owns the `DNS_` namespace, and the connector-specific "

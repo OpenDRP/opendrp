@@ -208,7 +208,10 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
                 assert _json_value(shipped[name].config) == {}
             assert shipped["phishing-dnstwist"].config is None
             assert shipped["phishing-dnstwist"].token_hash is None
-            assert shipped["phishing-dnstwist"].status == "enabled"
+            assert {row.name for row in connectors if row.status == "enabled"} == {
+                "phishing-dnstwist", "dns-resolver", "dns-tlsprobe",
+            }
+            assert shipped["dns-rdap"].status == "disabled"
 
             assert aliases["breaches-hibp"] == ["hibp", "hibp-breaches-default"]
             #: The active probe carries no provider credential, so its row declares no

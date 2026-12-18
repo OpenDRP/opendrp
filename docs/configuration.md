@@ -173,12 +173,10 @@ sum, not a promise about what the stack will use.
 | `celery-beat` | `256m` | `0.5` | `128` |
 | `connector-core` | `384m` | `0.75` | `128` |
 | `connector-phishing-dnstwist` | `768m` | `1.0` | `256` |
-| `connector-pro` | `1g` | `1.0` | `256` |
-| `connector-telegram-intel` | `256m` | `0.5` | `128` |
 | `frontend` | `256m` | `0.5` | `128` |
 | `backup` | `512m` | `0.5` | `128` |
 
-The zero-key workers (`connector-core` six default workers plus optional Hudson Rock + `connector-phishing-dnstwist`) start with the installation. Optional keyed/extended HTTP connectors live in a single unified container (`connector-pro`, enabled via `COMPOSE_PROFILES=pro`), Telegram monitoring runs under `COMPOSE_PROFILES=telegram-intel`, and scheduled backups run under `COMPOSE_PROFILES=backup`. `scripts/check_compose_healthchecks.py` compares every row above against `docker-compose.yml` on each build: a limit changed in one place and not the other fails CI instead of being discovered during an incident.
+The resolver, TLS checks and DNSTwist start with the base services. RDAP requires explicit registry approval. Provider packages are installed independently. Scheduled backups use `COMPOSE_PROFILES=backup`. The healthcheck gate compares the limits in the table with Compose.
 
 Sums by set. "Base" is the always-on set: the services above that are in no
 profile. Each further line adds the set it names.
@@ -186,9 +184,7 @@ profile. Each further line adds the set it names.
 | Set | `mem_limit` sum | `cpus` sum |
 |---|---:|---:|
 | Base (always on) | 5.875 GiB | 6.25 |
-| + `pro` profile (unified keyed/extended connector host) | 6.875 GiB | 7.25 |
-| + `telegram-intel` profile | 7.125 GiB | 7.75 |
-| + `backup` profile | 7.625 GiB | 8.25 |
+| + `backup` profile | 6.375 GiB | 6.75 |
 
 Every number above is checked against `docker-compose.yml` by
 `scripts/check_compose_healthchecks.py`, together with the host requirements in

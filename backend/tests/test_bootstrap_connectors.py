@@ -88,12 +88,14 @@ def test_bootstrap_failed_save_leaves_previous_file(tmp_path, monkeypatch):
 def test_select_connectors_defaults_to_keyless_workers_and_rejects_unknown() -> None:
     defaults = select_connectors(None)
     assert [spec.name for spec in defaults] == [spec.name for spec in DEFAULT_CONNECTORS]
-    assert len(defaults) == 7
-    assert "breaches-hudsonrock" not in {spec.name for spec in defaults}
-    assert select_connectors(["breaches-hudsonrock"])[0].service == "connector-core"
+    assert {spec.name for spec in defaults} == {"phishing-dnstwist", "dns-resolver", "dns-tlsprobe"}
+    assert select_connectors(["dns-rdap"])[0].service == "connector-core"
+    for removed in ("breaches-hibp", "breaches-hudsonrock", "brand-appstore", "phishing-ctlogs", "threat-feeds-open"):
+        with pytest.raises(ValueError, match="Unknown connector"):
+            select_connectors([removed])
 
-    subset = select_connectors(["phishing-dnstwist,breaches-hibp", "phishing-dnstwist"])
-    assert [spec.name for spec in subset] == ["phishing-dnstwist", "breaches-hibp"]
+    subset = select_connectors(["phishing-dnstwist,dns-resolver", "phishing-dnstwist"])
+    assert [spec.name for spec in subset] == ["phishing-dnstwist", "dns-resolver"]
 
     with pytest.raises(ValueError, match="Unknown connector"):
         select_connectors(["does-not-exist"])
@@ -217,7 +219,7 @@ def test_bootstrap_connectors_skips_existing_issues_missing_and_supports_rotate_
 def test_apply_retry_preserves_credentials_and_profiles(tmp_path):
     path = tmp_path / ".env"
     path.write_text("COMPOSE_PROFILES=backup\n", encoding="utf8")
-    selected = select_connectors(["breaches-hibp,phishing-shodan"])
+    selected = select_connectors(["dns-resolver,dns-tlsprobe"])
     calls = []
 
     def runner(cmd):
@@ -233,5 +235,5 @@ def test_apply_retry_preserves_credentials_and_profiles(tmp_path):
     bootstrap_connectors(env_file=path, connectors=selected, apply=True, runner=runner)
     assert len(calls) == 4
     assert calls[-2] == calls[-1]
-    assert calls[-1][-6:] == ["up", "-d", "--wait", "--wait-timeout", "180", "connector-pro"]
-    assert "COMPOSE_PROFILES=backup,pro" in path.read_text(encoding="utf8")
+    assert calls[-1][-6:] == ["up", "-d", "--wait", "--wait-timeout", "180", "connector-core"]
+    assert "COMPOSE_PROFILES=backup\n" in path.read_text(encoding="utf8")

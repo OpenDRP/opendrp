@@ -168,9 +168,7 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
         Path("docs") / "configuration.md",
         (
             frozenset(),
-            frozenset({"pro"}),
-            frozenset({"pro", "telegram-intel"}),
-            frozenset({"pro", "telegram-intel", "backup"}),
+            frozenset({"backup"}),
         ),
     ),
     (
@@ -178,8 +176,6 @@ _TOTAL_SETS: tuple[tuple[Path, tuple[frozenset[str], ...]], ...] = (
         (
             frozenset(),
             frozenset({"backup"}),
-            frozenset({"pro", "telegram-intel"}),
-            frozenset({"pro", "telegram-intel", "backup"}),
         ),
     ),
 )

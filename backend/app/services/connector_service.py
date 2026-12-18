@@ -64,6 +64,11 @@ def provider_block_reason(conn: Connector, account) -> str | None:
     """All entry points respect the same operator-owned policy, including explicit denial."""
     if not conn.provider:
         return None
+    if getattr(conn, "addon", None):
+        from app.addons import blocker
+
+        if blocker(conn.addon, account):
+            return "package_not_approved"
     if account is None:
         return "provider_account_missing"
     if account.source_id != conn.provider:
@@ -398,6 +403,24 @@ class ConnectorService:
                 await self.db.commit()
                 return None
         now = datetime.now(timezone.utc)
+        from app import addons
+        if addons.OWNERS.get(connector.name) in addons.FEEDS:
+            owner = (await self.db.execute(select(Connector).where(
+                Connector.id == connector.id
+            ).with_for_update().execution_options(populate_existing=True))).scalar_one()
+            state = owner.addon or {}
+            usage = state.get("usage") or {}
+            day = now.date().isoformat()
+            used = usage.get("count", 0) if usage.get("date") == day else 0
+            if (not owner.is_enabled or addons.blocker(state, None)
+                    or used >= state["grant"]["daily_budget"]):
+                job.status = JobStatus.skipped
+                job.finished_at = now
+                job.result_summary = {"status": "skipped", "reason": "rights_or_daily_budget"}
+                await release_scan_slot(owner.name, params.get("scan_admission_token"))
+                await self.db.commit()
+                return None
+            owner.addon = {**state, "usage": {"date": day, "count": used + 1}}
         job.status = JobStatus.running
         job.started_at = now
         job.last_heartbeat_at = now

@@ -4,6 +4,9 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios";
 import type {
+  AddonStatus,
+  OptionalPackage,
+  AddonConsentResult,
   AuditActionsCatalog,
   AuditLogRow,
   AlertQueueSummary,
@@ -391,6 +394,10 @@ export function describeApiError(
 }
 
 export const endpoints = {
+  optionalPackages: () => api.get<OptionalPackage[]>("/connectors/addons/catalog").then((r) => r.data),
+  addonStatus: () => api.get<AddonStatus>("/connectors/addons").then((r) => r.data),
+  addonConsent: (fingerprint: string, allow: boolean) =>
+    api.put<AddonConsentResult>("/connectors/addons/hibp/consent", { fingerprint, allow }).then((r) => r.data),
   // `totpCode` is only sent when the account has a second factor and the user
   // has supplied one; the first attempt deliberately omits it, so an account
   // without MFA never sees a code prompt.
@@ -562,9 +569,9 @@ export const endpoints = {
     api.patch<SuppressionRule>(`/suppressions/${id}`, payload).then((r) => r.data),
   deleteSuppression: (id: string) =>
     api.delete<void>(`/suppressions/${id}`).then(() => undefined),
-  getPhishingTakedownKit: (id: string, params?: { refresh_rdap?: boolean }) =>
+  getPhishingTakedownKit: (id: string) =>
     api
-      .get<TakedownKitResponse>(`/phishing/threats/${id}/takedown-kit`, { params })
+      .get<TakedownKitResponse>(`/phishing/threats/${id}/takedown-kit`)
       .then((r) => r.data),
   downloadPhishingEvidencePack: (id: string) =>
     api

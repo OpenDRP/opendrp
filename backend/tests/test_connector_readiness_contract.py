@@ -43,10 +43,6 @@ for _directory in (
     _CONNECTORS / "base",
     _CONNECTORS / "dns_security",
     _CONNECTORS / "dnstwist",
-    _CONNECTORS / "exposure_endpoints",
-    _CONNECTORS / "hibp",
-    _CONNECTORS / "intelligence",
-    _CONNECTORS / "shodan",
 ):
     if str(_directory) not in sys.path:
         sys.path.insert(0, str(_directory))
@@ -67,14 +63,7 @@ def _load(module_name: str, relative: str) -> Any:
 
 
 _MODULES = {
-    "dns_security": _load("readiness_contract_dns_security", "dns_security/main.py"),
     "dnstwist": _load("readiness_contract_dnstwist", "dnstwist/main.py"),
-    "exposure_endpoints": _load(
-        "readiness_contract_exposure_endpoints", "exposure_endpoints/main.py"
-    ),
-    "hibp": _load("readiness_contract_hibp", "hibp/main.py"),
-    "intelligence": _load("readiness_contract_intelligence", "intelligence/main.py"),
-    "shodan": _load("readiness_contract_shodan", "shodan/main.py"),
 }
 
 #: The identifier shape ``SourceReadiness._namespaced_identifiers`` accepts.
@@ -130,78 +119,6 @@ WORKERS = (
         capabilities=("domain",),
         operations=(),
     ),
-    _Worker(
-        key="shodan",
-        module="shodan",
-        class_name="ShodanConnector",
-        env={
-            "CONNECTOR_NAME": "phishing-shodan",
-            "CONNECTOR_TYPE": "phishing",
-            "CONNECTOR_JOB_TYPE": "phishing.shodan",
-        },
-        capabilities=("certificate", "title", "favicon", "body"),
-        operations=("search",),
-        credential_env=("SHODAN_API_KEY",),
-        extra={"SHODAN_API_KEY": "contract-provider-key"},
-    ),
-    _Worker(
-        key="hibp",
-        module="hibp",
-        class_name="HibpConnector",
-        env={
-            "CONNECTOR_NAME": "breaches-hibp",
-            "CONNECTOR_TYPE": "breaches",
-            "CONNECTOR_JOB_TYPE": "breaches.hibp",
-        },
-        capabilities=("email_account", "domain", "catalogue", "paste"),
-        operations=("lookup", "search"),
-        credential_env=("HIBP_API_KEY",),
-        extra={"HIBP_API_KEY": "contract-provider-key"},
-    ),
-    _Worker(
-        key="intelligence",
-        module="intelligence",
-        class_name="IntelligenceConnector",
-        env={
-            "CONNECTOR_NAME": "exposure-netlas",
-            "CONNECTOR_TYPE": "exposure",
-            "CONNECTOR_JOB_TYPE": "exposure.netlas",
-            "INTELLIGENCE_PROVIDER": "netlas",
-        },
-        capabilities=("hostname",),
-        operations=("search", "lookup", "certificate"),
-        credential_env=("NETLAS_API_TOKEN",),
-        extra={"NETLAS_API_TOKEN": "contract-provider-key"},
-    ),
-    _Worker(
-        key="dns_security",
-        module="dns_security",
-        class_name="ShodanConnector",
-        env={
-            "CONNECTOR_NAME": "dns-shodan",
-            "CONNECTOR_TYPE": "dns",
-            "CONNECTOR_JOB_TYPE": "dns.shodan",
-        },
-        capabilities=("certificate", "hostname", "ip", "title", "favicon", "lookup"),
-        operations=("lookup", "search"),
-        credential_env=("SHODAN_API_KEY",),
-        extra={"SHODAN_API_KEY": "contract-provider-key"},
-    ),
-    _Worker(
-        key="exposure_endpoints",
-        module="exposure_endpoints",
-        class_name="ExposureEndpointsConnector",
-        env={
-            "CONNECTOR_NAME": "exposure-shodan-endpoints",
-            "CONNECTOR_TYPE": "exposure",
-            "CONNECTOR_JOB_TYPE": "exposure.shodan-endpoints",
-            "EXPOSURE_PROVIDER": "shodan",
-        },
-        capabilities=("endpoint_lookup",),
-        operations=("lookup",),
-        credential_env=("SHODAN_API_KEY",),
-        extra={"SHODAN_API_KEY": "contract-provider-key"},
-    ),
 )
 
 _BY_KEY = {worker.key: worker for worker in WORKERS}
@@ -219,11 +136,7 @@ def test_the_sdk_owns_the_readiness_report(worker) -> None:
     """A worker may shape the row, but it does not own the posting or the errors."""
     connector = worker.build()
     assert type(connector).report_readiness is ConnectorBase.report_readiness
-    # The one permitted override is the payload itself (HIBP publishes the
-    # source's own data-class labels); the transport, fields and failure policy
-    # still come from the SDK.
-    if worker.key != "hibp":
-        assert type(connector).readiness_payload is ConnectorBase.readiness_payload
+    assert type(connector).readiness_payload is ConnectorBase.readiness_payload
 
 
 @pytest.mark.parametrize(

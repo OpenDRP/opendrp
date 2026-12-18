@@ -1,12 +1,12 @@
 """Single-command connector token bootstrap for Docker Compose deployments.
 
-Replaces copying five separate ``manage_connector_tokens issue ...`` commands by
+Replaces copying separate ``manage_connector_tokens issue ...`` commands by
 issuing (or rotating) connector credentials against the running ``backend``
 container and updating ``.env`` in place.
 
 Usage:
     python scripts/bootstrap_connectors.py
-    python scripts/bootstrap_connectors.py --connectors phishing-dnstwist,breaches-hibp
+    python scripts/bootstrap_connectors.py --connectors phishing-dnstwist,dns-resolver
     python scripts/bootstrap_connectors.py --dry-run
     python scripts/bootstrap_connectors.py --apply
 """
@@ -41,30 +41,6 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
         service="connector-phishing-dnstwist",
     ),
     ConnectorSpec(
-        name="threat-feeds-open",
-        connector_type="threat_feeds",
-        env_var="CONNECTOR_TOKEN_OPEN_FEEDS",
-        service="connector-core",
-    ),
-    ConnectorSpec(
-        name="phishing-ctlogs",
-        connector_type="phishing",
-        env_var="CONNECTOR_TOKEN_PHISHING_CTLOGS",
-        service="connector-core",
-    ),
-    ConnectorSpec(
-        name="brand-appstore",
-        connector_type="brand_abuse",
-        env_var="CONNECTOR_TOKEN_BRAND_APPSTORE",
-        service="connector-core",
-    ),
-    ConnectorSpec(
-        name="dns-rdap",
-        connector_type="dns",
-        env_var="CONNECTOR_TOKEN_DNS_RDAP",
-        service="connector-core",
-    ),
-    ConnectorSpec(
         name="dns-resolver",
         connector_type="dns",
         env_var="CONNECTOR_TOKEN_DNS_RESOLVER",
@@ -81,106 +57,10 @@ DEFAULT_CONNECTORS: tuple[ConnectorSpec, ...] = (
 #: Optional / keyed / opt-in connectors supported by Docker Compose profiles or settings.
 OPTIONAL_CONNECTORS: tuple[ConnectorSpec, ...] = (
     ConnectorSpec(
-        name="breaches-hudsonrock",
-        connector_type="breaches",
-        env_var="CONNECTOR_TOKEN_HUDSONROCK",
+        name="dns-rdap",
+        connector_type="dns",
+        env_var="CONNECTOR_TOKEN_DNS_RDAP",
         service="connector-core",
-    ),
-    ConnectorSpec(
-        name="breaches-hibp",
-        connector_type="breaches",
-        env_var="CONNECTOR_TOKEN_HIBP",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="phishing-shodan",
-        connector_type="phishing",
-        env_var="CONNECTOR_TOKEN_SHODAN",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="dns-shodan",
-        connector_type="dns",
-        env_var="CONNECTOR_TOKEN_DNS_SHODAN",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="dns-virustotal",
-        connector_type="dns",
-        env_var="CONNECTOR_TOKEN_DNS_VIRUSTOTAL",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="dns-ctlogs",
-        connector_type="dns",
-        env_var="CONNECTOR_TOKEN_DNS_CTLOGS",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="phishing-netlas",
-        connector_type="phishing",
-        env_var="CONNECTOR_TOKEN_NETLAS_PHISHING",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="dns-netlas",
-        connector_type="dns",
-        env_var="CONNECTOR_TOKEN_NETLAS_DNS_SECURITY",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="exposure-netlas",
-        connector_type="exposure",
-        env_var="CONNECTOR_TOKEN_NETLAS_EXPOSURE",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="exposure-netlas-endpoints",
-        connector_type="exposure",
-        env_var="CONNECTOR_TOKEN_EXPOSURE_NETLAS_ENDPOINTS",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="exposure-shodan-endpoints",
-        connector_type="exposure",
-        env_var="CONNECTOR_TOKEN_EXPOSURE_SHODAN_ENDPOINTS",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="leaks-github",
-        connector_type="leaks",
-        env_var="CONNECTOR_TOKEN_GITHUB_LEAKS",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="brand-youtube",
-        connector_type="brand_abuse",
-        env_var="CONNECTOR_TOKEN_BRAND_YOUTUBE",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="brand-search",
-        connector_type="brand_abuse",
-        env_var="CONNECTOR_TOKEN_BRAND_SEARCH",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="brand-apify",
-        connector_type="brand_abuse",
-        env_var="CONNECTOR_TOKEN_BRAND_APIFY",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="intel-opencti",
-        connector_type="threat_feeds",
-        env_var="CONNECTOR_TOKEN_OPENCTI",
-        service="connector-pro",
-    ),
-    ConnectorSpec(
-        name="leaks-telegram",
-        connector_type="leaks",
-        env_var="CONNECTOR_TOKEN_TELEGRAM_INTEL",
-        service="connector-telegram-intel",
     ),
 )
 
@@ -193,38 +73,11 @@ def disclosure(spec: ConnectorSpec) -> str:
     """Describe outbound data without reading the installation or its secrets."""
     public = {
         "phishing-dnstwist": "DNS resolvers receive domain variations",
-        "threat-feeds-open": "public feed downloads, local matching",
-        "phishing-ctlogs": "crt.sh receives domain or brand queries",
-        "brand-appstore": "Apple receives brand queries",
-        "breaches-hudsonrock": "Hudson Rock receives domains",
-        "dns-ctlogs": "certificate transparency services receive domains",
-        "dns-rdap": "registration services receive domains",
+        "dns-rdap": "only approved registries receive domains (no coverage without approval)",
         "dns-resolver": "DNS resolvers receive domain queries",
-        "dns-tlsprobe": "monitored hosts receive TLS handshakes",
+        "dns-tlsprobe": "authorized hosts receive HTTPS requests",
     }
-    if spec.name in public:
-        return public[spec.name] + " (no API key, provider limits apply)"
-    destinations = {
-        "breaches-hibp": "HIBP receives domains and email addresses",
-        "phishing-shodan": "Shodan receives domain and brand queries",
-        "dns-shodan": "Shodan receives domain queries",
-        "dns-virustotal": "VirusTotal receives domain queries",
-        "phishing-netlas": "Netlas receives domain and brand queries",
-        "dns-netlas": "Netlas receives domain queries",
-        "exposure-netlas": "Netlas receives host and IP queries",
-        "exposure-netlas-endpoints": "Netlas receives endpoint queries",
-        "exposure-shodan-endpoints": "Shodan receives endpoint queries",
-    }
-    if spec.name in destinations:
-        return destinations[spec.name] + " (API key and explicit account approval required; review per-minute and daily budgets in Settings)"
-    return {
-        "leaks-github": "GitHub receives domain and keyword queries (check access token and API limits)",
-        "leaks-telegram": "Telegram receives channel requests (session credentials and service limits apply)",
-        "brand-youtube": "YouTube receives brand searches (API key and provider quota)",
-        "brand-search": "Search service receives brand searches (check API credentials and plan limits)",
-        "brand-apify": "Apify receives brand searches (token and paid usage limits)",
-        "intel-opencti": "OpenCTI receives feed requests (token and configured service limits)",
-    }[spec.name]
+    return public[spec.name] + " (no API key, provider limits apply)"
 
 
 def select_connectors(names: Sequence[str] | None) -> list[ConnectorSpec]:
@@ -336,13 +189,6 @@ def bootstrap_connectors(
     issued: list[str] = []
     skipped: list[str] = []
     services = list(dict.fromkeys(spec.service for spec in specs))
-    current = existing.get("COMPOSE_PROFILES", "").strip("\"'")
-    profiles = [p.strip() for p in current.split(",") if p.strip()]
-    added = [profile for profile in ("pro", "telegram-intel")
-             if f"connector-{profile}" in services and profile not in profiles]
-    if not dry_run and added:
-        upsert_env_values(env_file, {"COMPOSE_PROFILES": ",".join(profiles + added)})
-
     compose = ["docker", "compose", "--env-file", str(env_file)]
     for spec in specs:
         if not _is_placeholder_token(existing.get(spec.env_var)) and not rotate:
