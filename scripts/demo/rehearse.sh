@@ -29,6 +29,17 @@ DEMO_MODE=true
 EOF
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up --no-build -d --wait postgres redis backend frontend
 printf '{"email":"demo-owner@example.org","password":"Aa9!%s"}\n' "$(openssl rand -hex 16)" | \
-  bash .demo/demo-1-1/deploy.sh demo-1-1 "$version"
+  bash .demo/demo-1-1/deploy.sh demo-1-1 "$version" "${3:-}"
 test -s .demo/current/previous/database.dump
 docker volume inspect opendrp-postgres-data >/dev/null
+# Prove the retained backup is restorable before the runner is discarded.
+cd .demo/current
+compose=(docker compose -f docker-compose.yml -f docker-compose.demo.yml -f showcase.yml)
+"${compose[@]}" exec -T postgres sh -ec 'createdb -U "$POSTGRES_USER" demo_restore'
+"${compose[@]}" exec -T postgres sh -ec 'pg_restore -U "$POSTGRES_USER" --exit-on-error -d demo_restore' < previous/database.dump
+"${compose[@]}" exec -T postgres sh -ec 'psql -U "$POSTGRES_USER" -d demo_restore -Atc "select version_num from alembic_version"' | grep -q .
+# Return to the original project and check that its own database comes back.
+"${compose[@]}" down
+cd "$work"
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --no-build --pull never -d --wait postgres redis backend frontend
+curl -fsS http://127.0.0.1:3000/api/v1/ready >/dev/null

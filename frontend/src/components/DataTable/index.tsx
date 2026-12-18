@@ -44,6 +44,8 @@ export interface PaginatedDataTableProps<T = any> {
   onPageChange: (p: number) => void;
   onPageSizeChange: (s: number) => void;
   storageKey: string;
+  /** Keep these columns visible in narrow layouts, with the rest in a disclosure. */
+  compactKeys?: readonly string[];
   emptyText?: string;
   loading?: boolean;
   /** Accessible label for the data table. */
@@ -101,6 +103,13 @@ const RESIZE_HANDLE_WIDTH = 6;
 //: has no maximum cannot describe itself to assistive technology.
 const MAX_COLUMN_WIDTH = 640;
 
+const compactQuery = "(max-width: 1023px)";
+function watchWidth(update: () => void) {
+  const media = window.matchMedia?.(compactQuery);
+  media?.addEventListener("change", update);
+  return () => media?.removeEventListener("change", update);
+}
+
 export function PaginatedDataTable<T = any>({
   columns,
   rows,
@@ -111,6 +120,7 @@ export function PaginatedDataTable<T = any>({
   onPageSizeChange,
   storageKey,
   ariaLabel = "Data table",
+  compactKeys,
   emptyText = "No items",
   loading = false,
   isRefreshing = false,
@@ -128,6 +138,7 @@ export function PaginatedDataTable<T = any>({
   sort = null,
   onSortChange,
 }: PaginatedDataTableProps<T>) {
+  const narrow = React.useSyncExternalStore(watchWidth, () => !!window.matchMedia?.(compactQuery).matches);
   const pages = Math.max(0, Math.ceil(total / pageSize));
 
   /**
@@ -317,6 +328,48 @@ export function PaginatedDataTable<T = any>({
       <p className="sr-only" role="status">
         {announcement}
       </p>
+      {narrow && compactKeys && !selectable && !onSortChange ? (
+        <div aria-busy={isRefreshing || showSkeleton} className="space-y-3">
+          {showSkeleton ? (
+            <div className="h-32 rounded-md bg-muted animate-pulse" />
+          ) : rows.length === 0 ? (
+            <p className="rounded-md border p-4 text-sm text-muted-foreground">{emptyText}</p>
+          ) : (
+            <>
+              {columns.filter(col => col.key === "select").map(col => (
+                <label key={col.key} className="flex items-center gap-2 text-sm">{col.title} Select page</label>
+              ))}
+              <ul aria-label={ariaLabel} className="space-y-3">
+                {rows.map((row, index) => {
+                  const details = columns.filter(col => !compactKeys.includes(col.key));
+                  const field = (col: DataTableColumn<T>) => (
+                    <div key={col.key} className="min-w-0 space-y-1">
+                      <dt className="text-xs text-muted-foreground">{col.key === "select" ? "Select" : col.title}</dt>
+                      <dd className="max-w-full overflow-x-auto [overflow-wrap:anywhere]">
+                        {col.render ? col.render(row) : (row as any)[col.key]}
+                      </dd>
+                    </div>
+                  );
+                  return (
+                    <li key={rowKey(row, index)} id={getRowId?.(row, index)}
+                      className={cn("rounded-lg border p-3 text-sm space-y-3", getRowClassName?.(row, index))}>
+                      <dl className="space-y-2">
+                        {columns.filter(col => compactKeys.includes(col.key)).map(field)}
+                      </dl>
+                      {details.length > 0 && (
+                        <details className="border-t pt-2">
+                          <summary className="cursor-pointer font-medium text-primary">More details</summary>
+                          <dl className="mt-3 space-y-2">{details.map(field)}</dl>
+                        </details>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : (
       <div className="relative">
         <div className="pointer-events-none absolute right-0 top-0 bottom-0 z-10 w-8 bg-gradient-to-l from-background to-transparent sm:hidden" aria-hidden="true" />
         <div
@@ -473,8 +526,10 @@ export function PaginatedDataTable<T = any>({
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-1">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      )}
+
+      <div className="flex flex-col lg:flex-row lg:flex-wrap items-center justify-between gap-3 px-1">
+        <div className="flex flex-wrap justify-center items-center gap-2 text-sm text-muted-foreground">
           <span>Items per page:</span>
           <Select
             value={String(pageSize)}
@@ -486,7 +541,7 @@ export function PaginatedDataTable<T = any>({
               onPageChange(1);
             }}
           >
-            <SelectTrigger className="w-[110px] h-8" aria-label="Items per page">
+            <SelectTrigger className="w-[80px] h-8" aria-label="Items per page">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -534,7 +589,7 @@ export function PaginatedDataTable<T = any>({
             <ChevronLeft className="h-4 w-4" />
           </Button>
 
-          <div className="flex items-center gap-0.5 mx-1">
+          <div className="flex flex-wrap justify-center items-center gap-0.5 mx-1">
             {pageNumbers.map((pn, i) =>
               pn === "..." ? (
                 <span key={`e${i}`} className="px-2 text-xs text-muted-foreground">…</span>

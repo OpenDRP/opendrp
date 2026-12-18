@@ -165,7 +165,12 @@ def _is_demo_locked_user(user: User) -> bool:
 def _self_profile(user: User) -> UserResponse:
     """Shared guests have no private sign-in history. Keep the admin view intact."""
     profile = UserResponse.model_validate(user)
+    if "is_showcase" in UserResponse.model_fields:
+        profile.is_showcase = settings.is_showcase
     if _is_demo_locked_user(user):
+        # The 0.11.0 showcase mounts this router over its original profile schema.
+        if "is_demo_guest" in UserResponse.model_fields:
+            profile.is_demo_guest = True
         profile.last_login_at = None
         profile.updated_at = profile.created_at
         profile.failed_login_attempts = 0

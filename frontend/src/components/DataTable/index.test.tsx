@@ -31,6 +31,26 @@ function renderTable(overrides: Partial<React.ComponentProps<typeof PaginatedDat
 describe("PaginatedDataTable", () => {
   beforeEach(() => localStorage.clear());
 
+  it("keeps the mobile identifier and status visible with secondary fields in a disclosure", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      const name = "long-".repeat(38) + "example.org";
+      renderTable({
+        rows: [{ ...rows[0], name }],
+        compactKeys: ["name", "status"],
+        columns: [...columns, { key: "id", title: "Identifier" }],
+      });
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.getByText(name)).toBeVisible();
+      expect(screen.getByText("Active")).toBeVisible();
+      expect(screen.getByText("row-1")).not.toBeVisible();
+      await userEvent.click(screen.getByText("More details"));
+      expect(screen.getByText("row-1")).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders rows, metadata, and stable row attributes", () => {
     const { container } = renderTable({ getRowId: (row) => `stable-${row.id}`, getRowClassName: () => "highlight" });
     expect(screen.getByRole("table", { name: "Data table" })).toBeInTheDocument();

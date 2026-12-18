@@ -208,6 +208,7 @@ class PhishingThreatUpdate(BaseModel):
 
 
 class PhishingListResponse(PaginatedResponse):
+    has_demo_source: bool = Field(default=False, exclude_if=lambda value: not value)
     items: list[PhishingThreatResponse]
 
 

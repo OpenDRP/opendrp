@@ -68,7 +68,7 @@ def upgrade(command=run, *, build=False, wait=300):
     after = tuple(map(int, target.split(".")))
     if before < (0, 11, 0) <= after:
         raise UpgradeError("This release requires a one-time data migration into a clean installation")
-    if any(s.startswith("addon-") for s in running) and target != "0.11.0":
+    if any(s.startswith("addon-") for s in running) and target not in {"0.11.0", "0.11.1"}:
         raise UpgradeError("Disable add-ons before upgrading to an unsupported platform version")
     if after <= before:
         raise UpgradeError("Target must be newer than the running release")

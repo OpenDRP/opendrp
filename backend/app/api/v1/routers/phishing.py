@@ -16,6 +16,7 @@ from app.api.deps import (
     require_active_account,
 )
 from app.core.audit import AuditLogger
+from app.core.config import settings
 from app.core.exceptions import (
     BadRequestException,
     ConflictException,
@@ -34,7 +35,7 @@ from app.schemas.asset import (
 )
 from app.services.asset_service import AssetService, asset_type_value
 from app.models.phishing import PhishingCandidateSignal
-from app.schemas.common import MAX_PAGE_SIZE, CleanupResponse, PaginatedResponse
+from app.schemas.common import MAX_PAGE_SIZE, CleanupResponse
 from app.schemas.connector import ScanStartResponse
 from app.schemas.phishing import (
     AlertSignalName,
@@ -174,7 +175,12 @@ async def list_threats(
         for row in rows
     ]
     pages = math.ceil(total / size) if size > 0 else 0
-    return PaginatedResponse(items=items, total=total, page=page, size=size, pages=pages)
+    return PhishingListResponse(
+        items=items, total=total, page=page, size=size, pages=pages,
+        has_demo_source=settings.DEMO_MODE and bool(
+            await db.scalar(select(D.id).where(D.detection_source == "demo").limit(1))
+        ),
+    )
 
 
 @router.post("/threats/cleanup-orphans", response_model=CleanupResponse)

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search, Pencil, Trash2, RefreshCw, X, Check, Power, Download, Upload } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
-import { useIsAdmin, useIsAnalystPlus } from "@/store/auth";
+import { useAuthStore, useIsAdmin, useIsAnalystPlus } from "@/store/auth";
 import { formatNumber } from "@/lib/utils";
 import { assetTypeLabel } from "@/lib/labels";
 import { fieldErrorsFromApiError, validateAssetValue } from "@/lib/assetValidation";
@@ -93,6 +93,18 @@ const criticalityTone: Record<AssetCriticality, string> = {
   low: "bg-green-500/15 text-green-500 border-green-500/30",
 };
 
+interface ListPosition {
+  page: number;
+  size: number;
+  search: string;
+  typeFilter?: string;
+  critFilter?: AssetCriticality;
+  activeFilter?: boolean;
+  findingsFilter?: boolean;
+  scrollTop: number;
+  documentTop: number;
+}
+
 export default function AssetsPage() {
   const canWrite = useIsAnalystPlus();
   const canDelete = useIsAdmin();
@@ -110,16 +122,23 @@ export default function AssetsPage() {
       }
     : DEFAULT_SORT;
 
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(20);
-  const [search, setSearch] = useState("");
+  // Keep searches out of shared URLs. Only the originating history entry
+  // and account can restore this in-memory snapshot on return from a card.
+  const location = useLocation();
+  const userId = useAuthStore(s => s.user?.id);
+  const positionKey = ["asset-list-position", userId, location.key];
+  const [saved] = useState(() => qc.getQueryData<ListPosition>(positionKey));
+  const pendingScroll = useRef(saved);
+  const [page, setPage] = useState(saved?.page ?? 1);
+  const [size, setSize] = useState(saved?.size ?? 20);
+  const [search, setSearch] = useState(saved?.search ?? "");
   const debouncedSearch = useDebounce(search, 400);
-  const [typeFilter, setTypeFilter] = useState<string | undefined>();
-  const [critFilter, setCritFilter] = useState<AssetCriticality | undefined>();
-  const [activeFilter, setActiveFilter] = useState<boolean | undefined>();
+  const [typeFilter, setTypeFilter] = useState<string | undefined>(saved?.typeFilter);
+  const [critFilter, setCritFilter] = useState<AssetCriticality | undefined>(saved?.critFilter);
+  const [activeFilter, setActiveFilter] = useState<boolean | undefined>(saved?.activeFilter);
   // WI-20: "what is monitored" as its own question — an asset nothing ever
   // reported about is configured, not monitored.
-  const [findingsFilter, setFindingsFilter] = useState<boolean | undefined>();
+  const [findingsFilter, setFindingsFilter] = useState<boolean | undefined>(saved?.findingsFilter);
 
   // Which modules/connectors consume each asset type, from the registry (WI-20).
   // Same query key as the module pages use, so the declaration is read once.
@@ -183,6 +202,28 @@ export default function AssetsPage() {
     staleTime: 20_000,
     placeholderData: { items: [], total: 0, page: 1, size: 20, pages: 0 },
   });
+
+  useLayoutEffect(() => {
+    if (isPlaceholderData || isLoading || pendingScroll.current === undefined) return;
+    const main = document.querySelector("main");
+    if (main) main.scrollTop = pendingScroll.current.scrollTop;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = pendingScroll.current.documentTop;
+    pendingScroll.current = undefined;
+  }, [isPlaceholderData, isLoading]);
+
+  function resetList() {
+    setSearch("");
+    setTypeFilter(undefined);
+    setCritFilter(undefined);
+    setActiveFilter(undefined);
+    setFindingsFilter(undefined);
+    setPage(1);
+    setSize(20);
+    const params = new URLSearchParams(searchParams);
+    params.delete("sort");
+    params.delete("order");
+    setSearchParams(params, { replace: true });
+  }
 
   // A filter change is a new result set, so a tick on the previous one means
   // nothing. Clearing here keeps a batch action from naming a row the operator
@@ -360,6 +401,14 @@ export default function AssetsPage() {
       render: (a) => (
         <Link
           to={`/assets/${a.id}`}
+          state={{ fromAssetList: true }}
+          onClick={(event) => {
+            qc.setQueryData<ListPosition>(positionKey, {
+              page, size, search, typeFilter, critFilter, activeFilter, findingsFilter,
+              scrollTop: event.currentTarget.closest("main")?.scrollTop ?? 0,
+              documentTop: document.scrollingElement?.scrollTop ?? 0,
+            });
+          }}
           className="font-mono text-sm underline-offset-4 hover:underline"
         >
           {a.asset_value}
@@ -575,6 +624,7 @@ export default function AssetsPage() {
                 <SelectItem value="without">Without findings</SelectItem>
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={resetList}>Reset filters</Button>
           </div>
         </CardContent>
       </Card>

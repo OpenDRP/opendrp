@@ -15,7 +15,7 @@ import { api, describeApiError } from "@/lib/api";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
 import { updateFindingStatus } from "@/lib/findings";
 import { fetchModuleFindings } from "@/lib/modules";
-import { useIsAnalystPlus } from "@/store/auth";
+import { useIsAnalystPlus, useShowcase } from "@/store/auth";
 import type { FindingStatus, ModuleFinding, RegistryModule } from "@/types/api";
 
 /** Triage states, in the order an analyst works through them. */
@@ -101,6 +101,9 @@ function columnsFor(
       minWidth: 140,
       render: (row) => {
         const val = row.payload[name];
+        if (row.connector_name === "demo" && (name === "url" || name.endsWith("_url"))) {
+          return <span className="break-all">{String(val || "—")}</span>;
+        }
         if ((name === "url" || name === "report_url" || name === "html_url" || name === "reference_url") && isSafeHttpUrl(val)) {
           return (
             <a
@@ -174,7 +177,7 @@ function columnsFor(
       key: "connector_name",
       title: "Source",
       minWidth: 120,
-      render: (row) => <span className="font-mono text-xs">{row.connector_name}</span>,
+      render: (row) => <span className="font-mono text-xs">{row.connector_name === "demo" ? "Demo" : row.connector_name}</span>,
     },
     {
       key: "created_at",
@@ -206,8 +209,17 @@ function columnsFor(
 
 export default function ModulePage() {
   const { moduleId = "" } = useParams();
+  return <ModuleView key={moduleId} moduleId={moduleId} />;
+}
+
+function ModuleView({ moduleId }: { moduleId: string }) {
+  const showcase = useShowcase();
+  const [sampleFilter, setSampleFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  // The entire synthetic collection fits in a single API response.
+  const requestPage = showcase ? 1 : page;
+  const requestSize = showcase ? 50 : pageSize;
   const [platformFilter, setPlatformFilter] = useState<string>("all");
 
   const {
@@ -226,8 +238,8 @@ export default function ModulePage() {
     isError: findingsError,
     refetch: refetchFindings,
   } = useQuery({
-    queryKey: ["module-findings", moduleId, page, pageSize],
-    queryFn: () => fetchModuleFindings(moduleId, page, pageSize),
+    queryKey: ["module-findings", moduleId, requestPage, requestSize],
+    queryFn: () => fetchModuleFindings(moduleId, requestPage, requestSize),
     enabled: Boolean(module) && module?.storage === "generic",
     refetchInterval: 30_000,
   });
@@ -282,11 +294,14 @@ export default function ModulePage() {
 
   const allRows = findings?.items || [];
   const rows = useMemo(() => {
-    if (module?.id !== "brand_abuse" || platformFilter === "all") return allRows;
-    return allRows.filter(
+    const filtered = showcase && sampleFilter
+      ? allRows.filter(row => row.title.toLowerCase().includes(sampleFilter.toLowerCase()))
+      : allRows;
+    if (module?.id !== "brand_abuse" || platformFilter === "all") return filtered;
+    return filtered.filter(
       (row) => String(row.payload.platform || "").toLowerCase() === platformFilter
     );
-  }, [allRows, module?.id, platformFilter]);
+  }, [allRows, module?.id, platformFilter, showcase, sampleFilter]);
 
   const columns = useMemo(
     () =>
@@ -396,7 +411,7 @@ export default function ModulePage() {
               type="button"
               size="sm"
               variant={platformFilter === plat.id ? "default" : "outline"}
-              onClick={() => setPlatformFilter(plat.id)}
+              onClick={() => { setPlatformFilter(plat.id); setPage(1); }}
             >
               {plat.label}
             </Button>
@@ -404,12 +419,23 @@ export default function ModulePage() {
         </div>
       )}
 
+      {showcase && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p>Synthetic examples only. No external source is connected.</p>
+          <input aria-label="Filter examples by title" placeholder="Filter examples by title"
+            className="rounded-md border bg-background px-3 py-2" value={sampleFilter}
+            onChange={e => { setSampleFilter(e.target.value); setPage(1); }} />
+          <Button variant="outline" onClick={() => { setSampleFilter(""); setPlatformFilter("all"); setPage(1); }}>Reset filters</Button>
+        </div>
+      )}
+
       <PaginatedDataTable<ModuleFinding>
+        compactKeys={["title", "status", "brand_actions"]}
         ariaLabel={`${module.label} findings`}
         storageKey={`module-${module.id}-columns`}
         columns={columns}
-        rows={rows}
-        total={findings?.total || 0}
+        rows={showcase ? rows.slice((page - 1) * pageSize, page * pageSize) : rows}
+        total={showcase ? rows.length : findings?.total || 0}
         page={page}
         pageSize={pageSize}
         onPageChange={setPage}
@@ -422,7 +448,7 @@ export default function ModulePage() {
         isError={findingsError}
         errorDescription="These findings could not be loaded, which is not the same as there being none."
         onRetry={() => refetchFindings()}
-        emptyText={`No ${module.label.toLowerCase()} findings yet. Findings appear here as soon as a connector for this module reports them.`}
+        emptyText={showcase ? "No examples match. Reset filters to see all examples." : `No ${module.label.toLowerCase()} findings yet. Findings appear here as soon as a connector for this module reports them.`}
       />
     </div>
   );

@@ -11,11 +11,6 @@ services:
     environment:
       DEMO_MODE: "true"
       DEMO_DATASET: showcase
-    volumes:
-      - ./auth_common.py:/app/app/api/v1/routers/auth_common.py:ro
-      - ./auth.py:/app/app/api/v1/routers/auth.py:ro
-      - ./auth_sessions.py:/app/app/api/v1/routers/auth_sessions.py:ro
-      - ./seed_showcase.py:/app/scripts/seed_showcase.py:ro
   frontend:
     volumes:
       - ./index.html:/usr/share/nginx/html/index.html:ro

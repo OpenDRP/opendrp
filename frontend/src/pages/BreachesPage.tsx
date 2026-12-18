@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, RefreshCw, Rocket, Globe, Calendar, Hash, Trash2, Mail, Eraser, PlusCircle } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
-import { useIsAdmin, useIsAnalystPlus } from "@/store/auth";
+import { useShowcase, useIsAdmin, useIsAnalystPlus } from "@/store/auth";
 import { formatNumber } from "@/lib/utils";
 import { humanizeKey, threatStatusLabel } from "@/lib/labels";
 import {
@@ -98,6 +98,7 @@ function VerificationAttempt({ attempt }: { attempt: BreachDomainVerification })
 export default function BreachesPage() {
   const canWrite = useIsAnalystPlus();
   const isAdmin = useIsAdmin();
+  const showcase = useShowcase();
   const qc = useQueryClient();
   // Declared by the registered breach connectors, not by this page.
   const moduleJobTypes = useModuleJobTypes("breaches");
@@ -585,13 +586,14 @@ export default function BreachesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="min-w-0 flex-1 max-w-2xl">
           <h1 className="text-2xl font-bold">Breaches</h1>
           <p className="text-muted-foreground text-sm mt-1">Leaked-credential and account-compromise findings matched against your monitored mailboxes and domains.</p>
           <p className="text-xs text-muted-foreground mt-1">{TIME_ZONE_HINT}</p>
+          {showcase && <p className="text-sm mt-1">Synthetic examples. Live rescans are disabled in this demo.</p>}
         </div>
-        <div className="flex shrink-0 flex-nowrap gap-2 overflow-x-auto">
+        <div className="flex flex-wrap gap-2 [&>button]:grow xl:[&>button]:grow-0">
           <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
@@ -603,7 +605,7 @@ export default function BreachesPage() {
             </Button>
           )}
           {canWrite && (
-            <Button onClick={() => scanMut.mutate()} disabled={scanMut.isPending}>
+            <Button onClick={() => scanMut.mutate()} disabled={showcase || scanMut.isPending}>
               <Rocket className={`w-4 h-4 mr-2 ${scanMut.isPending ? "animate-pulse" : ""}`} />
               {scanMut.isPending ? "Starting..." : "Rescan"}
             </Button>

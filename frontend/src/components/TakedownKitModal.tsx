@@ -100,7 +100,7 @@ export function TakedownKitModal({
             <span>Takedown Kit — {threat?.phishing_domain}</span>
           </DialogTitle>
           <DialogDescription>
-            Registrar &amp; hosting abuse contacts, RFC-2142 notice template, blocklist report links, and SHA-256 signed evidence bundle. {TIME_ZONE_HINT}
+            Registrar &amp; hosting abuse contacts, RFC-2142 notice template, blocklist report links, and an evidence bundle with SHA-256 checksums. {TIME_ZONE_HINT}
           </DialogDescription>
         </DialogHeader>
 

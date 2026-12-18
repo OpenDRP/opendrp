@@ -20,7 +20,7 @@ def bundle(tmp_path):
     target = tmp_path / "output"
     m.publish(target, b"PGDMPexample", {"one.pdf": b"%PDF-content"}, {"counts": {}})
     path = next(target.glob("*.manifest"))
-    path.write_text(path.read_text().replace("0.11.0", "0.10.0").replace(m.NEW, m.OLD))
+    path.write_text(path.read_text().replace(m.TARGET_VERSION, "0.10.0").replace(m.NEW, m.OLD))
     return path
 
 
@@ -95,7 +95,20 @@ def test_rehearsal_manifest_must_be_explicitly_selected(tmp_path):
     path = next(target.glob("*.manifest"))
     with pytest.raises(m.Refused):
         m.read_bundle(path)
-    assert m.read_bundle(path, "0.11.0", m.NEW) == (b"PGDMPexample", {}, [])
+    from app import __version__
+
+    assert m.read_bundle(path, __version__, m.NEW) == (b"PGDMPexample", {}, [])
+    with pytest.raises(m.Refused, match="Unsupported source version"):
+        m.read_bundle(path, "0.11.0", m.NEW)
+
+
+def test_upgrade_checks_the_same_patch_as_the_manifest(monkeypatch):
+    from app import __version__
+
+    calls = []
+    monkeypatch.setattr(m, "docker", lambda *args, **kwargs: calls.append(args))
+    m.upgrade("scratch", "unused", "candidate", "work", m.NEW)
+    assert calls[0][-2:] == (m.NEW, __version__)
 
 
 def test_original_key_not_accepted_for_target():

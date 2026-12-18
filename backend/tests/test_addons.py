@@ -21,7 +21,7 @@ URL = "/api/v1/connectors/addons"
 def release(version="0.1.0", digit="1"):
     digest = "sha256:" + digit * 64
     return {
-        "package": "hibp", "platform": policy.PLATFORM, "schema": 1, "settings": ["HIBP_API_KEY"],
+        "package": "hibp", "platform": policy.CATALOG_PLATFORM, "schema": 1, "settings": ["HIBP_API_KEY"],
         "version": version, "image": policy.DESCRIPTOR["image"] + "@" + digest, "state": "stateless",
         "records": {policy.NAME: {**policy.PREVIEW, "version": version, "image_digest": digest}},
         "evidence": {"run": 12, "tests": "success", "commit": "1" * 40, "archive": "2" * 64,
@@ -36,7 +36,7 @@ def reviewed(monkeypatch):
 
 @pytest.mark.parametrize("change", [
     {"image": "other:latest"}, {"schema": True}, {"settings": ["DOCKER_HOST"]},
-    {"platform": "0.10.0"}, {"records": {}}, {"command": "unexpected"}, {"evidence": {}},
+    {"platform": "0.10.0"}, {"platform": "0.11.1"}, {"records": {}}, {"command": "unexpected"}, {"evidence": {}},
 ])
 def test_release_boundary(change):
     with pytest.raises(policy.Refused):
@@ -49,6 +49,12 @@ def test_unreviewed_terms(field):
     entry["records"][policy.NAME][field] = "unknown"
     with pytest.raises(policy.Refused):
         policy.validate(entry)
+
+
+def test_catalog_contract_is_independent_of_the_application_patch():
+    assert policy.CATALOG_PLATFORM == "0.11.0"
+    entry = release(version="0.1.1")
+    assert policy.validate(entry)["version"] == "0.1.1"
 
 
 def test_closed_compose():
@@ -159,10 +165,12 @@ async def registry(db):
 @pytest.mark.asyncio
 async def test_viewer_and_admin(client, db_session, auth_headers_admin, auth_headers_viewer):
     conn, acct = await registry(db_session)
-    assert (await client.get(URL, headers=auth_headers_viewer)).json()["state"] == "not_installed"
-    await addons.change(db_session, "select", {"entry": release()})
+    preview = (await client.get(URL, headers=auth_headers_viewer)).json()
+    assert preview["state"] == "not_installed" and preview["fingerprint"] is None
+    await addons.change(db_session, "select", {"entry": release("0.1.1")})
     status = (await client.get(URL, headers=auth_headers_admin)).json()
     assert status["state"] == "unconfigured" and not status["can_activate"]
+    assert status["record"]["version"] == "0.1.1" and status["fingerprint"]
     for method, suffix, body in [
         ("patch", f"/{conn.id}/status", {"status": "enabled"}),
         ("post", f"/{conn.id}/token", {}),

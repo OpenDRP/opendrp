@@ -32,7 +32,10 @@ export function AddonPanel({ manage = false }: { manage?: boolean }) {
       <div className="flex flex-wrap items-center gap-2">
         <a className="font-semibold hover:underline" href="https://haveibeenpwned.com/" target="_blank" rel="noreferrer">Have I Been Pwned</a>
         <Badge variant={attention ? "destructive" : "secondary"}>{labels[data.state]}</Badge>
-        <span className="text-xs text-muted-foreground">{r.access} · {r.commercial} · v{r.version}</span>
+        <span className="text-xs text-muted-foreground">
+          {r.access} · {r.commercial}
+          {data.state !== "not_installed" && data.fingerprint && ` · Installed v${r.version}`}
+        </span>
       </div>
       <div className="grid gap-1 sm:grid-cols-2">
         <p>{data.coverage.length ? "Active coverage · " + data.coverage.join(", ") : "No active HIBP coverage"}</p>

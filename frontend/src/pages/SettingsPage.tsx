@@ -13,7 +13,7 @@ import type { RegistryModule } from "@/types/api";
 import { TIME_ZONE_HINT } from "@/lib/datetime";
 import { AlertBudgetPanel } from "@/components/AlertBudgetPanel";
 import { SuppressionRulesPanel } from "@/components/SuppressionRulesPanel";
-import type { AlertPolicy, Connector, RuntimeConfiguration, TelegramChatValidationResponse } from "@/types/api";
+import type { SystemSettings, AlertPolicy, Connector, RuntimeConfiguration, TelegramChatValidationResponse } from "@/types/api";
 import { ErrorState } from "@/components/ui/error-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -129,6 +129,60 @@ function budgetValue(choice: "default" | "on" | "off"): boolean | null {
   return choice === "default" ? null : choice === "on";
 }
 
+function formValues(data: SystemSettings): SettingsForm {
+  return {
+    telegram_bot_token: data.telegram_bot_token || "",
+    urlscan_api_key: data.urlscan_api_key || "",
+    smtp_host: data.smtp_host || "",
+    smtp_port: data.smtp_port,
+    smtp_security_mode: data.smtp_security_mode || "starttls",
+    smtp_user: data.smtp_user || "",
+    smtp_password: data.smtp_password || "",
+    smtp_from_email: data.smtp_from_email || "",
+    alert_recipient_email: data.alert_recipient_email || "",
+    email_alerts_enabled: !!data.email_alerts_enabled,
+    telegram_alerts_enabled: !!data.telegram_alerts_enabled,
+    webhook_alerts_enabled: !!data.webhook_alerts_enabled,
+    webhook_url: data.webhook_url || "",
+    webhook_secret: data.webhook_secret || "",
+    webhook_format: data.webhook_format || "generic_json",
+    alert_email_user_ids: data.alert_email_user_ids || [],
+    telegram_chat_ids: (data.telegram_chat_ids || []).join("\n"),
+    alert_confidence_direct: data.alert_confidence_direct ?? undefined,
+    alert_confidence_digest: data.alert_confidence_digest ?? undefined,
+    alert_phishing_digest_hour_utc: data.alert_phishing_digest_hour_utc ?? undefined,
+    alert_no_channel_retry_hours: data.alert_no_channel_retry_hours ?? undefined,
+    alert_phishing_digest_enabled: budgetChoice(data.alert_phishing_digest_enabled),
+    alert_candidate_change_notifications: budgetChoice(data.alert_candidate_change_notifications),
+    alert_breach_noise_policy: data.alert_breach_noise_policy ?? "default",
+    alert_breach_digest_threshold: data.alert_breach_digest_threshold ?? undefined,
+    schedule_phishing_enabled: Boolean(data.schedule_phishing),
+    schedule_breaches_enabled: Boolean(data.schedule_breaches),
+    schedule_dns_security_enabled: Boolean(data.schedule_dns_security),
+    schedule_phishing_days: data.schedule_phishing?.days ?? [1, 2, 3, 4, 5],
+    schedule_phishing_hour: data.schedule_phishing?.hour ?? 2,
+    schedule_phishing_minute: data.schedule_phishing?.minute ?? 30,
+    schedule_breaches_days: data.schedule_breaches?.days ?? [1, 2, 3, 4, 5],
+    schedule_breaches_hour: data.schedule_breaches?.hour ?? 3,
+    schedule_breaches_minute: data.schedule_breaches?.minute ?? 30,
+    schedule_dns_security_days: data.schedule_dns_security?.days ?? [1, 2, 3, 4, 5],
+    schedule_dns_security_hour: data.schedule_dns_security?.hour ?? 4,
+    schedule_dns_security_minute: data.schedule_dns_security?.minute ?? 0,
+    schedule_exposure_enabled: Boolean(data.schedule_exposure),
+    schedule_exposure_days: data.schedule_exposure?.days ?? [1, 2, 3, 4, 5],
+    schedule_exposure_hour: data.schedule_exposure?.hour ?? 5,
+    schedule_exposure_minute: data.schedule_exposure?.minute ?? 0,
+    schedules: data.schedules ?? {},
+  };
+}
+
+const sections = [
+  ["all", "All sections"],
+  ["config", "Connectors, Channels & SMTP"],
+  ["queue", "Alert Queue & Holds"],
+  ["suppression", "Suppression Rules"],
+] as const;
+
 export default function SettingsPage() {
   const qc = useQueryClient();
   const [testTo, setTestTo] = useState("");
@@ -137,7 +191,7 @@ export default function SettingsPage() {
   const [accountName, setAccountName] = useState("");
   const [accountCredentialRef, setAccountCredentialRef] = useState("");
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["settings"],
     queryFn: endpoints.getSettings,
     staleTime: 60_000,
@@ -203,55 +257,14 @@ export default function SettingsPage() {
       schedule_exposure_minute: 0,
       schedules: {},
     },
-    values: data ? {
-      telegram_bot_token: data.telegram_bot_token || "",
-      urlscan_api_key: data.urlscan_api_key || "",
-      smtp_host: data.smtp_host || "",
-      smtp_port: data.smtp_port,
-      smtp_security_mode: data.smtp_security_mode || "starttls",
-      smtp_user: data.smtp_user || "",
-      smtp_password: data.smtp_password || "",
-      smtp_from_email: data.smtp_from_email || "",
-      alert_recipient_email: data.alert_recipient_email || "",
-      email_alerts_enabled: !!data.email_alerts_enabled,
-      telegram_alerts_enabled: !!data.telegram_alerts_enabled,
-      webhook_alerts_enabled: !!data.webhook_alerts_enabled,
-      webhook_url: data.webhook_url || "",
-      webhook_secret: data.webhook_secret || "",
-      webhook_format: data.webhook_format || "generic_json",
-      alert_email_user_ids: data.alert_email_user_ids || [],
-      telegram_chat_ids: (data.telegram_chat_ids || []).join("\n"),
-      alert_confidence_direct: data.alert_confidence_direct ?? undefined,
-      alert_confidence_digest: data.alert_confidence_digest ?? undefined,
-      alert_phishing_digest_hour_utc: data.alert_phishing_digest_hour_utc ?? undefined,
-      alert_no_channel_retry_hours: data.alert_no_channel_retry_hours ?? undefined,
-      alert_phishing_digest_enabled: budgetChoice(data.alert_phishing_digest_enabled),
-      alert_candidate_change_notifications: budgetChoice(data.alert_candidate_change_notifications),
-      alert_breach_noise_policy: data.alert_breach_noise_policy ?? "default",
-      alert_breach_digest_threshold: data.alert_breach_digest_threshold ?? undefined,
-      schedule_phishing_enabled: Boolean(data.schedule_phishing),
-      schedule_breaches_enabled: Boolean(data.schedule_breaches),
-      schedule_dns_security_enabled: Boolean(data.schedule_dns_security),
-      schedule_phishing_days: data.schedule_phishing?.days ?? [1, 2, 3, 4, 5],
-      schedule_phishing_hour: data.schedule_phishing?.hour ?? 2,
-      schedule_phishing_minute: data.schedule_phishing?.minute ?? 30,
-      schedule_breaches_days: data.schedule_breaches?.days ?? [1, 2, 3, 4, 5],
-      schedule_breaches_hour: data.schedule_breaches?.hour ?? 3,
-      schedule_breaches_minute: data.schedule_breaches?.minute ?? 30,
-      schedule_dns_security_days: data.schedule_dns_security?.days ?? [1, 2, 3, 4, 5],
-      schedule_dns_security_hour: data.schedule_dns_security?.hour ?? 4,
-      schedule_dns_security_minute: data.schedule_dns_security?.minute ?? 0,
-      schedule_exposure_enabled: Boolean(data.schedule_exposure),
-      schedule_exposure_days: data.schedule_exposure?.days ?? [1, 2, 3, 4, 5],
-      schedule_exposure_hour: data.schedule_exposure?.hour ?? 5,
-      schedule_exposure_minute: data.schedule_exposure?.minute ?? 0,
-      schedules: data.schedules ?? {},
-    } : undefined,
+    values: data ? formValues(data) : undefined,
+    resetOptions: { keepDirtyValues: true },
   });
 
   const saveMut = useMutation({
     mutationFn: (v: Record<string, unknown>) => endpoints.updateSettings(v),
     onSuccess: (r) => {
+      form.reset(formValues(r));
       qc.setQueryData(["settings"], r);
       qc.invalidateQueries({ queryKey: ["settings"] });
       toast({ title: "Settings saved" });
@@ -576,7 +589,31 @@ export default function SettingsPage() {
       toast({ variant: "destructive", title: "Release failed", description: describeApiError(e) }),
   });
 
-  const [sectionFilter, setSectionFilter] = useState<"all" | "queue" | "suppression" | "config">("all");
+  const [isRefreshing, setRefreshing] = useState(false);
+  const [sectionFilter, setSectionFilter] = useState<(typeof sections)[number][0]>("all");
+
+  async function refreshSection() {
+    if (isRefreshing) return;
+    const keys = [
+      ...(sectionFilter === "all" || sectionFilter === "queue" ? ["alert-queue", "alert-recipients"] : []),
+      ...(sectionFilter === "all" || sectionFilter === "suppression" ? ["suppressions"] : []),
+      ...(sectionFilter === "all" || sectionFilter === "config" ? [
+        "settings", "settings-runtime", "alert-policy", "users-brief", "source-accounts", "modules",
+        "connectors", // Includes the add-on status and package catalog queries.
+      ] : []),
+    ];
+    setRefreshing(true);
+    try {
+      const results = await Promise.allSettled(keys.map(key =>
+        qc.refetchQueries({ queryKey: [key], type: "active" }, { throwOnError: true })
+      ));
+      if (results.some(result => result.status === "rejected")) {
+        toast({ variant: "destructive", title: "Refresh incomplete", description: "Some data may be out of date. Try again." });
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -588,24 +625,36 @@ export default function SettingsPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
-            <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
+          <Button variant="outline" onClick={refreshSection} aria-disabled={isRefreshing} aria-busy={isRefreshing}>
+            <RefreshCw className={`w-4 h-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
             Refresh
           </Button>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
-        {(
-          [
-            ["all", "All sections"],
-            ["config", "Connectors, Channels & SMTP"],
-            ["queue", "Alert Queue & Holds"],
-            ["suppression", "Suppression Rules"],
-          ] as const
-        ).map(([id, label]) => (
+        {sections.map(([id, label], index) => (
           <Button
             key={id}
+            id={`settings-tab-${id}`}
+            role="tab"
+            aria-selected={sectionFilter === id}
+            aria-controls={`settings-panel-${id}`}
+            tabIndex={sectionFilter === id ? 0 : -1}
+            onKeyDown={(event) => {
+              const last = sections.length - 1;
+              const next = ({
+                ArrowRight: index === last ? 0 : index + 1,
+                ArrowLeft: index === 0 ? last : index - 1,
+                Home: 0,
+                End: last,
+              } as Record<string, number>)[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              const target = sections[next][0];
+              setSectionFilter(target);
+              document.getElementById(`settings-tab-${target}`)?.focus();
+            }}
             type="button"
             size="sm"
             variant={sectionFilter === id ? "default" : "outline"}
@@ -616,6 +665,12 @@ export default function SettingsPage() {
         ))}
       </div>
 
+      {sections.filter(([id]) => id !== sectionFilter).map(([id]) => (
+        <div key={id} hidden role="tabpanel" id={`settings-panel-${id}`} aria-labelledby={`settings-tab-${id}`} />
+      ))}
+      {/* Keep the configuration form mounted so navigation preserves unsaved edits. */}
+      <div role="tabpanel" id={`settings-panel-${sectionFilter}`} aria-labelledby={`settings-tab-${sectionFilter}`}
+        tabIndex={0} className="space-y-6 focus-visible:outline focus-visible:outline-ring">
       {runtimeConfig && (sectionFilter === "all" || sectionFilter === "config") && (
         <RuntimeConfigCard runtimeConfig={runtimeConfig} />
       )}
@@ -641,7 +696,7 @@ export default function SettingsPage() {
           <Skeleton className="h-14 w-full rounded-lg" />
           <Skeleton className="h-[420px] w-full rounded-xl" />
         </div>
-      ) : isError ? (
+      ) : isError && !data ? (
         /* Never render the form on a failed load: every field would start
            empty and saving would wipe the stored configuration. */
         <ErrorState
@@ -907,6 +962,8 @@ export default function SettingsPage() {
           </form>
         </Form>
       )}
+      </div>
+
       </div>
 
       <ConfirmDialog

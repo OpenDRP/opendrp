@@ -13,7 +13,9 @@ from pathlib import Path
 DESCRIPTOR = json.loads(Path(__file__).with_name("hibp.json").read_text("utf8"))
 NAME = "breaches-hibp"
 PACKAGE = "hibp"
-PLATFORM = "0.11.0"
+# Platform identifier written into the reviewed release fragments.
+# A platform patch does not change the catalog contract.
+CATALOG_PLATFORM = "0.11.0"
 SERVICE = "addon-hibp"
 PREVIEW = {**DESCRIPTOR["functions"][0], **{
     k: DESCRIPTOR[k] for k in ("package", "version", "protocol", "sdk", "schema")
@@ -71,7 +73,7 @@ def validate(entry):
         raise Refused("Provider not approved for installation")
     descriptor = CATALOG[slug]
     name = NAMES[slug]
-    if (type(entry["schema"]) is not int or entry["schema"] != 1 or entry["platform"] != PLATFORM
+    if (type(entry["schema"]) is not int or entry["schema"] != 1 or entry["platform"] != CATALOG_PLATFORM
             or any(entry[k] != descriptor[k] for k in ("package", "state", "settings"))
             or not isinstance(entry["records"], dict) or set(entry["records"]) != {name}
             or not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", entry["version"])):

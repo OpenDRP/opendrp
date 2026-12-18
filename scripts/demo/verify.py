@@ -11,7 +11,46 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def check(base, version, email, password):
+def verify_walkthrough(api, token, kpi):
+    from showcase_contract import ASSETS, HISTORY, JOBS, MODULES, check_history
+
+    def require(ok, message):
+        if not ok:
+            raise RuntimeError(message)
+
+    require(kpi["total_assets"] == ASSETS and kpi["total_phishing"] == HISTORY["phishing"][2]
+            and kpi["total_breaches"] == HISTORY["breaches"][2], "Unexpected showcase totals")
+    require(api("jobs?size=1", token)["total"] == JOBS, "Unexpected job total")
+    registry = api("connectors/modules", token)["modules"]
+    report_ids = set()
+    for module, (job_type, _, _) in HISTORY.items():
+        kinds = registry.get(module, {}).get("job_types") or [job_type]
+        if module == "exposure":
+            kinds = ["exposure.netlas", "exposure.netlas-endpoints", "exposure.shodan-endpoints"]
+        jobs = api("jobs?size=50&job_type_in=" + ",".join(kinds), token)
+        check_history(module, jobs)
+        if module == "reports":
+            report_ids = {row["result_summary"]["report_id"] for row in jobs["items"]}
+    for module, count in MODULES.items():
+        page = api("findings?size=50&module=" + module, token)
+        require(page["total"] == len(page["items"]) == count
+                and all(row["connector_name"] == "demo" for row in page["items"]), f"Invalid {module} examples")
+    for module in ("dns", "exposure"):
+        page = api(module + "/observations?size=50&source=demo", token)
+        require(page["total"] == HISTORY[module][2], f"Invalid {module} examples")
+    rows = api("phishing/threats?size=50&detection_source=demo&sort=confidence&order=desc", token)["items"]
+    scores = [row["confidence"] for row in rows]
+    require(len(rows) == HISTORY["phishing"][2] and len(set(scores)) >= 3 and scores == sorted(scores, reverse=True)
+            and all(row["signals"] and row["sources"] == ["demo"] for row in rows), "Missing phishing evidence")
+    reports = api("reports", token)["items"]
+    require(len(reports) == HISTORY["reports"][2] and {r["id"] for r in reports} == report_ids,
+            "Report history does not match PDFs")
+    for report in reports:
+        require(report["status"] == "completed" and api(f"reports/{report['id']}/download", token),
+                "PDF unavailable")
+
+
+def check(base, version, email, password, *, candidate=False):
     if base not in ("http://127.0.0.1:3000", "https://demo.opendrp.dev"):
         raise ValueError("Unexpected demo origin")
     client = build_opener(NoRedirect())
@@ -34,7 +73,8 @@ def check(base, version, email, password):
             if response.status != expected:
                 raise RuntimeError(f"Expected HTTP {expected} for {path}")
             if path.endswith("/download"):
-                return response.read(5)
+                pdf = response.read(32 * 1024 * 1024)
+                return pdf.startswith(b"%PDF-") and pdf.rstrip().endswith(b"%%EOF")
             return json.load(response)
 
     def require(ok, message):
@@ -64,14 +104,20 @@ def check(base, version, email, password):
         stats = api("dashboard/stats", token)
         kpi = stats["kpi"]
         require(not stats["platform"]["audit_degraded"], "Audit degraded")
+        if candidate or version != "0.11.0":
+            require(session["user"].get("is_showcase"), "Expected synthetic demo mode")
+            require(bool(session["user"].get("is_demo_guest")) == (session is viewers[0]), "Guest flag mismatch")
+            verify_walkthrough(api, token, kpi)
+            print(session["user"]["role"], "verified five histories, findings, evidence and PDFs")
+            continue
         require([kpi[k] for k in ("total_assets", "total_phishing", "total_breaches")] == [15, 30, 16],
                 "Incomplete showcase")
         require(api("jobs?size=25", token)["total"] >= 30, "Missing demo history")
         report = api("reports", token)["items"][0]
-        require(api(f"reports/{report['id']}/download", token) == b"%PDF-", "PDF unavailable")
+        require(api(f"reports/{report['id']}/download", token), "PDF unavailable")
         print(session["user"]["role"], "verified dashboard, jobs and PDF")
 
 
 if __name__ == "__main__":
     credentials = json.load(sys.stdin)
-    check(sys.argv[1], sys.argv[2], credentials["email"], credentials["password"])
+    check(sys.argv[1], sys.argv[2], credentials["email"], credentials["password"], candidate="--candidate" in sys.argv[3:])

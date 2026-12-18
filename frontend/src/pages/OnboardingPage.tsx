@@ -140,6 +140,14 @@ export default function OnboardingPage() {
     user?.must_enrol_mfa === true ||
     user?.mfa_required_by_policy === true;
 
+  const skipGuestSetup = user?.is_demo_guest === true && !hasPendingCredentialStep;
+  useEffect(() => {
+    if (skipGuestSetup && me.data?.is_demo_guest && !me.data.must_change_password &&
+        !me.data.must_enrol_mfa && !me.data.mfa_required_by_policy) {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [skipGuestSetup, me.data, navigate]);
+
   useEffect(() => {
     document.title = hasPendingCredentialStep
       ? "Account Setup · OpenDRP"
@@ -270,6 +278,16 @@ export default function OnboardingPage() {
     logout();
     navigate("/login", { replace: true });
   };
+
+  if (skipGuestSetup) {
+    return me.isError ? (
+      <div className="p-6" role="alert">
+        Could not check account requirements.
+        <Button onClick={() => me.refetch()}>Retry</Button>
+        <Button variant="ghost" onClick={signOut}>Sign out</Button>
+      </div>
+    ) : <p className="p-6" role="status">Checking account requirements…</p>;
+  }
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">

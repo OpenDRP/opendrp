@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_admin, require_analyse, require_active_account
 from app.core.audit import AuditLogger
+from app.core.config import settings
 from app.core.exceptions import ConflictException, NotFoundException
 from app.core.manual_rate_limit import SCOPE_ASSETS, enforce_manual_rate_limit
 from app.models.asset import Asset, AssetType
@@ -110,6 +111,7 @@ class DNSObservationPageResponse(PaginatedResponse[DNSObservationResponse]):
     """A page of the inventory with the counters the table pages by."""
 
     items: list[DNSObservationResponse]
+    has_demo_source: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 @router.get("/observations", response_model=DNSObservationPageResponse)
@@ -195,6 +197,9 @@ async def list_observations(
             )
         )
     return DNSObservationPageResponse(
+        has_demo_source=settings.DEMO_MODE and bool(
+            await db.scalar(select(DNSObservation.id).where(DNSObservation.source == "demo").limit(1))
+        ),
         items=items,
         total=total,
         page=page,

@@ -198,6 +198,7 @@ export function humanizeSummary(summary: unknown): string {
 // ---------------------------------------------------------------------------
 
 const DETECTION_SOURCE_LABELS: Record<string, string> = {
+  demo: "Demo",
   dnstwist: "Domain look-alike",
   ctlogs: "Certificate Transparency (crt.sh)",
   shodan_ssl: "Certificate text",
@@ -206,7 +207,8 @@ const DETECTION_SOURCE_LABELS: Record<string, string> = {
 };
 
 export function detectionSourceLabel(source: DetectionSource | string): string {
-  return DETECTION_SOURCE_LABELS[source] ?? humanize(source);
+  if (!source?.trim()) return "Unknown source";
+  return Object.hasOwn(DETECTION_SOURCE_LABELS, source) ? DETECTION_SOURCE_LABELS[source] : humanize(source);
 }
 
 const THREAT_STATUS_LABELS: Record<ThreatStatus | string, string> = {

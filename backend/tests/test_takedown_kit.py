@@ -156,6 +156,7 @@ async def test_download_evidence_pack_returns_valid_zip_with_sha256_manifest(
     assert "evidence-acme-secure-login.com.zip" in resp.headers["content-disposition"]
 
     with zipfile.ZipFile(io.BytesIO(resp.content), "r") as zf:
+        assert len(zf.namelist()) == 4
         names = set(zf.namelist())
         assert names == {"README.txt", "evidence.json", "abuse_notice.txt", "report_links.txt"}
 
@@ -164,9 +165,14 @@ async def test_download_evidence_pack_returns_valid_zip_with_sha256_manifest(
         notice_bytes = zf.read("abuse_notice.txt")
         links_bytes = zf.read("report_links.txt")
 
-        assert hashlib.sha256(evidence_bytes).hexdigest() in readme
-        assert hashlib.sha256(notice_bytes).hexdigest() in readme
-        assert hashlib.sha256(links_bytes).hexdigest() in readme
+        assert "SHA-256 checksums" in readme
+        assert "do not verify authorship" in readme
+        for name, contents in (
+            ("evidence.json", evidence_bytes),
+            ("abuse_notice.txt", notice_bytes),
+            ("report_links.txt", links_bytes),
+        ):
+            assert f"  {hashlib.sha256(contents).hexdigest()}  {name}" in readme.splitlines()
 
         evidence = json.loads(evidence_bytes.decode("utf-8"))
         assert evidence["phishing_domain"] == "acme-secure-login.com"

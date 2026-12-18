@@ -11,7 +11,7 @@ import { describeApiError, endpoints } from "@/lib/api";
 import { PROMOTED_ASSET_CRITICALITY, promotedAssetType } from "@/lib/assetValidation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
-import { useIsAnalystPlus } from "@/store/auth";
+import { useIsAnalystPlus, useShowcase } from "@/store/auth";
 
 type Observation = {
   id: string; subject: string; matched_asset?: string | null; source: string; status: string;
@@ -64,6 +64,7 @@ export default function ExposurePage() {
   // establish ownership.
   const [promoting, setPromoting] = useState<Observation | null>(null);
   const canScan = useIsAnalystPlus();
+  const showcase = useShowcase();
   const qc = useQueryClient();
   const { toast } = useToast();
   const query = useQuery({ queryKey: ["exposure", page, size, source], queryFn: () => endpoints.listExposure({ page, size, ...(source ? { source } : {}) }), refetchInterval: 30_000 });
@@ -93,7 +94,7 @@ export default function ExposurePage() {
     { key: "subject", title: "Observed host", minWidth: 200, render: r => <span className="font-mono">{r.subject}</span> },
     { key: "service", title: "Service", minWidth: 150, render: r => `${r.payload?.port ?? "—"}/${r.payload?.transport ?? "—"} · ${r.payload?.protocol ?? "unknown"}` },
     { key: "matched_asset", title: "Matched asset", minWidth: 180, render: r => r.matched_asset },
-    { key: "source", title: "Source", minWidth: 110, render: r => r.source },
+    { key: "source", title: "Source", minWidth: 110, render: r => r.source === "demo" ? "Demo" : r.source },
     { key: "observed_at", title: "Provider observation (UTC)", minWidth: 180, render: r => r.observed_at ? formatDateTime(r.observed_at) : "Unknown" },
     { key: "first_seen_at", title: "First seen (UTC)", minWidth: 180, render: r => formatDateTime(r.first_seen_at) },
     { key: "last_seen_at", title: "Last seen (UTC)", minWidth: 180, render: r => formatDateTime(r.last_seen_at) },
@@ -114,12 +115,13 @@ export default function ExposurePage() {
     <div className="flex justify-between gap-4"><div><h1 className="text-2xl font-bold">Exposure</h1><p className="text-sm text-muted-foreground">Passively observed external services. Not verified vulnerabilities or proof of exploitation.</p></div>
       <div className="flex shrink-0 items-center gap-2">
         <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}><RefreshCw className={`h-4 w-4 mr-2 ${query.isFetching ? "animate-spin" : ""}`} />Refresh</Button>
-        {canScan && <Button disabled={scan.isPending} onClick={() => scan.mutate()}>Rescan</Button>}
+        {canScan && <Button disabled={showcase || scan.isPending} onClick={() => scan.mutate()}>Rescan</Button>}
       </div>
     </div>
-    <label className="flex items-center gap-2 text-sm">Source<select aria-label="Exposure source" className="rounded border bg-background p-2" value={source} onChange={event => { setSource(event.target.value); setPage(1); }}><option value="">All sources</option>{EXPOSURE_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
+    {showcase && <p className="text-sm">Synthetic service observations. Live rescans are disabled in this demo.</p>}
+    <label className="flex items-center gap-2 text-sm">Source<select aria-label="Exposure source" className="rounded border bg-background p-2" value={source} onChange={event => { setSource(event.target.value); setPage(1); }}><option value="">All sources</option>{showcase && <option value="demo">Demo</option>}{EXPOSURE_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
     <p className="text-xs text-muted-foreground">Shared IP/CDN and certificate names alone do not establish ownership. Failed or truncated scans never resolve earlier observations. {TIME_ZONE_HINT}.</p>
-    <PaginatedDataTable<Observation> ariaLabel="Exposure observations" storageKey="exposure-columns" columns={columns} rows={query.data?.items ?? []} total={query.data?.total ?? 0} page={page} pageSize={size} onPageChange={setPage} onPageSizeChange={n => { setSize(n); setPage(1); }} loading={query.isLoading} isRefreshing={query.isFetching && !query.isLoading} isError={query.isError} onRetry={() => query.refetch()} errorDescription="Exposure observations could not be loaded." emptyText="No observations yet. Configure and enable an opt-in source in Settings." />
+    <PaginatedDataTable<Observation> ariaLabel="Exposure observations" storageKey="exposure-columns" columns={columns} rows={query.data?.items ?? []} total={query.data?.total ?? 0} page={page} pageSize={size} onPageChange={setPage} onPageSizeChange={n => { setSize(n); setPage(1); }} loading={query.isLoading} isRefreshing={query.isFetching && !query.isLoading} isError={query.isError} onRetry={() => query.refetch()} errorDescription="Exposure observations could not be loaded." emptyText={showcase || !canScan ? "No observations for this source. Select All sources or refresh the list." : "No observations yet. Configure and enable an opt-in source in Settings."} />
     <JobsTable jobTypes={["exposure.netlas", "exposure.netlas-endpoints", "exposure.shodan-endpoints"]} />
     <ConfirmDialog open={promoting !== null} onOpenChange={open => { if (!open) setPromoting(null); }} title="Add to Assets?" description={promoting ? <>Add <span className="font-mono font-semibold">{promoting.subject}</span> to your monitored assets?</> : undefined} confirmLabel="Add to Assets" confirmLoading={promote.isPending} onConfirm={() => { if (promoting) promote.mutate(promoting.id); setPromoting(null); }} onCancel={() => setPromoting(null)}>
       <p className="text-sm text-muted-foreground">{promoting ? `It is created as an asset of type ${promotedAssetType(promoting.subject)} with criticality ${PROMOTED_ASSET_CRITICALITY}, checked by future scans — not retroactively. A ${promoting.source} observation of a shared IP or CDN name does not prove ownership of the host, so confirm this address really belongs to your organisation before monitoring it.` : ""}</p>

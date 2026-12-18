@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "@/store/auth";
 import DashboardPage from "@/pages/DashboardPage";
 
 const { overviewMock, chartProps } = vi.hoisted(() => ({
@@ -179,8 +180,28 @@ function renderPage() {
 
 describe("DashboardPage", () => {
   beforeEach(() => {
+    useAuthStore.getState().clearAuth();
     chartProps.length = 0;
     overviewMock.mockReset().mockResolvedValue(overviewResponse());
+  });
+
+  it("separates intentionally offline demo sources from real platform faults", async () => {
+    useAuthStore.setState({ user: { id: "sample", role: "viewer", is_showcase: true,
+      email: "guest@example.org", is_active: true, rate_limit_minutes: 0, created_at: "", updated_at: "" } });
+    overviewMock.mockResolvedValue(overviewResponse({ summary: { ...stats, platform: {
+      ...stats.platform, database: "error", redis: "error", audit_degraded: true,
+    } } }));
+    renderPage();
+    expect(await screen.findByText("Database error · Redis error")).toBeVisible();
+    expect(screen.getByText("Audit writes are failing")).toBeVisible();
+    const summary = screen.getByText("Platform and connector health");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(screen.getByText("PostgreSQL: error · Redis: error")).toBeVisible();
+    expect(screen.getByText("degraded — audit writes are failing")).toBeVisible();
+    expect(screen.getByText(/Live collection paused/)).toBeVisible();
+    expect(screen.queryByText(/longest silence/)).toBeNull();
+    expect(screen.queryByText(/in Settings/)).toBeNull();
   });
 
   it("renders KPI and health data", async () => {

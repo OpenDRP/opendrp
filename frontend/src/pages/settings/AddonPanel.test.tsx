@@ -19,6 +19,15 @@ beforeEach(() => {
 function show(manage = false) {
   render(<QueryClientProvider client={new QueryClient()}><AddonPanel manage={manage} /></QueryClientProvider>);
 }
+it.each([true, false])("only shows the installed HIBP version (manage: %s)", async (manage) => {
+  mocks.addonStatus.mockResolvedValue({ ...status, state: "not_installed", fingerprint: null, can_consent: false });
+  show(manage);
+  await screen.findByText("Not installed");
+  expect(screen.queryByText(/0\.1\.0/)).toBeNull();
+  mocks.addonStatus.mockResolvedValue({ ...status, record: { ...status.record, version: "0.1.1" } });
+  show(manage);
+  expect(await screen.findByText(/Installed v0\.1\.1/)).toBeVisible();
+});
 it("shows coverage to a viewer without operator controls", async () => {
   show();
   expect(await screen.findByText("No active HIBP coverage")).toBeInTheDocument();
