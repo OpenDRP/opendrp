@@ -6,6 +6,6 @@ contact_links:
   - name: Question or deployment help
     url: https://github.com/OpenDRP/opendrp/discussions
     about: Ask about running, upgrading or troubleshooting a deployment.
-  - name: Contributing guide
+  - name: Feedback and development
     url: https://github.com/OpenDRP/opendrp/blob/main/CONTRIBUTING.md
-    about: How to set up the development stack and what a change should contain.
+    about: How to report problems, suggest improvements and run the project locally. We currently do not accept external patches.

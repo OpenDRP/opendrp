@@ -544,6 +544,14 @@ async def register_connector(
     """
     if normalize_connector_name(payload.name) != caller.name and normalize_connector_name(payload.name) not in (caller.aliases or []):
         raise ForbiddenException("Connector token does not belong to that connector")
+    if caller.name in addons.OWNERS:
+        # require_connector already checked the installed record and grants.
+        # A diagnostic override must not relabel an approved add-on image.
+        record = addons.preview(addons.OWNERS[caller.name])
+        if (payload.api_version != record["sdk"]
+                or (payload.info or {}).get("version", record["sdk"]) != record["sdk"]
+                or payload.protocol_version != record["protocol"]):
+            raise BadRequestException("Worker version differs from the approved package")
     svc = ConnectorService(db)
     conn = await svc.register(
         name=payload.name,

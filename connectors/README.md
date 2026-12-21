@@ -80,9 +80,9 @@ connector's row (registration upserts by name).
 {
   "name": "phishing-dnstwist",
   "connector_type": "phishing",
-  "api_version": "0.8.1",
+  "api_version": "0.12.0",
   "protocol_version": 2,
-  "info": {"version": "0.8.1", "python": "3.12.11", "hostname": "…", "platform": "linux"},
+  "info": {"version": "0.12.0", "python": "3.12.11", "hostname": "…", "platform": "linux"},
   "default_job_type": "phishing.dnstwist",
   "finding_kind": "phishing",
   "asset_types": ["domain"],
@@ -90,18 +90,37 @@ connector's row (registration upserts by name).
 }
 ```
 
-`api_version` (and `info.version`) is the release the worker was built from:
-connector images are built and tagged with the platform's own version, the SDK
-defaults the value to its `SDK_VERSION`, and the core records it on the row as
-the version of the build that last registered. `protocol_version` is a different
-thing — an integer describing the shape of this protocol — and
-`scripts/check_version_consistency.py` compares the release, not the protocol.
+`api_version` and `info.version` default to the worker's `SDK_VERSION`.
+The platform and SDK have independent release numbers. The wire protocol
+remains at revision 2. Registration reports the worker version. It cannot
+approve a package or grant access to a provider.
 
 The response is the connector's registry row — including `token_prefix`, the
 public prefix of the credential in use, and never its digest. Registering again
 with the same declaration is how a worker heals itself after the core's data was
 reset, which is why the SDK registers on every start-up and not once per
 lifetime.
+
+### SDK releases and the add-on catalog
+
+The external package contract is platform 0.12.0, SDK 0.12.0, schema 1 and
+protocol 2. The host checks each package version against its own reviewed
+descriptor. The planned versions of `hibp`, `urlhaus`, `openphish` and
+`ransomware-live` are all 0.2.0. Inventory entries alone do not authorize
+installation. A managed worker must report the SDK in its approved record.
+
+Packages from the 0.1.x line are unsupported. Before [upgrading the
+platform](../docs/upgrading.md#before-you-upgrade), recover interrupted
+operations, disable the packages and remove their selections on the old
+installation. This includes selected packages with no running container.
+Install reviewed 0.2.0 packages separately after upgrading, once available.
+Verify the catalog checksum and image digest and obtain fresh approvals
+for each record. Provider terms and data rights apply independently.
+
+The [Elastic License 2.0](base/LICENSE) covers the original SDK, its dependency
+list and its portable tests starting with SDK 0.12.0. Dependencies keep
+their own terms. Download all five SDK release assets together. Run
+`sha256sum --check SHA256SUMS` in that directory before installation.
 
 ### `GET /connectors/me/work`
 

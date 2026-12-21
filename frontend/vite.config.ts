@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
+import { browserLicenses } from "./build/licenses";
 
 /**
  * Whether a Rollup warning is about a cycle that includes the application's source.
@@ -22,7 +23,9 @@ function isAppModuleCycle(warning: { ids?: string[] }): boolean {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), browserLicenses()],
+  esbuild: { legalComments: "inline" },
+  optimizeDeps: { esbuildOptions: { legalComments: "inline" } },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
   },

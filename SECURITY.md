@@ -21,7 +21,7 @@ A useful report contains:
 - what the attacker can already do (anonymous, `viewer`, `analyst`, `admin`, or
   a registered connector);
 - a minimal reproduction, and the impact you believe it has;
-- any suggested fix, if you have one.
+- any suggested mitigation in words. Please leave out patches.
 
 ## What we consider in scope
 
@@ -59,11 +59,10 @@ A useful report contains:
 
 ## Supported versions
 
-The current checkout declares `0.9.1`. The latest published release is the most
-recent entry in GitHub Releases and the matching GHCR images; a development
-checkout can be ahead of it. `main` is the supported development branch. Fixes
-are published on `main`, and reports against older commits may be answered with
-"please retry on `main`".
+This checkout targets platform v0.12.0. Check [published releases](https://github.com/OpenDRP/opendrp/releases)
+for the latest stable **platform** tag and its matching images. Connector SDK
+tags follow a separate schedule. We maintain `main` and may ask you to
+reproduce an issue there. We do not guarantee backports to v0.11.x.
 
 ## What to expect
 

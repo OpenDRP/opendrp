@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from typing import Dict
@@ -42,6 +43,7 @@ _CONSISTENT = {
         '[project]\nname = "opendrp-connector-sdk"\nversion = "0.2.0"\n'
     ),
     "frontend/package.json": '{\n  "name": "opendrp-frontend",\n  "version": "0.2.0"\n}\n',
+    "frontend/package-lock.json": '{"version":"0.2.0","packages":{"":{"version":"0.2.0"}}}',
     # The three statements a release bump leaves behind: the template a new
     # installation copies, and the two build defaults that become the version
     # the SPA prints.
@@ -83,6 +85,29 @@ def test_the_shipped_tree_declares_one_release_version() -> None:
 # ==============================================================================
 # Disagreement
 # ==============================================================================
+@pytest.mark.parametrize("path", sorted(set(_CONSISTENT) - {"frontend/package-lock.json"}))
+def test_drift_in_each_declaration(tmp_path, path):
+    root = _checkout(tmp_path, {path: _CONSISTENT[path].replace("0.2.0", "0.2.1")})
+    assert any("0.2.1" in failure for failure in gate.check(root))
+
+
+@pytest.mark.parametrize("root_package", [False, True])
+@pytest.mark.parametrize("value", ["0.2.1", None, 2])
+def test_both_lock_versions_are_required(tmp_path, root_package, value):
+    path = "frontend/package-lock.json"
+    lock = json.loads(_CONSISTENT[path])
+    entry = lock["packages"][""] if root_package else lock
+    entry["version"] = value
+    assert any("package-lock.json" in failure for failure in gate.check(_checkout(tmp_path, {path: json.dumps(lock)})))
+
+
+def test_lock_ignores_dependency_versions(tmp_path):
+    path = "frontend/package-lock.json"
+    lock = json.loads(_CONSISTENT[path])
+    lock["packages"]["node_modules/demo"] = {"version": "9.9.9"}
+    assert gate.check(_checkout(tmp_path, {path: json.dumps(lock)})) == []
+
+
 def test_a_connector_announcing_another_release_is_reported(tmp_path: Path) -> None:
     """All three declarations of the SDK release must agree."""
     root = _checkout(

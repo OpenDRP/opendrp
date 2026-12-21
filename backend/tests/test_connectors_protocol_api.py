@@ -254,6 +254,22 @@ class TestRejectedCredentialDiagnosis:
 
 class TestRegister:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("protocol", [1, 2, 3])
+    async def test_sdk_release_and_wire_revision(self, client, db_session, protocol):
+        headers = await _auth(db_session, "sdk-fixture", "phishing")
+        payload = {
+            "name": "sdk-fixture", "connector_type": "phishing",
+            "api_version": "0.12.0", "protocol_version": protocol,
+            "default_job_type": "phishing.sdk-fixture",
+        }
+        response = await client.post("/api/v1/connectors/register", headers=headers, json=payload)
+        if protocol == 2:
+            assert response.status_code == 200
+            assert response.json()["api_version"] == "0.12.0"
+        else:
+            assert response.status_code == 422
+
+    @pytest.mark.asyncio
     async def test_register_declares_the_connectors_own_manifest(self, client, db_session):
         headers = await _auth(db_session, "my-shodan", "phishing")
         resp = await client.post(

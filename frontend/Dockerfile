@@ -67,13 +67,17 @@ ENV VITE_CANONICAL_ORIGIN=${VITE_CANONICAL_ORIGIN}
 # it, which is what makes a screenshot usable in a bug report. Defaulted to the
 # in-tree version rather than left unset, so a development build does not claim
 # to be a release it is not.
-ARG VITE_APP_VERSION=0.11.1
+ARG VITE_APP_VERSION=0.12.0
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 ENV NODE_ENV=production
 
 # Copy remaining frontend source code and configs
 COPY ./frontend/tsconfig*.json ./
 COPY ./frontend/vite.config.* ./
+COPY ./frontend/build ./build
+# The builder reads the same sources as a local build. Only dist reaches nginx.
+COPY ./LICENSE /LICENSE
+COPY ./licenses /licenses
 COPY ./frontend/index.html ./
 COPY ./frontend/public ./public
 COPY ./frontend/src ./src
@@ -114,7 +118,7 @@ RUN set -euo pipefail; \
   ls -la dist;
 
 # ---- Stage 2: Runtime — Nginx serve SPA + reverse-proxy /api → backend ------
-FROM nginx:1.31.0-alpine3.23 AS runtime
+FROM nginx:1.31.0-alpine3.23 AS web
 
 # Keep packages in the base image current with security updates published for
 # this Alpine branch after the upstream nginx image was built.
@@ -152,6 +156,13 @@ RUN chmod 0755 \
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 # Default port exposed by nginx
+FROM python:3.12-slim AS image-notices
+RUN --network=none --mount=type=bind,from=web,target=/image \
+    --mount=type=bind,source=backend/distribution,target=/kit \
+    python /kit/bundle.py --install frontend --root /image --output /out
+
+FROM web AS runtime
+COPY --from=image-notices /out/ /usr/share/doc/opendrp/
 EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

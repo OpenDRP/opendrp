@@ -50,6 +50,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - run: python scripts/check_release_publish_order.py
       - name: Require successful main CI for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,9 +62,8 @@ jobs:
           docker compose --profile '*' --env-file .env.example -f docker-compose.yml config --format json > /tmp/opendrp-compose-release.json
           python scripts/check_release_images.py /tmp/opendrp-compose-release.json
       - name: Fail if the release version disagrees with itself
-        # Ten statements, not the three this step used to name: the template a new
-        # installation copies, the Compose SPA fallback and the frontend image's
-        # ARG default are read too (AUD-075).
+        # Platform metadata includes both root lockfile versions and the
+        # deployment defaults (AUD-075). SDK versions agree independently.
         run: python scripts/check_version_consistency.py
       - id: version
         name: Fail if the tag does not name the code's version
@@ -102,13 +102,14 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
 
+  # Keep the matrix ID for the Compose coverage check. Only publish-candidates can transfer it.
   build-and-push:
-    name: Build ${{ matrix.image }}
+    name: Export ${{ matrix.image }}
     needs: verify-version
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -137,62 +138,89 @@ jobs:
       - name: Refuse a moved tag
         run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
 
-      - name: Compute lower-case image prefix
-        id: prefix
-        run: echo "value=ghcr.io/$(echo '${{ github.repository_owner }}/opendrp' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Export and verify one candidate without registry credentials
+        env:
+          OPENDRP_VERSION: ${{ needs.verify-version.outputs.version }}
+        run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" "$RUNNER_TEMP/export" "${{ matrix.image }}" retain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oci-${{ matrix.image }}
+          path: ${{ runner.temp }}/export/
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+  publish-candidates:
+    needs: [verify-version, build-and-push]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    outputs:
+      digests: ${{ steps.transfer.outputs.digests }}
+      prefix: ${{ steps.transfer.outputs.prefix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.verify-version.outputs.release_tag }}
+      - name: Refuse a moved tag
+        run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: oci-*
+          path: ${{ runner.temp }}/sets
+      - run: bash .github/install_regctl.sh
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The one tag this step may create. `<version>` and `latest` are not
-      # pushed here — they do not exist until the scan below has passed. A push
-      # is unavoidable (a digest exists only once the registry holds the image),
-      # so what it guarantees is narrower than "nothing is published before the
-      # scan": what it guarantees is that no tag a release is known by, and no
-      # tag Compose resolves, ever names an unscanned image. A run that fails the
-      # scan leaves `<version>-candidate` behind; that tag is not documented, not
-      # deployed, and carries the version's name only so a maintainer can tell
-      # which build it was.
-      - name: Build the candidate image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          push: true
-          tags: ${{ steps.prefix.outputs.value }}/${{ matrix.image }}:${{ needs.verify-version.outputs.version }}-candidate
-          # `sbom` and `provenance` are attestations attached to the image rather
-          # than files lost in a workflow artifact: whoever pulls the image can
-          # ask the registry what it contains and how it was built. They are also
-          # why this job does not build with `load: true` and push afterwards:
-          # the docker exporter cannot carry an attestation, so that shape would
-          # drop both of them silently. Promoting the scanned digest keeps them
-          # and still puts nothing under a release tag before the gate.
-          sbom: true
-          provenance: mode=max
-          build-args: |
-            VITE_API_BASE_URL=/api/v1
-            VITE_APP_VERSION=${{ needs.verify-version.outputs.version }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+      - name: Verify the complete local set before the first candidate write
+        id: transfer
+        env:
+          VERIFIED_SHA: ${{ needs.verify-version.outputs.commit }}
+          OPENDRP_VERSION: ${{ needs.verify-version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          REQUIRE_MIGRATION_PROOF: "1"
+        run: |
+          python scripts/release_set.py ci
+          python .github/delivery.py publish
 
-      # The scan reads the digest, not a tag: the promotion below copies this
-      # digest, so the artifact that was approved is exactly the artifact the
-      # release tags point at. Scanning a tag would leave a window in which the
-      # tag moves between the read and the push. `ignore-unfixed` keeps the gate
-      # actionable — a release cannot fail on a finding that has no fix to apply,
-      # which would only teach maintainers to bypass it.
+  scan:
+    needs: publish-candidates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, frontend, connector-core, connector-dnstwist]
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Scan the candidate digest
         # 0.35.0 is the first immutable, post-incident Trivy Action release;
         # earlier tags were force-moved during the March 2026 compromise.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
-          image-ref: ${{ steps.prefix.outputs.value }}/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ needs.publish-candidates.outputs.prefix }}/${{ matrix.image }}@${{ fromJSON(needs.publish-candidates.outputs.digests)[matrix.image] }}
           format: table
           exit-code: "1"
           ignore-unfixed: true
@@ -201,7 +229,7 @@ jobs:
 
       - name: Record only the digest that passed Trivy
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ fromJSON(needs.publish-candidates.outputs.digests)[matrix.image] }}
         run: printf '%s\n' "$DIGEST" > "${{ matrix.image }}.digest"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -213,9 +241,9 @@ jobs:
 
   smoke-published-images:
     name: Smoke-test scanned candidates
-    needs: [verify-version, build-and-push]
+    needs: [verify-version, build-and-push, publish-candidates, scan]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     outputs:
       digests: ${{ steps.prepare.outputs.digests }}
       images: ${{ steps.prepare.outputs.images }}
@@ -229,8 +257,7 @@ jobs:
         backend frontend connector-core connector-dnstwist
     permissions:
       contents: read
-      # The images are private: reading them back is the whole exercise, and the
-      # job token can read the packages this same repository pushed.
+      # Read back every graph by digest before starting the installation.
       packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -277,13 +304,23 @@ jobs:
           pattern: scanned-*
           merge-multiple: true
           path: digests
+      - run: bash .github/install_regctl.sh
       - name: Pin every Compose service to its scanned digest
         id: prepare
+        env:
+          PUBLISHED_DIGESTS: ${{ needs.publish-candidates.outputs.digests }}
         run: |
           python scripts/release_set.py prepare
           echo "images=$RELEASE_IMAGES" >> "$GITHUB_OUTPUT"
           echo "prefix=$OPENDRP_IMAGE_PREFIX" >> "$GITHUB_OUTPUT"
           echo "COMPOSE_FILE=docker-compose.yml:scanned.json" >> "$GITHUB_ENV"
+      - name: Verify all published layers, sources and attestations by digest
+        env:
+          VERIFIED_SHA: ${{ needs.verify-version.outputs.commit }}
+          OPENDRP_VERSION: ${{ needs.verify-version.outputs.version }}
+          PUBLISHED_DIGESTS: ${{ needs.publish-candidates.outputs.digests }}
+          SCANNED_DIGESTS: ${{ steps.prepare.outputs.digests }}
+        run: python .github/delivery.py smoke
       - name: Pull the base installation by digest
         run: |
           set -euo pipefail
@@ -365,7 +402,7 @@ jobs:
         run: docker compose down -v
 
   promote:
-    needs: [verify-version, smoke-published-images]
+    needs: [verify-version, publish-candidates, smoke-published-images]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -390,6 +427,7 @@ jobs:
           OPENDRP_IMAGE_PREFIX: ${{ needs.smoke-published-images.outputs.prefix }}
           OPENDRP_VERSION: ${{ needs.verify-version.outputs.version }}
           RELEASE_IMAGES: ${{ needs.smoke-published-images.outputs.images }}
+          PUBLISHED_DIGESTS: ${{ needs.publish-candidates.outputs.digests }}
           SCANNED_DIGESTS: ${{ needs.smoke-published-images.outputs.digests }}
         run: |
           REQUIRE_MIGRATION_PROOF=1 python scripts/release_set.py ci
@@ -397,7 +435,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [verify-version, promote]
+    needs: [verify-version, publish-candidates, smoke-published-images, promote]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -409,6 +447,18 @@ jobs:
           ref: refs/tags/${{ needs.verify-version.outputs.release_tag }}
       - name: Refuse a moved tag
         run: test "$(git rev-parse HEAD)" = "${{ needs.verify-version.outputs.commit }}"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Record the tested image set and source location
+        env:
+          VERIFIED_SHA: ${{ needs.verify-version.outputs.commit }}
+          OPENDRP_VERSION: ${{ needs.verify-version.outputs.version }}
+          SCANNED_DIGESTS: ${{ needs.smoke-published-images.outputs.digests }}
+          PUBLISHED_DIGESTS: ${{ needs.publish-candidates.outputs.digests }}
+        run: |
+          python .github/delivery.py manifest
+          sha256sum --check SHA256SUMS
       - name: Extract the notes for this version from CHANGELOG.md
         run: |
           set -euo pipefail
@@ -431,4 +481,4 @@ jobs:
           gh release create "${{ needs.verify-version.outputs.release_tag }}" \
             --title "OpenDRP ${{ needs.verify-version.outputs.release_tag }}" \
             --notes-file release-notes.md \
-            --verify-tag
+            --verify-tag image-delivery.json SHA256SUMS

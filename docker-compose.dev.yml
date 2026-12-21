@@ -70,10 +70,9 @@ services:
       - ./docker:/docker:ro
       - ./frontend/Dockerfile:/frontend/Dockerfile:ro
       # `tests/test_version_consistency_gate.py` runs `scripts/check_version_consistency.py`
-      # against the shipped tree, which reads the SPA package version as one of
-      # the statements the release must agree with. Without this mount the gate
-      # answers "cannot read" for a file that exists in the checkout.
+      # against both the frontend manifest and the two root lockfile versions.
       - ./frontend/package.json:/frontend/package.json:ro
+      - ./frontend/package-lock.json:/frontend/package-lock.json:ro
       # The installation shape is asserted rather than described:
       # tests/test_single_installation_shape.py reads the Makefile's targets and the
       # operator documentation, so both are mounted read-only as well.
@@ -116,6 +115,13 @@ services:
       - ./SECURITY.md:/SECURITY.md:ro
       - ./CODE_OF_CONDUCT.md:/CODE_OF_CONDUCT.md:ro
       - ./LICENSE:/LICENSE:ro
+      # The documentation and source notice checks follow links from the
+      # licence scope to the registry, its texts and the revision template.
+      - ./LICENSING.md:/LICENSING.md:ro
+      - ./THIRD_PARTY_NOTICES.md:/THIRD_PARTY_NOTICES.md:ro
+      - ./licenses:/licenses:ro
+      - ./frontend/public/favicon.svg:/frontend/public/favicon.svg:ro
+      - ./backend/alembic/script.py.mako:/backend/alembic/script.py.mako:ro
       - ./backend/alembic/versions:/backend/alembic/versions:ro
       - ./frontend/src:/frontend/src:ro
       # The repository-level environment gate resolves its checkout root as `/`

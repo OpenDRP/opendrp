@@ -1,0 +1,1213 @@
+{
+ "blocked": [],
+ "evidence": {
+  "gcc": {
+   "coverage": "libgcc and libstdc++ runtime objects from Alpine GCC 15.2.0-r2. Consult GPL-3 and COPYING.RUNTIME for files bearing the exception. Other GCC source files retain their own terms.",
+   "notice": "alpine/SYSTEM.txt",
+   "paths": [
+    "usr/lib/libgcc_s.so.1",
+    "usr/lib/libstdc++.so.6.0.34"
+   ],
+   "sources": [
+    "apk/gcc@15.2.0-r2"
+   ]
+  },
+  "nginx": {
+   "coverage": "nginx 1.31.0-r1 and modules, including debug variants. pkg-oss 97891da2 for the base and ACME 0.4.1, 9d879d57 for njs 0.9.9. Preserve /usr/share/licenses/nginx*/COPYRIGHT.",
+   "notice": "alpine/SYSTEM.txt",
+   "paths": [
+    "usr/lib/nginx/modules/ngx_http_acme_module-debug.so",
+    "usr/lib/nginx/modules/ngx_http_acme_module.so",
+    "usr/lib/nginx/modules/ngx_http_geoip_module-debug.so",
+    "usr/lib/nginx/modules/ngx_http_geoip_module.so",
+    "usr/lib/nginx/modules/ngx_http_image_filter_module-debug.so",
+    "usr/lib/nginx/modules/ngx_http_image_filter_module.so",
+    "usr/lib/nginx/modules/ngx_http_js_module-debug.so",
+    "usr/lib/nginx/modules/ngx_http_js_module.so",
+    "usr/lib/nginx/modules/ngx_http_xslt_filter_module-debug.so",
+    "usr/lib/nginx/modules/ngx_http_xslt_filter_module.so",
+    "usr/lib/nginx/modules/ngx_stream_geoip_module-debug.so",
+    "usr/lib/nginx/modules/ngx_stream_geoip_module.so",
+    "usr/lib/nginx/modules/ngx_stream_js_module-debug.so",
+    "usr/lib/nginx/modules/ngx_stream_js_module.so",
+    "usr/sbin/nginx",
+    "usr/sbin/nginx-debug"
+   ],
+   "sources": [
+    "upstream/nginx-acme@0.4.1",
+    "upstream/nginx@1.31.0-r1",
+    "upstream/njs@0.9.9",
+    "upstream/pkg-oss-njs@0.9.9"
+   ]
+  },
+  "rust": {
+   "coverage": "Rust dependency coverage includes source locks, host build tools, platform-specific crates and rustc library paths found in the binaries. Inclusion in this list alone does not establish runtime use. For r-efi, wit-bindgen-rt, self_cell and http-serde the Apache-2.0 alternative applies where offered.",
+   "notice": "alpine/RUST.txt",
+   "paths": [
+    "usr/lib/nginx/modules/ngx_http_acme_module-debug.so",
+    "usr/lib/nginx/modules/ngx_http_acme_module.so"
+   ],
+   "sources": [
+    "crate/addr2line@0.24.2",
+    "crate/aho-corasick@1.1.4",
+    "crate/allocator-api2@0.3.1",
+    "crate/annotate-snippets@0.11.5",
+    "crate/anstyle@1.0.14",
+    "crate/async-task@4.7.1",
+    "crate/atomic-waker@1.1.2",
+    "crate/base64@0.22.1",
+    "crate/bindgen@0.72.1",
+    "crate/bitflags@2.11.1",
+    "crate/bytes@1.11.1",
+    "crate/cc@1.2.61",
+    "crate/cexpr@0.6.0",
+    "crate/cfg-if@1.0.4",
+    "crate/clang-sys@1.8.1",
+    "crate/constcat@0.6.1",
+    "crate/dunce@1.0.5",
+    "crate/either@1.15.0",
+    "crate/errno@0.3.14",
+    "crate/find-msvc-tools@0.1.9",
+    "crate/foreign-types-shared@0.1.1",
+    "crate/foreign-types@0.3.2",
+    "crate/futures-channel@0.3.32",
+    "crate/futures-core@0.3.32",
+    "crate/gimli@0.31.1",
+    "crate/glob@0.3.3",
+    "crate/hashbrown@0.15.2",
+    "crate/http-body-util@0.1.3",
+    "crate/http-body@1.0.1",
+    "crate/http-serde@2.1.1",
+    "crate/http@1.4.0",
+    "crate/httparse@1.10.1",
+    "crate/hyper@1.9.0",
+    "crate/iri-string@0.7.12",
+    "crate/itertools@0.13.0",
+    "crate/itoa@1.0.18",
+    "crate/libc@0.2.186",
+    "crate/libloading@0.8.9",
+    "crate/lock_api@0.4.14",
+    "crate/log@0.4.29",
+    "crate/memchr@2.7.4",
+    "crate/memchr@2.8.0",
+    "crate/minimal-lexical@0.2.1",
+    "crate/miniz_oxide@0.8.3",
+    "crate/nginx-sys@0.5.0",
+    "crate/ngx@0.5.1",
+    "crate/nom@7.1.3",
+    "crate/object@0.36.7",
+    "crate/once_cell@1.21.4",
+    "crate/openssl-macros@0.1.1",
+    "crate/openssl-sys@0.9.114",
+    "crate/openssl@0.10.78",
+    "crate/pin-project-lite@0.2.17",
+    "crate/pkg-config@0.3.33",
+    "crate/prettyplease@0.2.37",
+    "crate/proc-macro2@1.0.106",
+    "crate/quote@1.0.45",
+    "crate/regex-automata@0.4.14",
+    "crate/regex-syntax@0.8.10",
+    "crate/regex@1.12.3",
+    "crate/rustc-demangle@0.1.24",
+    "crate/rustc-hash@2.1.2",
+    "crate/scopeguard@1.2.0",
+    "crate/serde@1.0.228",
+    "crate/serde_core@1.0.228",
+    "crate/serde_derive@1.0.228",
+    "crate/serde_json@1.0.149",
+    "crate/shlex@1.3.0",
+    "crate/siphasher@1.0.2",
+    "crate/smallvec@1.15.1",
+    "crate/syn@2.0.117",
+    "crate/thiserror-impl@2.0.18",
+    "crate/thiserror@2.0.18",
+    "crate/tokio@1.52.1",
+    "crate/try-lock@0.2.5",
+    "crate/unicode-ident@1.0.24",
+    "crate/unicode-width@0.2.2",
+    "crate/vcpkg@0.2.15",
+    "crate/want@0.3.1",
+    "crate/windows-link@0.2.1",
+    "crate/windows-sys@0.61.2",
+    "crate/zeroize@1.8.2",
+    "crate/zmij@1.0.21",
+    "rust-std/05f9846f893b09a1be1fc8560e33fc3c815cfecb",
+    "upstream/nginx-acme@0.4.1"
+   ]
+  },
+  "trust": {
+   "coverage": "CA inputs 20260413 and 20261020, including superseded layers. Alpine Linux and nginx package verification keys.",
+   "notice": "alpine/SYSTEM.txt",
+   "paths": [
+    "etc/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub",
+    "etc/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub",
+    "etc/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
+    "etc/apk/keys/nginx_signing.rsa.pub",
+    "etc/ssl/certs/ca-certificates.crt",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub",
+    "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-66ba20fe.rsa.pub"
+   ],
+   "sources": [
+    "apk/alpine-keys@2.6-r0",
+    "apk/ca-certificates@20260413-r0",
+    "apk/ca-certificates@20261020-r0",
+    "upstream/nginx-key"
+   ]
+  }
+ },
+ "files": {
+  "bin/busybox": "887a9eb04bea7ae726cbd2dd27bdac610e1034b307b8d2921384d76cc4d84e88",
+  "etc/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub": "9c102bcc376af1498d549b77bdbfa815ae86faa1d2d82f040e616b18ef2df2d4",
+  "etc/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub": "12f899e55a7691225603d6fb3324940fc51cd7f133e7ead788663c2b7eecb00c",
+  "etc/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub": "207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f",
+  "etc/apk/keys/nginx_signing.rsa.pub": "ff7cf138acc09f2a5029300ab713fe6a1440605fca72e2bab76a4da9206fec87",
+  "etc/ssl/certs/ca-certificates.crt": "5961c0a3c65459931c023e0075c09733f09aea4ca439cb85bc4a08bb4f3f568b",
+  "lib/apk/db/installed": "cf6fa180e35cbad6eea82a6a0d3fad7d032aeaef3153efef8d74f868eeff978d",
+  "lib/ld-musl-x86_64.so.1": "01e3b793ecda1146c4853dfa350e0515f2137f380fb9fa2370428f7bf9481148",
+  "sbin/apk": "ad111dc0c79c810c56cd483cfc1a027c98ec548754f2f89c75a2ac277d6b2a89",
+  "usr/bin/c_rehash": "aa14eca029d7e136147768eef925c2af6e291def5f68e67ccc15034a55699357",
+  "usr/bin/curl": "0245018bc932c56f56702dea6d5c08b19408edee0f1e4205ab0cb7740992b371",
+  "usr/bin/ssl_client": "68a565c71dcfd70e59b2659cec765e704949b088e288648483680470c7827792",
+  "usr/bin/wcurl": "7aa2b82925e314578fff272bf6775a6e56f891182b42e11a3ecfd2cac5ea3927",
+  "usr/bin/xsltproc": "1b759851c39e556f886f84073d97ccf9c3ac6db10cbe8dc219bd9538a146f0d3",
+  "usr/lib/engines-3/afalg.so": "8375b8000a49f7c11cf74d4ccc18055ec93cac706b61c029fd477e4d099013fb",
+  "usr/lib/engines-3/capi.so": "18777f0842a632b5ed8cf026c44f221ac6e19d21c3217163eb2a8d100b23db2d",
+  "usr/lib/engines-3/loader_attic.so": "afa45c902325e8a18a76259d9efc71a197e96f42d3f87949d73b8629d1f2eb76",
+  "usr/lib/engines-3/padlock.so": "4b0eebaaba39bc5fe1469accb939b61f92aef6d5d351005f3f6fbe446a9b3bd5",
+  "usr/lib/libapk.so.3.0.0": "25a14de0bed020af55ee91698c1c44d540e1163d378b35837399f3c6d3d76a0a",
+  "usr/lib/libcrypto.so.3": "342e90b5d70f31748929f52f99456b6be4ce76ace1e117a1171218e55e0b89da",
+  "usr/lib/libcurl.so.4.8.0": "cc690485c43a1eea2246be7b4366eab92f582a7df12fd6093c964c72d5bcb64f",
+  "usr/lib/libexslt.so.0.8.24": "3122a6a58039165735cb285595de8bf5ae5f9bb98ce67e6fff9bd66c97a6f224",
+  "usr/lib/libgcc_s.so.1": "0f3c933942935150d3864bcd3b20b7922c8d95a66959fe1da5e2da73ba986e8a",
+  "usr/lib/libssl.so.3": "5ec61eddc304ee3d3ddeb85182118137dcc7c61a6ff6bdb2ae20c55ad356f5a3",
+  "usr/lib/libstdc++.so.6.0.34": "ae81a1dd9b4fbab42a1014dda6b9ed13834610583781fe562f84e3cf65ea669b",
+  "usr/lib/libuuid.so.1.3.0": "c81e2703eef48b228edb5cb62ac3d3b801c00bd24c0a15b2a95bc3def9df256a",
+  "usr/lib/libxml2.so.2.13.9": "50de274f8dabe731b991c20a960038fca0d374ad7ade8c1ee4d76543c926fb6a",
+  "usr/lib/libxslt.so.1.1.43": "8efae15ab3232a6868b1224b6281093f58b24ff28ad7790b1e2ec66b457f8b22",
+  "usr/lib/nginx/modules/ngx_http_acme_module-debug.so": "0f7befe90e4ddc2764619be3db1ca5ea1fba1cf67185a803713d90230799caed",
+  "usr/lib/nginx/modules/ngx_http_acme_module.so": "2cbc74aa7f145c3aee3ff8fe896fe5e45ae4fd71d3c52dcc9f14e31b55d96d27",
+  "usr/lib/nginx/modules/ngx_http_geoip_module-debug.so": "c4729f89c25ff1aedc4335fcebb5fb876ae770c21ccbd1d99ba28515dd1ed9f5",
+  "usr/lib/nginx/modules/ngx_http_geoip_module.so": "aa815be61a573b2bbf3cc11dbcc6959b1058f02cdebc89657cee90abdaf5b6db",
+  "usr/lib/nginx/modules/ngx_http_image_filter_module-debug.so": "aaae405a42a6882cc446b52e91342fba3e04642c19b1e72678220d0afa0d5938",
+  "usr/lib/nginx/modules/ngx_http_image_filter_module.so": "fe66819e0cb5b745587d7e15eb6f31b52d1c5ea53009783c95a164133f797de0",
+  "usr/lib/nginx/modules/ngx_http_js_module-debug.so": "47839b56f0fd0d226d1e22dd94cd92184f8442c49303a3165456198da95bf213",
+  "usr/lib/nginx/modules/ngx_http_js_module.so": "9daf77e84cfec04bd7af0ba4990e6c3786f412bac19c36806fea69d97430fe53",
+  "usr/lib/nginx/modules/ngx_http_xslt_filter_module-debug.so": "4a239f0afd14ebb798b43da863ca7e3dbaa350c01cc495a6569787d08be645a9",
+  "usr/lib/nginx/modules/ngx_http_xslt_filter_module.so": "5fca59b9072a8c845fa9efe146ceb275e8607175351dd6e761c6ec1dea709aed",
+  "usr/lib/nginx/modules/ngx_stream_geoip_module-debug.so": "967188d2b74cfd9f884c6f30ccbd29d44f18d1228db9a2bd7ea489e56f6f35a1",
+  "usr/lib/nginx/modules/ngx_stream_geoip_module.so": "426f8d1a209be9b1905ebe3c4002347150be3b01b6a4e511b5dd989630d3a86d",
+  "usr/lib/nginx/modules/ngx_stream_js_module-debug.so": "e62febcf523881f243cd28d0e12a1fbe979f6879d578c31471164b1ebaf31c6c",
+  "usr/lib/nginx/modules/ngx_stream_js_module.so": "4216dfaeedcf91c6d34313f5bec34fd93419b9ad2f4a4def19f2a6e7df74b6dd",
+  "usr/lib/ossl-modules/legacy.so": "1f4fa4c1883947d73370af7e65be50a5260f68690305cf80f6ce33e83daef1ad",
+  "usr/sbin/nginx": "7c2e89d4babfc2dba35a7ea3924946bd1f0153cae73086932fe01f401cbf048b",
+  "usr/sbin/nginx-debug": "3e81bb2dc6d40993b57d55083c340403559772fda34e1126ccf71faf3f1d1428",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub": "9c102bcc376af1498d549b77bdbfa815ae86faa1d2d82f040e616b18ef2df2d4",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub": "ebf31683b56410ecc4c00acd9f6e2839e237a3b62b5ae7ef686705c7ba0396a9",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub": "1bb2a846c0ea4ca9d0e7862f970863857fc33c32f5506098c636a62a726a847b",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub": "12f899e55a7691225603d6fb3324940fc51cd7f133e7ead788663c2b7eecb00c",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub": "73867d92083f2f8ab899a26ccda7ef63dfaa0032a938620eda605558958a8041",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub": "9a4cd858d9710963848e6d5f555325dc199d1c952b01cf6e64da2c15deedbd97",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub": "780b3ed41786772cbc7b68136546fa3f897f28a23b30c72dde6225319c44cfff",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub": "59c01c57b446633249f67c04b115dd6787f4378f183dff2bbf65406df93f176d",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub": "db0b49163f07ffba64a5ca198bcf1688610b0bd1f0d8d5afeaf78559d73f2278",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub": "207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub": "128d34d4aec39b0daedea8163cd8dc24dff36fd3d848630ab97eeb1d3084bbb3",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub": "10877cce0a935e46ad88cb79e174a2491680508eccda08e92bf04fb9bf37fbc1",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub": "4a095a9daca86da496a3cd9adcd95ee2197fdbeb84638656d469f05a4d740751",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub": "0caf5662fde45616d88cfd7021b7bda269a2fcaf311e51c48945a967a609ec0b",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub": "ebe717d228555aa58133c202314a451f81e71f174781fd7ff8d8970d6cfa60da",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub": "d11f6b21c61b4274e182eb888883a8ba8acdbf820dcc7a6d82a7d9fc2fd2836d",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub": "40a216cbd163f22e5f16a9e0929de7cde221b9cbae8e36aa368b1e128afe0a31",
+  "usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-66ba20fe.rsa.pub": "7cf4cb8314e6ccc985b0d7f1aa0c6e0a81e3588f69a41f383af7a63d1ba61793",
+  "usr/share/licenses/nginx-module-acme/COPYRIGHT": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+  "usr/share/licenses/nginx-module-geoip/COPYRIGHT": "4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a",
+  "usr/share/licenses/nginx-module-image-filter/COPYRIGHT": "4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a",
+  "usr/share/licenses/nginx-module-njs/COPYRIGHT": "bf0746e75035cc2b9c3346feb08fd7aa414c088719c00e76734c6d7fe9c0647d",
+  "usr/share/licenses/nginx-module-xslt/COPYRIGHT": "4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a",
+  "usr/share/licenses/nginx/COPYRIGHT": "4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a",
+  "usr/share/nginx/html/licenses/LICENSE.txt": "48255018b41fc0e965b1115af7e6779bc218bb8a6747d561da800d5022622aa2",
+  "usr/share/nginx/html/licenses/THIRD_PARTY_NOTICES.txt": "a0f1d392a33adddd08cd3095907d27f290bffc6403ea39eb69fa6bd1f6877b74",
+  "usr/share/nginx/html/licenses/index.html": "dabf4499409efbb2a516ffc8e69589329320fbc2a47f515864c6fcde8710250b"
+ },
+ "image": "frontend",
+ "lower": {
+  "bin/busybox": [
+   "f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62"
+  ],
+  "etc/ssl/certs/ca-certificates.crt": [
+   "61efbd6d3f829f71039c57b29dd37d15ac7f33c4ece861aaef8c7d7a519cd1d9"
+  ],
+  "lib/apk/db/installed": [
+   "8d056a0b391df77341160b470626289a6f49b1b4a244c379a95e5e502792c831",
+   "0c70ca9c48dfe8c748f04d3dadf91390659817d39befebb7d843e02e6bca38d3",
+   "e23ae9a3853c826fd5f1ca589f9c4b1d5aebbfcea8d0fa53d6cc42640014ae7a"
+  ],
+  "lib/ld-musl-x86_64.so.1": [
+   "99eab0629ed5e6bc258bea735a128d1de30c5a8b52f39eed4919452d03c6c4ee"
+  ],
+  "sbin/apk": [
+   "4b6b3d10233d93415275feceaa6122504cdeeb6282210d827d2f6d592bac5cd5"
+  ],
+  "usr/bin/c_rehash": [
+   "3ecd7212059da4f97b1b2eaa20baf85bfcf90ab6d6cafb18dbf8688923179962"
+  ],
+  "usr/bin/curl": [
+   "7054ad487368426956d7f67d85a1325b5133069e082b531886f256d4f685af65"
+  ],
+  "usr/bin/ssl_client": [
+   "b9c6505fb6c2dc58f288586fba695517baa699f7bd81ded089e8dca9b9809a41"
+  ],
+  "usr/bin/wcurl": [
+   "180aaaa62b84e6a92bdebc7e31992c82b446ee72c37006d349c7882c5b54d1ae"
+  ],
+  "usr/bin/xsltproc": [
+   "85679c247f505bafccd6c2d0a8de42ac7ceb0137a6c8f0305db11065c9342ea1"
+  ],
+  "usr/lib/engines-3/afalg.so": [
+   "7dc25a9a2fbecc023f913c013a16aa6d06f3b2c341206d8e34c716d3025e7964"
+  ],
+  "usr/lib/engines-3/capi.so": [
+   "661096142b561aff102481f4b26e7ba980de023af0a7914c0dc42f31288cf065"
+  ],
+  "usr/lib/engines-3/loader_attic.so": [
+   "6296200b9c6ac678cb51030b41aaf5b09884e4dfabb186d3b9ff10a4fdc0a7f4"
+  ],
+  "usr/lib/engines-3/padlock.so": [
+   "c369dd634c9172d2eb6ba3b82cf8dd33865bc262b2df12e43a172612a4ec8f79"
+  ],
+  "usr/lib/libapk.so.3.0.0": [
+   "267f845f9c8a4502e8eca74237019c4db867f91351763c9211605dd88906ebcf"
+  ],
+  "usr/lib/libcrypto.so.3": [
+   "d2c0916f1e948ba339f4a9992cb29298e2b2254307519988c5857bc9435717a9"
+  ],
+  "usr/lib/libcurl.so.4.8.0": [
+   "bdf4cc566ae7daa41dc62ca42033d06c3fa86a81a1266f2d24d554dbfcd4b473"
+  ],
+  "usr/lib/libexslt.so.0.8.24": [
+   "9da44ce44471bb547af1309a50d45fe930db43793ce9a85d93068bfff6dbd464"
+  ],
+  "usr/lib/libssl.so.3": [
+   "0596f83ae87721c90c9dd6cae145dfc6f00276b07bb2ef858688dbb48111d718"
+  ],
+  "usr/lib/libuuid.so.1.3.0": [
+   "ce473c0554de86fc8ddae96eafd43fb25a6fbc3e0ddd42975dd5bd1c1af933bf"
+  ],
+  "usr/lib/libxml2.so.2.13.9": [
+   "765b14e70141ea8d0c1ffce7231dbda6ee5f1c493e3e41befaad3b781fdb85b2"
+  ],
+  "usr/lib/libxslt.so.1.1.43": [
+   "cee2076be8182a212f4d21f25cb37381e7e6ee4bde85c08801a4417b1f05126c"
+  ],
+  "usr/lib/ossl-modules/legacy.so": [
+   "3a92b5496801a82c82f609cedc1f3157b9630dd1282ef9819d5eca88aa48e1af"
+  ]
+ },
+ "packages": [
+  {
+   "name": "alpine-baselayout",
+   "notice": "See source group",
+   "source": "apk/alpine-baselayout@3.7.2-r0",
+   "terms": "GPL-2.0-only",
+   "version": "3.7.2-r0"
+  },
+  {
+   "name": "alpine-baselayout-data",
+   "notice": "See source group",
+   "source": "apk/alpine-baselayout@3.7.2-r0",
+   "terms": "GPL-2.0-only",
+   "version": "3.7.2-r0"
+  },
+  {
+   "name": "alpine-keys",
+   "notice": "See source group",
+   "source": "apk/alpine-keys@2.6-r0",
+   "terms": "MIT",
+   "version": "2.6-r0"
+  },
+  {
+   "name": "alpine-release",
+   "notice": "See source group",
+   "source": "apk/alpine-base@3.23.4-r0",
+   "terms": "MIT",
+   "version": "3.23.4-r0"
+  },
+  {
+   "name": "apk-tools",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/apk-tools@3.0.6-r0",
+   "terms": "GPL-2.0-only",
+   "version": "3.0.6-r0"
+  },
+  {
+   "name": "busybox",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/busybox@1.37.0-r30",
+   "terms": "GPL-2.0-only",
+   "version": "1.37.0-r30"
+  },
+  {
+   "name": "busybox-binsh",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/busybox@1.37.0-r30",
+   "terms": "GPL-2.0-only",
+   "version": "1.37.0-r30"
+  },
+  {
+   "name": "ca-certificates-bundle",
+   "notice": "See source group",
+   "source": "apk/ca-certificates@20260413-r0",
+   "terms": "MPL-2.0 AND MIT",
+   "version": "20260413-r0"
+  },
+  {
+   "name": "libapk",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/apk-tools@3.0.6-r0",
+   "terms": "GPL-2.0-only",
+   "version": "3.0.6-r0"
+  },
+  {
+   "name": "libcrypto3",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/openssl@3.5.6-r0",
+   "terms": "Apache-2.0",
+   "version": "3.5.6-r0"
+  },
+  {
+   "name": "libssl3",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/openssl@3.5.6-r0",
+   "terms": "Apache-2.0",
+   "version": "3.5.6-r0"
+  },
+  {
+   "name": "musl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/musl@1.2.5-r23",
+   "terms": "MIT",
+   "version": "1.2.5-r23"
+  },
+  {
+   "name": "musl-utils",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/musl@1.2.5-r23",
+   "terms": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+   "version": "1.2.5-r23"
+  },
+  {
+   "name": "scanelf",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/pax-utils@1.3.8-r2",
+   "terms": "GPL-2.0-only",
+   "version": "1.3.8-r2"
+  },
+  {
+   "name": "ssl_client",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/busybox@1.37.0-r30",
+   "terms": "GPL-2.0-only",
+   "version": "1.37.0-r30"
+  },
+  {
+   "name": "zlib",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/zlib@1.3.2-r0",
+   "terms": "Zlib",
+   "version": "1.3.2-r0"
+  },
+  {
+   "name": "gettext-envsubst",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/gettext@0.24.1-r1",
+   "terms": "GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT",
+   "version": "0.24.1-r1"
+  },
+  {
+   "name": "libintl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/gettext@0.24.1-r1",
+   "terms": "LGPL-2.1-or-later",
+   "version": "0.24.1-r1"
+  },
+  {
+   "name": "nginx",
+   "notice": "usr/share/licenses/nginx/COPYRIGHT, alpine/SYSTEM.txt",
+   "source": "upstream/nginx@1.31.0-r1",
+   "terms": "2-clause BSD-like license",
+   "version": "1.31.0-r1"
+  },
+  {
+   "name": "pcre2",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/pcre2@10.47-r0",
+   "terms": "BSD-3-Clause",
+   "version": "10.47-r0"
+  },
+  {
+   "name": "tzdata",
+   "notice": "See source group",
+   "source": "apk/tzdata@2026b-r0",
+   "terms": "Public-Domain",
+   "version": "2026b-r0"
+  },
+  {
+   "name": "aom-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/aom@3.13.1-r1",
+   "terms": "BSD-2-Clause AND custom",
+   "version": "3.13.1-r1"
+  },
+  {
+   "name": "brotli-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/brotli@1.2.0-r0",
+   "terms": "MIT",
+   "version": "1.2.0-r0"
+  },
+  {
+   "name": "c-ares",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/c-ares@1.34.6-r0",
+   "terms": "MIT",
+   "version": "1.34.6-r0"
+  },
+  {
+   "name": "ca-certificates",
+   "notice": "See source group",
+   "source": "apk/ca-certificates@20260413-r0",
+   "terms": "MPL-2.0 AND MIT",
+   "version": "20260413-r0"
+  },
+  {
+   "name": "curl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/curl@8.19.0-r0",
+   "terms": "curl",
+   "version": "8.19.0-r0"
+  },
+  {
+   "name": "fontconfig",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/fontconfig@2.17.1-r0",
+   "terms": "MIT",
+   "version": "2.17.1-r0"
+  },
+  {
+   "name": "freetype",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/freetype@2.14.1-r0",
+   "terms": "FTL OR GPL-2.0-or-later",
+   "version": "2.14.1-r0"
+  },
+  {
+   "name": "geoip",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/geoip@1.6.12-r6",
+   "terms": "LGPL-2.1-or-later",
+   "version": "1.6.12-r6"
+  },
+  {
+   "name": "libavif",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libavif@1.3.0-r0",
+   "terms": "BSD-2-Clause",
+   "version": "1.3.0-r0"
+  },
+  {
+   "name": "libbsd",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libbsd@0.12.2-r0",
+   "terms": "BSD-3-Clause",
+   "version": "0.12.2-r0"
+  },
+  {
+   "name": "libbz2",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/bzip2@1.0.8-r6",
+   "terms": "bzip2-1.0.6",
+   "version": "1.0.8-r6"
+  },
+  {
+   "name": "libcurl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/curl@8.19.0-r0",
+   "terms": "curl",
+   "version": "8.19.0-r0"
+  },
+  {
+   "name": "libdav1d",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/dav1d@1.5.2-r0",
+   "terms": "BSD-2-Clause",
+   "version": "1.5.2-r0"
+  },
+  {
+   "name": "libedit",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libedit@20251016.3.1-r0",
+   "terms": "BSD-3-Clause",
+   "version": "20251016.3.1-r0"
+  },
+  {
+   "name": "libexpat",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/expat@2.7.5-r0",
+   "terms": "MIT",
+   "version": "2.7.5-r0"
+  },
+  {
+   "name": "libgcc",
+   "notice": "alpine/SYSTEM.txt, terms/GPL-3.txt and source notices",
+   "source": "apk/gcc@15.2.0-r2",
+   "terms": "GPL-3.0-or-later WITH GCC-exception-3.1 for designated runtime objects. Other files retain their own terms.",
+   "version": "15.2.0-r2"
+  },
+  {
+   "name": "libgd",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/gd@2.3.3-r10",
+   "terms": "GD",
+   "version": "2.3.3-r10"
+  },
+  {
+   "name": "libice",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libice@1.1.2-r0",
+   "terms": "X11",
+   "version": "1.1.2-r0"
+  },
+  {
+   "name": "libidn2",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libidn2@2.3.8-r0",
+   "terms": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+   "version": "2.3.8-r0"
+  },
+  {
+   "name": "libjpeg-turbo",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libjpeg-turbo@3.1.2-r0",
+   "terms": "BSD-3-Clause AND IJG AND Zlib",
+   "version": "3.1.2-r0"
+  },
+  {
+   "name": "libmd",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libmd@1.1.0-r0",
+   "terms": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain",
+   "version": "1.1.0-r0"
+  },
+  {
+   "name": "libncursesw",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/ncurses@6.5_p20251123-r0",
+   "terms": "X11",
+   "version": "6.5_p20251123-r0"
+  },
+  {
+   "name": "libpng",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libpng@1.6.58-r1",
+   "terms": "Libpng",
+   "version": "1.6.58-r1"
+  },
+  {
+   "name": "libpsl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libpsl@0.21.5-r3",
+   "terms": "MIT",
+   "version": "0.21.5-r3"
+  },
+  {
+   "name": "libsharpyuv",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libwebp@1.6.0-r0",
+   "terms": "BSD-3-Clause",
+   "version": "1.6.0-r0"
+  },
+  {
+   "name": "libsm",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libsm@1.2.6-r0",
+   "terms": "MIT",
+   "version": "1.2.6-r0"
+  },
+  {
+   "name": "libstdc++",
+   "notice": "alpine/SYSTEM.txt, terms/GPL-3.txt and source notices",
+   "source": "apk/gcc@15.2.0-r2",
+   "terms": "GPL-3.0-or-later WITH GCC-exception-3.1 for designated runtime objects. Other files retain their own terms.",
+   "version": "15.2.0-r2"
+  },
+  {
+   "name": "libunistring",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libunistring@1.4.1-r0",
+   "terms": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+   "version": "1.4.1-r0"
+  },
+  {
+   "name": "libuuid",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/util-linux@2.41.4-r0",
+   "terms": "BSD-3-Clause",
+   "version": "2.41.4-r0"
+  },
+  {
+   "name": "libwebp",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libwebp@1.6.0-r0",
+   "terms": "BSD-3-Clause",
+   "version": "1.6.0-r0"
+  },
+  {
+   "name": "libx11",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libx11@1.8.12-r1",
+   "terms": "X11",
+   "version": "1.8.12-r1"
+  },
+  {
+   "name": "libxau",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxau@1.0.12-r0",
+   "terms": "MIT",
+   "version": "1.0.12-r0"
+  },
+  {
+   "name": "libxcb",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxcb@1.17.0-r1",
+   "terms": "MIT",
+   "version": "1.17.0-r1"
+  },
+  {
+   "name": "libxdmcp",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxdmcp@1.1.5-r1",
+   "terms": "MIT",
+   "version": "1.1.5-r1"
+  },
+  {
+   "name": "libxext",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxext@1.3.6-r2",
+   "terms": "MIT",
+   "version": "1.3.6-r2"
+  },
+  {
+   "name": "libxml2",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxml2@2.13.9-r0",
+   "terms": "MIT",
+   "version": "2.13.9-r0"
+  },
+  {
+   "name": "libxpm",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxpm@3.5.19-r0",
+   "terms": "X11",
+   "version": "3.5.19-r0"
+  },
+  {
+   "name": "libxslt",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxslt@1.1.43-r3",
+   "terms": "X11",
+   "version": "1.1.43-r3"
+  },
+  {
+   "name": "libxt",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxt@1.3.1-r0",
+   "terms": "MIT",
+   "version": "1.3.1-r0"
+  },
+  {
+   "name": "libyuv",
+   "notice": "See source group",
+   "source": "apk/libyuv@0.0.1887.20251502-r1",
+   "terms": "BSD-3-Clause",
+   "version": "0.0.1887.20251502-r1"
+  },
+  {
+   "name": "ncurses-terminfo-base",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/ncurses@6.5_p20251123-r0",
+   "terms": "X11",
+   "version": "6.5_p20251123-r0"
+  },
+  {
+   "name": "nghttp2-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/nghttp2@1.69.0-r0",
+   "terms": "MIT",
+   "version": "1.69.0-r0"
+  },
+  {
+   "name": "nginx-module-acme",
+   "notice": "usr/share/licenses/nginx-module-acme/COPYRIGHT, alpine/SYSTEM.txt",
+   "source": "upstream/nginx-acme@0.4.1",
+   "terms": "Apache-2.0 and bundled dependencies in alpine/RUST.txt",
+   "version": "1.31.0.0.4.1-r1"
+  },
+  {
+   "name": "nginx-module-geoip",
+   "notice": "usr/share/licenses/nginx-module-geoip/COPYRIGHT, alpine/SYSTEM.txt",
+   "source": "upstream/nginx@1.31.0-r1",
+   "terms": "2-clause BSD-like license",
+   "version": "1.31.0-r1"
+  },
+  {
+   "name": "nginx-module-image-filter",
+   "notice": "usr/share/licenses/nginx-module-image-filter/COPYRIGHT, alpine/SYSTEM.txt",
+   "source": "upstream/nginx@1.31.0-r1",
+   "terms": "2-clause BSD-like license",
+   "version": "1.31.0-r1"
+  },
+  {
+   "name": "nginx-module-njs",
+   "notice": "usr/share/licenses/nginx-module-njs/COPYRIGHT, alpine/SYSTEM.txt",
+   "source": "upstream/njs@0.9.9",
+   "terms": "2-clause BSD-like license",
+   "version": "1.31.0.0.9.9-r1"
+  },
+  {
+   "name": "nginx-module-xslt",
+   "notice": "usr/share/licenses/nginx-module-xslt/COPYRIGHT, alpine/SYSTEM.txt",
+   "source": "upstream/nginx@1.31.0-r1",
+   "terms": "2-clause BSD-like license",
+   "version": "1.31.0-r1"
+  },
+  {
+   "name": "tiff",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/tiff@4.7.1-r0",
+   "terms": "libtiff",
+   "version": "4.7.1-r0"
+  },
+  {
+   "name": "xz-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/xz@5.8.3-r0",
+   "terms": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later",
+   "version": "5.8.3-r0"
+  },
+  {
+   "name": "zstd-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/zstd@1.5.7-r2",
+   "terms": "BSD-3-Clause OR GPL-2.0-or-later",
+   "version": "1.5.7-r2"
+  },
+  {
+   "name": "alpine-release",
+   "notice": "See source group",
+   "source": "apk/alpine-base@3.23.8-r0",
+   "terms": "MIT",
+   "version": "3.23.8-r0"
+  },
+  {
+   "name": "aom-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/aom@3.14.1-r0",
+   "terms": "BSD-2-Clause AND custom",
+   "version": "3.14.1-r0"
+  },
+  {
+   "name": "apk-tools",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/apk-tools@3.0.13-r0",
+   "terms": "GPL-2.0-only",
+   "version": "3.0.13-r0"
+  },
+  {
+   "name": "brotli-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/brotli@1.2.1-r0",
+   "terms": "MIT",
+   "version": "1.2.1-r0"
+  },
+  {
+   "name": "busybox",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/busybox@1.37.0-r34",
+   "terms": "GPL-2.0-only",
+   "version": "1.37.0-r34"
+  },
+  {
+   "name": "busybox-binsh",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/busybox@1.37.0-r34",
+   "terms": "GPL-2.0-only",
+   "version": "1.37.0-r34"
+  },
+  {
+   "name": "c-ares",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/c-ares@1.34.9-r0",
+   "terms": "MIT",
+   "version": "1.34.9-r0"
+  },
+  {
+   "name": "ca-certificates",
+   "notice": "See source group",
+   "source": "apk/ca-certificates@20261020-r0",
+   "terms": "MPL-2.0 AND MIT",
+   "version": "20261020-r0"
+  },
+  {
+   "name": "ca-certificates-bundle",
+   "notice": "See source group",
+   "source": "apk/ca-certificates@20261020-r0",
+   "terms": "MPL-2.0 AND MIT",
+   "version": "20261020-r0"
+  },
+  {
+   "name": "curl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/curl@8.23.0-r0",
+   "terms": "curl",
+   "version": "8.23.0-r0"
+  },
+  {
+   "name": "freetype",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/freetype@2.14.3-r0",
+   "terms": "FTL OR GPL-2.0-or-later",
+   "version": "2.14.3-r0"
+  },
+  {
+   "name": "libapk",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/apk-tools@3.0.13-r0",
+   "terms": "GPL-2.0-only",
+   "version": "3.0.13-r0"
+  },
+  {
+   "name": "libcrypto3",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/openssl@3.5.10-r0",
+   "terms": "Apache-2.0",
+   "version": "3.5.10-r0"
+  },
+  {
+   "name": "libcurl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/curl@8.23.0-r0",
+   "terms": "curl",
+   "version": "8.23.0-r0"
+  },
+  {
+   "name": "libexpat",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/expat@2.11.0-r0",
+   "terms": "MIT",
+   "version": "2.11.0-r0"
+  },
+  {
+   "name": "libpng",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libpng@1.6.59-r0",
+   "terms": "Libpng",
+   "version": "1.6.59-r0"
+  },
+  {
+   "name": "libssl3",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/openssl@3.5.10-r0",
+   "terms": "Apache-2.0",
+   "version": "3.5.10-r0"
+  },
+  {
+   "name": "libuuid",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/util-linux@2.41.6-r1",
+   "terms": "BSD-3-Clause",
+   "version": "2.41.6-r1"
+  },
+  {
+   "name": "libxml2",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxml2@2.13.9-r2",
+   "terms": "MIT",
+   "version": "2.13.9-r2"
+  },
+  {
+   "name": "libxslt",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/libxslt@1.1.43-r4",
+   "terms": "X11",
+   "version": "1.1.43-r4"
+  },
+  {
+   "name": "musl",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/musl@1.2.5-r24",
+   "terms": "MIT",
+   "version": "1.2.5-r24"
+  },
+  {
+   "name": "musl-utils",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/musl@1.2.5-r24",
+   "terms": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+   "version": "1.2.5-r24"
+  },
+  {
+   "name": "pcre2",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/pcre2@10.49-r0",
+   "terms": "BSD-3-Clause",
+   "version": "10.49-r0"
+  },
+  {
+   "name": "ssl_client",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/busybox@1.37.0-r34",
+   "terms": "GPL-2.0-only",
+   "version": "1.37.0-r34"
+  },
+  {
+   "name": "tiff",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/tiff@4.7.2-r0",
+   "terms": "libtiff",
+   "version": "4.7.2-r0"
+  },
+  {
+   "name": "tzdata",
+   "notice": "See source group",
+   "source": "apk/tzdata@2026f-r0",
+   "terms": "Public-Domain",
+   "version": "2026f-r0"
+  },
+  {
+   "name": "xz-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/xz@5.8.5-r0",
+   "terms": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later",
+   "version": "5.8.5-r0"
+  },
+  {
+   "name": "zlib",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/zlib@1.4-r0",
+   "terms": "Zlib",
+   "version": "1.4-r0"
+  },
+  {
+   "name": "zstd-libs",
+   "notice": "alpine/NOTICES.txt",
+   "source": "apk/zstd@1.6.0-r1",
+   "terms": "BSD-3-Clause OR GPL-2.0-or-later",
+   "version": "1.6.0-r1"
+  },
+  {
+   "name": "Web client",
+   "notice": "usr/share/nginx/html/licenses/THIRD_PARTY_NOTICES.txt",
+   "terms": "See browser notices",
+   "version": "0.12.0"
+  }
+ ],
+ "removed": {
+  "usr/lib/libaom.so.3.13.1": "e762154eb64a0da82e26e046cfe4868ae7b38ee0e0953f9c5a457350b31b5591",
+  "usr/lib/libbrotlicommon.so.1.2.0": "9fed16348185577fd61e1bf16f40806d77ac1633bd93f74f976eb23e104bc0c0",
+  "usr/lib/libbrotlidec.so.1.2.0": "41546aefb19d31d685b3fb0a973f4fce3231196e973e226047772b244e4b82e2",
+  "usr/lib/libbrotlienc.so.1.2.0": "bcb52e3a89b791684557426df553e7fb4b12b28582f79d48c04cb2423a1b7234",
+  "usr/lib/libcares.so.2.19.5": "24f3ae41c0589413261c9c420109168311b4dc63c72c3ec6c053027aa2c9f3c6",
+  "usr/lib/libexpat.so.1.11.3": "fb8e7848ef6af6479e7b9a5f97f16fb8a859b9d084604b5ebce6d535d16ce8db",
+  "usr/lib/libfreetype.so.6.20.4": "d3ada74f106abe87831434cfd86924748c158d7e4e173e69438b47cbd0ca113d",
+  "usr/lib/liblzma.so.5.8.3": "a3af2fe1194e6f7505c1eedfca957e6dd4c2dfab71d62885d7c57915d99cf107",
+  "usr/lib/libpcre2-8.so.0.15.0": "3db8698a984b0a44e3dc76c213509750a515de10423cb6c0004eee272e9ee0c2",
+  "usr/lib/libpcre2-posix.so.3.0.7": "49e474aeb3e5e7307400b6f314bbd9b33b456d35ca711a70ed394af7e16349bd",
+  "usr/lib/libpng16.so.16.58.0": "61839c42d49d5108ca125b1e432a34452175c32fe1b08676d6bb0bb99a9b877b",
+  "usr/lib/libtiff.so.6.2.0": "a17b3949ba416a5809321b2fd527c77af7abc185378fd80676bb47a5d6459047",
+  "usr/lib/libz.so.1.3.2": "60997f0db81cadd7cd12e787f3cc7de3c1e0946bc9bf28160c10199cceb59fef",
+  "usr/lib/libzstd.so.1.5.7": "bbc46638607e551ffc8e9b4f0b02afb75cd52c8c560b386f7436a42fe840047f"
+ },
+ "sources": [
+  "apk/alpine-base@3.23.4-r0",
+  "apk/alpine-base@3.23.8-r0",
+  "apk/alpine-baselayout@3.7.2-r0",
+  "apk/alpine-keys@2.6-r0",
+  "apk/aom@3.13.1-r1",
+  "apk/aom@3.14.1-r0",
+  "apk/apk-tools@3.0.13-r0",
+  "apk/apk-tools@3.0.6-r0",
+  "apk/brotli@1.2.0-r0",
+  "apk/brotli@1.2.1-r0",
+  "apk/busybox@1.37.0-r30",
+  "apk/busybox@1.37.0-r34",
+  "apk/bzip2@1.0.8-r6",
+  "apk/c-ares@1.34.6-r0",
+  "apk/c-ares@1.34.9-r0",
+  "apk/ca-certificates@20260413-r0",
+  "apk/ca-certificates@20261020-r0",
+  "apk/curl@8.19.0-r0",
+  "apk/curl@8.23.0-r0",
+  "apk/dav1d@1.5.2-r0",
+  "apk/expat@2.11.0-r0",
+  "apk/expat@2.7.5-r0",
+  "apk/fontconfig@2.17.1-r0",
+  "apk/freetype@2.14.1-r0",
+  "apk/freetype@2.14.3-r0",
+  "apk/gcc@15.2.0-r2",
+  "apk/gd@2.3.3-r10",
+  "apk/geoip@1.6.12-r6",
+  "apk/gettext@0.24.1-r1",
+  "apk/libavif@1.3.0-r0",
+  "apk/libbsd@0.12.2-r0",
+  "apk/libedit@20251016.3.1-r0",
+  "apk/libice@1.1.2-r0",
+  "apk/libidn2@2.3.8-r0",
+  "apk/libjpeg-turbo@3.1.2-r0",
+  "apk/libmd@1.1.0-r0",
+  "apk/libpng@1.6.58-r1",
+  "apk/libpng@1.6.59-r0",
+  "apk/libpsl@0.21.5-r3",
+  "apk/libsm@1.2.6-r0",
+  "apk/libunistring@1.4.1-r0",
+  "apk/libwebp@1.6.0-r0",
+  "apk/libx11@1.8.12-r1",
+  "apk/libxau@1.0.12-r0",
+  "apk/libxcb@1.17.0-r1",
+  "apk/libxdmcp@1.1.5-r1",
+  "apk/libxext@1.3.6-r2",
+  "apk/libxml2@2.13.9-r0",
+  "apk/libxml2@2.13.9-r2",
+  "apk/libxpm@3.5.19-r0",
+  "apk/libxslt@1.1.43-r3",
+  "apk/libxslt@1.1.43-r4",
+  "apk/libxt@1.3.1-r0",
+  "apk/libyuv@0.0.1887.20251502-r1",
+  "apk/musl@1.2.5-r23",
+  "apk/musl@1.2.5-r24",
+  "apk/ncurses@6.5_p20251123-r0",
+  "apk/nghttp2@1.69.0-r0",
+  "apk/openssl@3.5.10-r0",
+  "apk/openssl@3.5.6-r0",
+  "apk/pax-utils@1.3.8-r2",
+  "apk/pcre2@10.47-r0",
+  "apk/pcre2@10.49-r0",
+  "apk/tiff@4.7.1-r0",
+  "apk/tiff@4.7.2-r0",
+  "apk/tzdata@2026b-r0",
+  "apk/tzdata@2026f-r0",
+  "apk/util-linux@2.41.4-r0",
+  "apk/util-linux@2.41.6-r1",
+  "apk/xz@5.8.3-r0",
+  "apk/xz@5.8.5-r0",
+  "apk/zlib@1.3.2-r0",
+  "apk/zlib@1.4-r0",
+  "apk/zstd@1.5.7-r2",
+  "apk/zstd@1.6.0-r1",
+  "crate/addr2line@0.24.2",
+  "crate/aho-corasick@1.1.4",
+  "crate/allocator-api2@0.3.1",
+  "crate/annotate-snippets@0.11.5",
+  "crate/anstyle@1.0.14",
+  "crate/async-task@4.7.1",
+  "crate/atomic-waker@1.1.2",
+  "crate/base64@0.22.1",
+  "crate/bindgen@0.72.1",
+  "crate/bitflags@2.11.1",
+  "crate/bytes@1.11.1",
+  "crate/cc@1.2.61",
+  "crate/cexpr@0.6.0",
+  "crate/cfg-if@1.0.4",
+  "crate/clang-sys@1.8.1",
+  "crate/constcat@0.6.1",
+  "crate/dunce@1.0.5",
+  "crate/either@1.15.0",
+  "crate/errno@0.3.14",
+  "crate/find-msvc-tools@0.1.9",
+  "crate/foreign-types-shared@0.1.1",
+  "crate/foreign-types@0.3.2",
+  "crate/futures-channel@0.3.32",
+  "crate/futures-core@0.3.32",
+  "crate/gimli@0.31.1",
+  "crate/glob@0.3.3",
+  "crate/hashbrown@0.15.2",
+  "crate/http-body-util@0.1.3",
+  "crate/http-body@1.0.1",
+  "crate/http-serde@2.1.1",
+  "crate/http@1.4.0",
+  "crate/httparse@1.10.1",
+  "crate/hyper@1.9.0",
+  "crate/iri-string@0.7.12",
+  "crate/itertools@0.13.0",
+  "crate/itoa@1.0.18",
+  "crate/libc@0.2.186",
+  "crate/libloading@0.8.9",
+  "crate/lock_api@0.4.14",
+  "crate/log@0.4.29",
+  "crate/memchr@2.7.4",
+  "crate/memchr@2.8.0",
+  "crate/minimal-lexical@0.2.1",
+  "crate/miniz_oxide@0.8.3",
+  "crate/nginx-sys@0.5.0",
+  "crate/ngx@0.5.1",
+  "crate/nom@7.1.3",
+  "crate/object@0.36.7",
+  "crate/once_cell@1.21.4",
+  "crate/openssl-macros@0.1.1",
+  "crate/openssl-sys@0.9.114",
+  "crate/openssl@0.10.78",
+  "crate/pin-project-lite@0.2.17",
+  "crate/pkg-config@0.3.33",
+  "crate/prettyplease@0.2.37",
+  "crate/proc-macro2@1.0.106",
+  "crate/quote@1.0.45",
+  "crate/regex-automata@0.4.14",
+  "crate/regex-syntax@0.8.10",
+  "crate/regex@1.12.3",
+  "crate/rustc-demangle@0.1.24",
+  "crate/rustc-hash@2.1.2",
+  "crate/scopeguard@1.2.0",
+  "crate/serde@1.0.228",
+  "crate/serde_core@1.0.228",
+  "crate/serde_derive@1.0.228",
+  "crate/serde_json@1.0.149",
+  "crate/shlex@1.3.0",
+  "crate/siphasher@1.0.2",
+  "crate/smallvec@1.15.1",
+  "crate/syn@2.0.117",
+  "crate/thiserror-impl@2.0.18",
+  "crate/thiserror@2.0.18",
+  "crate/tokio@1.52.1",
+  "crate/try-lock@0.2.5",
+  "crate/unicode-ident@1.0.24",
+  "crate/unicode-width@0.2.2",
+  "crate/vcpkg@0.2.15",
+  "crate/want@0.3.1",
+  "crate/windows-link@0.2.1",
+  "crate/windows-sys@0.61.2",
+  "crate/zeroize@1.8.2",
+  "crate/zmij@1.0.21",
+  "rust-std/05f9846f893b09a1be1fc8560e33fc3c815cfecb",
+  "upstream/nginx-acme@0.4.1",
+  "upstream/nginx-key",
+  "upstream/nginx@1.31.0-r1",
+  "upstream/njs@0.9.9",
+  "upstream/pkg-oss-njs@0.9.9"
+ ],
+ "version": "0.12.0"
+}

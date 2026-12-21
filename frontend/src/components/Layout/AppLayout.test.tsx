@@ -105,6 +105,7 @@ describe("AppLayout", () => {
   it("shows common navigation and hides admin links for viewers", () => {
     renderLayout(viewer);
     expect(screen.getByText("OpenDRP Platform")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Licenses" })).toHaveAttribute("href", "/licenses/");
     expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Assets" })).toBeInTheDocument();
     const links = screen.getAllByRole("link");
@@ -112,6 +113,14 @@ describe("AppLayout", () => {
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Audit Log" })).not.toBeInTheDocument();
     expect(screen.queryByText("Theme control")).toBeInTheDocument();
+  });
+
+  it("keeps the license page available to demo guests on desktop and mobile", () => {
+    renderLayout({ ...viewer, is_demo_guest: true });
+    expect(screen.getByRole("link", { name: "Licenses" })).toHaveAttribute("href", "/licenses/");
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Mobile navigation" });
+    expect(drawer.querySelector('a[href="/licenses/"]')).toHaveTextContent("Licenses");
   });
 
   it("shows admin navigation and closes the mobile drawer with Escape", () => {

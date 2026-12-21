@@ -100,7 +100,7 @@ RUN find /usr/local/lib/python3.12/site-packages /opt/venv/lib/python3.12/site-p
       -path '*/pip/_vendor/bom.cdx.json' -delete
 
 # Copy application source
-COPY . /app/
+COPY --exclude=distribution . /app/
 
 # Ensure alembic.ini points to correct dir
 RUN mkdir -p /app/alembic/versions
@@ -120,6 +120,8 @@ RUN groupadd --gid "${USER_GID}" opendrp \
 # as an unprivileged uid means a remote code execution in the API no longer
 # starts with ownership of the application tree — which matters here because the
 # development stack bind-mounts that tree read-write.
+RUN --network=none --mount=type=bind,source=distribution,target=/kit \
+    python /kit/bundle.py --install backend --output /usr/share/doc/opendrp
 USER opendrp
 
 # Default command overridden by docker-compose service command

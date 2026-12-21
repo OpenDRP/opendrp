@@ -5,13 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Two requests before you start:
+        Describe the behaviour and steps to reproduce it. We currently do not
+        accept external patches to code, documentation or artwork.
 
         * **Do not report security vulnerabilities here.** Use the private
-          channel described in [SECURITY.md](../blob/main/SECURITY.md).
+          channel described in [SECURITY.md](https://github.com/OpenDRP/opendrp/blob/main/SECURITY.md#reporting-a-vulnerability).
         * **Redact secrets.** Provider API keys, connector tokens, JWT secrets
           and database passwords must not appear in this issue, and neither
-          should real customer domains or email addresses if you can avoid it.
+          should real customer domains or personal data.
   - type: input
     id: version
     attributes:

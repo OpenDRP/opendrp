@@ -91,4 +91,13 @@ This Code of Conduct is adapted from the [Contributor Covenant][homepage],
 version 2.1, available at
 <https://www.contributor-covenant.org/version/2/1/code_of_conduct.html>.
 
+Coraline Ada Ehmke and the Contributor Covenant contributors created the
+original work. OpenDRP adapted the examples, reporting channels and
+enforcement guidance. The community impact guidelines draw on
+[Mozilla's enforcement ladder](https://github.com/mozilla/diversity).
+
+The original is licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+The [full licence text](licenses/texts/cc-by-4.0.txt) is included for offline use.
+
 [homepage]: https://www.contributor-covenant.org

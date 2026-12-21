@@ -1,11 +1,27 @@
-# Contributing to OpenDRP
+# Feedback and development
 
-Thanks for taking the time to help. This document describes how the project is
-developed, what a change is expected to contain, and how to get it reviewed.
+## Giving feedback
 
-The short version: **write the test that fails first, keep the change small, and
-never let a security-relevant action happen without an audit record.** The rest
-of this file explains what those mean in practice.
+Use [GitHub Issues](https://github.com/OpenDRP/opendrp/issues/new/choose) for
+suggestions, bug reports and reproducible observations. Describe the problem,
+the version, what you expected and what you observed. Use synthetic examples.
+Keep secrets, personal data and customer details out of public reports.
+
+Report suspected vulnerabilities privately through
+[GitHub Security Advisories](https://github.com/OpenDRP/opendrp/security/advisories/new)
+as described in [SECURITY.md](SECURITY.md#reporting-a-vulnerability).
+
+**We currently do not accept external patches or pull requests.** This covers
+code, tests, configuration, documentation and artwork. Please describe the
+behaviour or desired outcome in your own words and leave out implementation
+patches and replacement files.
+
+This policy governs what the project accepts upstream. You can still make
+private changes and maintain or distribute a fork under the
+[terms for your revision](LICENSING.md). Posting feedback does not transfer
+authorship or give the project blanket permission to reuse material from issues.
+
+The rest of this guide covers local development and the maintainer's workflow.
 
 ## Getting set up
 
@@ -49,8 +65,7 @@ npm run build          # typecheck + production build
 ```
 
 CI runs on pull requests, pushes to main and a weekly schedule. The required `ci-required` check evaluates every job, including an upgrade from 0.9.1, concurrent report generation and recovery on fresh volumes. Wait for the main push run to pass before tagging the same commit. The release workflow checks the exact SHA, tests the scanned digests together and verifies all version tags before updating `latest`. Keep `make seed-demo` for local diagnostics.
-Running the rest locally first is the fastest way to get a change merged, and it
-is the only way to see the failures that CI reports as a fenced log block.
+Run the relevant checks locally to diagnose failures before running CI.
 
 ## Make targets
 
@@ -204,7 +219,18 @@ container, so their equivalents start with
 The coverage and integration targets are the same commands with extra flags; read
 them from the `Makefile` if you need the exact form.
 
-## What a change should look like
+## Maintaining the project
+
+The maintainer implements changes independently, including fixes informed by
+reports. Check the origin and licence of any material proposed for reuse,
+including work in independent forks. An AGPL grant alone does not authorise
+relicensing someone else's changes under ELv2.
+
+Treat Dependabot suggestions as update notifications. Review the upstream
+release and its terms, prepare the change independently, refresh the relevant
+locks and test the result. The external patch policy also applies to bot PRs.
+See [dependency pins](SECURITY.md#base-images-and-dependency-pins) and the
+[source notice checks](licenses/README.md).
 
 **Tests come with the code, not after it.** The suite is the specification here:
 a bug fix starts with a test that reproduces the bug, a new endpoint starts with
@@ -224,7 +250,7 @@ change hard to review, which is exactly the change that needs review most.
 **Do not weaken a gate to make CI pass.** Coverage floors, the mypy baseline,
 dependency audits and the compose healthcheck check are all ratchets. If one of
 them blocks you, the correct move is to fix the cause, or to discuss raising the
-floor deliberately in the pull request. Adding an `--ignore-vuln` to the audit
+floor deliberately in the review record. Adding an `--ignore-vuln` to the audit
 step is acceptable only with a comment naming the advisory and the reason there
 is no fix yet.
 
@@ -258,14 +284,14 @@ These come from the project's own threat model and are enforced in review:
    inside `details`, never beside it.
 5. **Keep the containers hardened.** Non-root users, `cap_drop: ALL`,
    `no-new-privileges`, read-only root filesystems for connectors. A change that
-   needs a capability should explain why in the pull request.
+   needs a capability should document why in the review record.
 6. **Fail closed in production.** If a value cannot be trusted, refuse to start
    rather than falling back to a development default.
 
 Found a vulnerability? Do not open a public issue — follow
 [`SECURITY.md`](SECURITY.md).
 
-## Commits and pull requests
+## Maintainer commits and pull requests
 
 - Write commit messages that describe **why** the change exists. "Fix bug" is not
   a message; "Reject refresh tokens whose family was revoked" is.
@@ -273,18 +299,12 @@ Found a vulnerability? Do not open a public issue — follow
   the documentation belongs in the same commit — a doc that describes behaviour
   the code does not have is a bug, and this repository has been bitten by it
   before.
-- Pull requests run CI in full. A green run is the expected state before review;
-  reviewers will ask for one if it is red or missing.
+- Run CI in full for maintainer pull requests. Resolve failures before merging.
 - If your change affects operators — configuration, migrations, upgrade steps,
   backup format, log shape — update `README.md`, which carries the platform's
   description, together with the specialist runbook under `docs/` in the same pull
   request. `docs/production-readiness.md` is the live statement of what is
   production-ready; treat it as a claim that must stay true.
-
-## Licensing of contributions
-
-OpenDRP is licensed under the AGPL-3.0 (see [`LICENSE`](LICENSE)). By submitting a
-pull request you agree that your contribution is provided under the same licence.
 
 ## Code of conduct
 

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import os
+from pathlib import Path
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -411,6 +412,13 @@ class ReportService:
                 self.line(10, self.get_y() + 10, 200, self.get_y() + 10)
 
         pdf = OpenDRPReport()
+        if unicode_font and Path(unicode_font).name == "DejaVuSans.ttf":
+            pdf.embed_file(
+                file_path=Path(__file__).resolve().parents[1] / "DejaVu-LICENSE.txt",
+                mime_type="text/plain",
+                desc="DejaVu, Bitstream Vera and Arev font notices",
+                compress=False,
+            )
         pdf.set_auto_page_break(auto=True, margin=25)
         # OpenDRPReport.set_font routes all document text through the chosen
         # Unicode-capable family, including automatic page headers/footers.

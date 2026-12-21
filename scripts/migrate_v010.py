@@ -1,4 +1,4 @@
-"""Offline v0.10.0 backup -> disabled, verified v0.11.x backup. Never use a live database.
+"""Offline v0.10.0 backup -> disabled, verified v0.11.x or v0.12.0 backup. Never use a live database.
 
 Requires Docker with local trusted images and Python 3.12 with cryptography.
 Only trusted, offline PostgreSQL archives from a quiesced single installation
@@ -76,16 +76,22 @@ def require(ok, reason):
 
 
 def target_version():
-    """Bind the target image and manifest to this checkout's platform patch."""
+    """Bind the target image and output manifest to a reviewed schema."""
     source = Path(__file__).resolve().parents[1] / "backend/app/__init__.py"
-    for node in ast.parse(source.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(name, ast.Name) and name.id == "__version__" for name in node.targets
-        ):
-            version = ast.literal_eval(node.value)
-            if isinstance(version, str) and re.fullmatch(r"0\.11\.(0|[1-9][0-9]*)", version):
-                return version
-    raise Refused("This importer requires a v0.11.x checkout")
+    try:
+        versions = [
+            ast.literal_eval(node.value)
+            for node in ast.parse(source.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.Assign) and any(
+                isinstance(name, ast.Name) and name.id == "__version__" for name in node.targets
+            )
+        ]
+    except (SyntaxError, ValueError):
+        raise Refused("Invalid platform version declaration") from None
+    if len(versions) == 1 and isinstance(version := versions[0], str):
+        if version == "0.12.0" or re.fullmatch(r"0\.11\.(0|[1-9][0-9]*)", version):
+            return version
+    raise Refused("This importer requires a v0.11.x or v0.12.0 checkout")
 
 
 TARGET_VERSION = target_version()
@@ -105,6 +111,7 @@ def read_bundle(path, version="0.10.0", revision=OLD):
         "Invalid manifest",
     )
     lines = path.read_text("ascii").splitlines()
+    require(all("=" in line for line in lines), "Invalid manifest format")
     meta = dict(line.split("=", 1) for line in lines)
     require(
         len(lines) == 5

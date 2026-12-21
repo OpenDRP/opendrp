@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "scope": "source",
+  "components": [
+    {
+      "id": "shadcn-ui",
+      "name": "shadcn/ui · New York",
+      "kind": "source",
+      "source": "https://github.com/shadcn-ui/ui",
+      "revision": "ccafdaf7c6f6747a24f54e84436b42ec42f01779",
+      "upstream": "deprecated/www/registry/new-york",
+      "paths": [
+        "frontend/src/components/ui/avatar.tsx",
+        "frontend/src/components/ui/badge.tsx",
+        "frontend/src/components/ui/button.tsx",
+        "frontend/src/components/ui/card.tsx",
+        "frontend/src/components/ui/dialog.tsx",
+        "frontend/src/components/ui/dropdown-menu.tsx",
+        "frontend/src/components/ui/form.tsx",
+        "frontend/src/components/ui/input.tsx",
+        "frontend/src/components/ui/label.tsx",
+        "frontend/src/components/ui/select.tsx",
+        "frontend/src/components/ui/separator.tsx",
+        "frontend/src/components/ui/skeleton.tsx",
+        "frontend/src/components/ui/switch.tsx",
+        "frontend/src/components/ui/table.tsx",
+        "frontend/src/components/ui/tabs.tsx",
+        "frontend/src/components/ui/textarea.tsx",
+        "frontend/src/components/ui/toast.tsx",
+        "frontend/src/components/ui/toaster.tsx",
+        "frontend/src/components/ui/tooltip.tsx",
+        "frontend/src/components/ui/use-toast.ts"
+      ],
+      "license": "MIT",
+      "holder": "Copyright (c) 2023 shadcn",
+      "license_url": "https://github.com/shadcn-ui/ui/blob/ccafdaf7c6f6747a24f54e84436b42ec42f01779/LICENSE.md",
+      "text": "licenses/texts/shadcn-ui.txt",
+      "sha256": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f",
+      "targets": [
+        "source",
+        "frontend"
+      ],
+      "changes": "Local wrappers, imports, props and styles differ. The references are in ui/ and hooks/ under the New York registry.",
+      "action": "Keep the MIT notice with the corresponding component code and compiled UI."
+    },
+    {
+      "id": "react-hot-toast",
+      "name": "react-hot-toast",
+      "kind": "source",
+      "source": "https://github.com/timolins/react-hot-toast",
+      "revision": "e725d38e0faec05f7b8fb10644b616ef978d2f4d",
+      "upstream": "src/core",
+      "paths": [
+        "frontend/src/components/ui/use-toast.ts"
+      ],
+      "license": "MIT",
+      "holder": "Copyright (c) 2020 Timo Lins",
+      "license_url": "https://github.com/timolins/react-hot-toast/blob/e725d38e0faec05f7b8fb10644b616ef978d2f4d/LICENSE",
+      "text": "licenses/texts/react-hot-toast.txt",
+      "sha256": "48a5d811a3ea66e5a7f6fb93205294f3bac1d6f8c8ff323729a58bc74f11c3c3",
+      "targets": [
+        "source",
+        "frontend"
+      ],
+      "changes": "The New York hook credits react-hot-toast as inspiration. The local hook has its own toast limits and removal delay.",
+      "action": "Retain this additional notice for any shared toast state and timer code."
+    },
+    {
+      "id": "heroicons",
+      "name": "Heroicons 1.0.6 · Exclamation",
+      "kind": "asset",
+      "source": "https://github.com/tailwindlabs/heroicons",
+      "revision": "71b15b9e72e0211c5dbb28fb75f280deedaec28d",
+      "upstream": "optimized/outline/exclamation.svg",
+      "paths": [
+        "frontend/src/components/Auth/RequireAuth.tsx",
+        "frontend/src/components/ErrorBoundary.tsx"
+      ],
+      "license": "MIT",
+      "holder": "Copyright (c) 2020 Refactoring UI Inc.",
+      "license_url": "https://github.com/tailwindlabs/heroicons/blob/71b15b9e72e0211c5dbb28fb75f280deedaec28d/LICENSE",
+      "text": "licenses/texts/heroicons.txt",
+      "sha256": "75523ddd65d9620bea09f84e89d0c373b4205a3708b8a1e9f9598a5438a3e641",
+      "targets": [
+        "source",
+        "frontend"
+      ],
+      "changes": "The outline path is unchanged. The inline SVG uses JSX attributes and local sizing and colours.",
+      "action": "Include the MIT notice with the icon, including in the compiled frontend."
+    },
+    {
+      "id": "alembic-template",
+      "name": "Alembic 1.13.2 · Generic revision template",
+      "kind": "template",
+      "source": "https://github.com/sqlalchemy/alembic",
+      "revision": "c57a5b7b4d88296bbfc73c1dd770a9122bc1002e",
+      "upstream": "alembic/templates/generic/script.py.mako",
+      "paths": [
+        "backend/alembic/script.py.mako",
+        "backend/alembic/versions/0001_initial_schema.py",
+        "backend/alembic/versions/0002_connector_addon.py"
+      ],
+      "license": "MIT",
+      "holder": "Copyright 2009-2024 Michael Bayer.",
+      "license_url": "https://github.com/sqlalchemy/alembic/blob/c57a5b7b4d88296bbfc73c1dd770a9122bc1002e/LICENSE",
+      "text": "licenses/texts/alembic-template.txt",
+      "sha256": "ce19e7ba2b77ca584b82a6792856e138eb30b311c896b076c09a405ee45fbee9",
+      "targets": [
+        "source",
+        "backend"
+      ],
+      "changes": "The template matches the original. The revisions use project-specific metadata, types, schema operations and documentation.",
+      "action": "Retain the MIT notice for the template and any retained scaffolding. The migration logic is outside the scope of this notice."
+    },
+    {
+      "id": "contributor-covenant",
+      "name": "Contributor Covenant 2.1",
+      "kind": "document",
+      "source": "https://github.com/EthicalSource/contributor_covenant",
+      "revision": "48a6b367cbd3e5c50d1ed008a582cd08858db782",
+      "upstream": "content/version/2/1/code_of_conduct.md",
+      "paths": [
+        "CODE_OF_CONDUCT.md"
+      ],
+      "license": "CC-BY-4.0",
+      "holder": "Coraline Ada Ehmke and the Contributor Covenant contributors",
+      "license_url": "https://github.com/EthicalSource/contributor_covenant/blob/48a6b367cbd3e5c50d1ed008a582cd08858db782/LICENSE.md",
+      "text": "licenses/texts/cc-by-4.0.txt",
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+      "targets": [
+        "source"
+      ],
+      "changes": "OpenDRP adapted the examples, reporting channels and enforcement guidance. The original guidelines credit Mozilla’s enforcement ladder.",
+      "action": "Keep the attribution, source, change description and licence link with the adapted code of conduct.",
+      "legalcode": "https://creativecommons.org/licenses/by/4.0/legalcode.txt"
+    }
+  ]
+}

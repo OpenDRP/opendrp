@@ -1,21 +1,36 @@
 #!/usr/bin/env bash
-# Build a candidate only on the CI runner. Retain attestations, never the image.
+# Build once. The release workflow retains the verified graph for transfer.
 set -euo pipefail
 context=$1
 dockerfile=$2
 output=$3
 name=$4
 [[ $name =~ ^[a-z0-9-]+$ ]] || exit 2
-# BuildKit leaves the attestation subject empty for an anonymous OCI output.
-# This name only exists in the file export. There is no registry exporter.
 revision=$(git rev-parse HEAD)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-
-docker buildx build --platform linux/amd64 \
+mkdir "$work/companion"
+python3 .github/source_archive.py "$work/companion/sources.zip"
+# Use a named context containing only the pinned archive. No working files
+# or credentials enter the layer. Normalize mtime for sharing across images.
+touch -d @0 "$work/companion/sources.zip"
+args=()
+if [[ -n ${OPENDRP_VERSION:-} ]]; then
+  [[ $OPENDRP_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+  args+=(--build-arg VITE_API_BASE_URL=/api/v1 --build-arg "VITE_APP_VERSION=$OPENDRP_VERSION")
+fi
+{
+  cat "$dockerfile"
+  printf '\nCOPY --link --chmod=0644 --from=opendrp-source /sources.zip /usr/share/doc/opendrp/sources.zip\n'
+} | docker buildx build --platform linux/amd64 \
   --label "org.opencontainers.image.revision=$revision" \
-  --sbom=true --provenance=mode=max \
+  --label "org.opendrp.image=$name" \
+  --build-context "opendrp-source=$work/companion" \
+  --sbom=true --provenance=mode=max "${args[@]}" \
   --metadata-file "$work/meta.json" \
   --output "type=oci,name=localhost/opendrp/$name,dest=$work/layout,tar=false,compression=gzip" \
-  -f "$dockerfile" "$context"
-python3 "$(dirname "$0")/verify_oci.py" "$work/layout" "$work/meta.json" "$revision" "$output"
+  -f - "$context"
+python3 .github/verify_oci.py "$work/layout" "$work/meta.json" "$revision" "$output" "$name"
+if [[ ${5:-} == retain ]]; then
+  mv "$work/layout" "$output/layout"
+fi

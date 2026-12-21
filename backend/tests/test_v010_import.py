@@ -15,6 +15,45 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 
+@pytest.mark.parametrize("version", ["0.11.0", "0.11.1", "0.11.23", "0.12.0"])
+def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
+    monkeypatch.setattr(m, "__file__", str(tmp_path / "scripts/migrate_v010.py"))
+    source = tmp_path / "backend/app/__init__.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(f'__version__ = "{version}"\n')
+    assert m.target_version() == version
+    monkeypatch.setattr(m, "TARGET_VERSION", version)
+    out = tmp_path / "converted"
+    m.publish(out, b"PGDMPfixture", {}, {})
+    path = next(out.glob("*.manifest"))
+    assert m.read_bundle(path, version, "0002_connector_addon")[0] == b"PGDMPfixture"
+    with pytest.raises(m.Refused):
+        m.read_bundle(path)
+
+
+@pytest.mark.parametrize("version", ["0.10.0", "0.12.1", "0.13.0", "0.11.01", "0.12", "v0.12.0", "0.12.0-rc1"])
+def test_unreviewed_target_is_refused(tmp_path, monkeypatch, version):
+    monkeypatch.setattr(m, "__file__", str(tmp_path / "scripts/migrate_v010.py"))
+    source = tmp_path / "backend/app/__init__.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(f'__version__ = "{version}"\n')
+    with pytest.raises(m.Refused):
+        m.target_version()
+
+
+@pytest.mark.parametrize("declaration", [
+    'version = "0.12.0"', '__version__ = 12', '__version__ =', '__version__ = compute()',
+    '__version__ = "0.12.0"\n__version__ = "0.12.1"',
+])
+def test_invalid_checkout_declaration_is_refused(tmp_path, monkeypatch, declaration):
+    monkeypatch.setattr(m, "__file__", str(tmp_path / "scripts/migrate_v010.py"))
+    source = tmp_path / "backend/app/__init__.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(declaration)
+    with pytest.raises(m.Refused):
+        m.target_version()
+
+
 @pytest.fixture
 def bundle(tmp_path):
     target = tmp_path / "output"
@@ -42,7 +81,8 @@ def test_corruption_before_restore(bundle, file):
 
 @pytest.mark.parametrize(
     "old,new",
-    [("0.10.0", "0.9.0"), (m.OLD, m.NEW), ("version=", "duplicate=1\nversion=")],
+    [("0.10.0", "0.9.0"), ("0.10.0", "0.12.0"), (m.OLD, m.NEW),
+     ("version=", "duplicate=1\nversion="), ("version=", "broken")],
 )
 def test_exact_release_and_format(bundle, old, new):
     bundle.write_text(bundle.read_text().replace(old, new))
