@@ -83,6 +83,9 @@ _INDEX_FILES: Tuple[Path, ...] = (
 #: Documentation roots, mirroring `scripts/check_portable_commands.py`.
 _ROOT_DOCUMENTS: Tuple[str, ...] = (
     "README.md",
+    "LICENSING.md",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses/README.md",
     "CHANGELOG.md",
     "SECURITY.md",
     "CONTRIBUTING.md",

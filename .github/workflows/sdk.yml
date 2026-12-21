@@ -57,5 +57,16 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
           python scripts/release_set.py ci
+          python scripts/check_elv2.py connectors/base/LICENSE sdk/LICENSE
+          python scripts/build_connector_sdk.py --verify sdk
           (cd sdk && sha256sum --check SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "$GITHUB_REF_NAME" --notes "SDK from $VERIFIED_SHA" sdk/SHA256SUMS sdk/*.whl sdk/requirements.txt sdk/test_contract.py
+          version="${GITHUB_REF_NAME#sdk-v}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Connector SDK from $VERIFIED_SHA. Starting with SDK 0.12.0, Askar Dyussekeyev licenses the original SDK code, requirements file and portable tests under Elastic License 2.0 (Elastic-2.0). Download LICENSE with these files. The wheel also contains the full license. Dependencies keep their own terms. Earlier AGPL releases retain their terms. SDK preflight does not grant catalog approval or provider rights." \
+            sdk/SHA256SUMS sdk/LICENSE "sdk/opendrp_connector_sdk-${version}-py3-none-any.whl" \
+            sdk/requirements.txt sdk/test_contract.py
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/received"
+          python scripts/build_connector_sdk.py --verify "$RUNNER_TEMP/received"
+          cmp sdk/SHA256SUMS "$RUNNER_TEMP/received/SHA256SUMS"
+          (cd "$RUNNER_TEMP/received" && sha256sum --check SHA256SUMS)

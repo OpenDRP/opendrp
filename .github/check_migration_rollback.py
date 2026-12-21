@@ -84,6 +84,7 @@ def exercise(candidate, root):
     migrated, files, _ = m.read_bundle(next(target.glob("*.manifest")), m.TARGET_VERSION, m.NEW)
     with m.scratch(migrated) as (cid, password):
         start(cid, password, current, m.TARGET_VERSION)
+        m.require(m.sql(cid, "select version_num from alembic_version") == m.NEW, "Unexpected revision")
         m.verify_closed(cid)
         m.require(
             m.snapshot(cid) == kept and files == {"report.pdf": pdf}, "Import mismatch"
@@ -91,12 +92,13 @@ def exercise(candidate, root):
     original, original_files, _ = m.read_bundle(manifest)
     with m.scratch(original) as (cid, password):
         start(cid, password, previous, "0.10.0")
+        m.require(m.sql(cid, "select version_num from alembic_version") == m.OLD, "Unexpected revision")
         m.require(
             m.snapshot(cid, full=True) == full and original_files == files,
             "Rollback mismatch",
         )
     print(
-        "Verified v0.10.0 import, candidate startup, PDF bytes and independent rollback"
+        f"Verified v0.10.0 import, v{m.TARGET_VERSION} startup, PDF bytes and independent rollback"
     )
 
 

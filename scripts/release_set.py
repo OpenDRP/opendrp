@@ -80,6 +80,14 @@ def promote(prefix: str, version: str, digests: dict[str, str]) -> None:
             print(f"Verified {ref} = {digest}", flush=True)
 
 
+def check_published(images, digests):
+    check_set(images, digests)
+    if set(images) != {"backend", "frontend", "connector-core", "connector-dnstwist"}:
+        raise ValueError("Incomplete release matrix")
+    if digests != json.loads(os.environ["PUBLISHED_DIGESTS"]) or len(set(digests.values())) != len(images):
+        raise ValueError("Digest set differs from the verified candidates")
+
+
 def main(task: str) -> None:
     if task == "ci":
         require_ci(run("git", "rev-parse", "HEAD"))
@@ -87,10 +95,12 @@ def main(task: str) -> None:
     prefix = os.environ["OPENDRP_IMAGE_PREFIX"]
     version = os.environ["OPENDRP_VERSION"]
     images = os.environ["RELEASE_IMAGES"].split()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Invalid version for promotion")
     if task == "prepare":
         files = Path("digests").glob("*.digest")
         digests = {p.stem: p.read_text().strip() for p in files}
-        check_set(images, digests)
+        check_published(images, digests)
         config = json.loads(run("docker", "compose", "--profile", "*", "config", "--format", "json"))
         data = overlay(config, prefix, version, digests)
         Path("scanned.json").write_text(json.dumps(data))
@@ -98,7 +108,7 @@ def main(task: str) -> None:
             print("digests=" + json.dumps(digests, sort_keys=True), file=out)
     elif task == "promote":
         digests = json.loads(os.environ["SCANNED_DIGESTS"])
-        check_set(images, digests)
+        check_published(images, digests)
         promote(prefix, version, digests)
     else:
         raise ValueError("Unknown release operation")

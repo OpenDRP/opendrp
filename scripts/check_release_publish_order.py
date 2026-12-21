@@ -1,285 +1,122 @@
 #!/usr/bin/env python3
-"""Check the scan, digest handoff, full-stack smoke and promotion order."""
-
+"""Reject changes that break the single export, scan and promotion chain."""
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import re
 import sys
-from pathlib import Path
 
 _RELEASE = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
-
-#: The job that builds and publishes the images. The release-notes job is a
-#: different concern and has no tags to create.
-_JOB = "build-and-push"
-
-#: The only suffix a tag pushed before the scan may carry.
-_CANDIDATE = "-candidate"
-
-#: `- name:` / `- uses:` at the indent the job's steps use.
-_STEP_START = re.compile(r"^(?P<indent> *)- +(?P<rest>\S.*)$")
-
-#: The one-shot keys this gate reads. They are all written inline in the
-#: workflow, so a value is the rest of its line.
-_PUSH = re.compile(r"^\s*push: *(?P<value>.+?)\s*$")
-_TAGS = re.compile(r"^\s*tags: *(?P<value>.+?)\s*$")
-_IMAGE_REF = re.compile(r"^\s*image-ref: *(?P<value>.+?)\s*$")
-
-#: A shell push of a tag by hand, and the promotion step itself.
-_DOCKER_PUSH = re.compile(r"\bdocker +push\b")
-_IMAGETOOLS = re.compile(r"\bimagetools +create\b")
-
-
-class Step:
-    """One `- ...` entry of a job's `steps:` list."""
-
-    def __init__(self, line_number: int, lines: list[str]) -> None:
-        self.line_number = line_number
-        self.lines = lines
-
-    @property
-    def text(self) -> str:
-        return "\n".join(self.lines)
-
-    def value(self, pattern: re.Pattern[str]) -> str | None:
-        for line in self.lines:
-            match = pattern.match(line)
-            if match is not None:
-                return match.group("value")
-        return None
-
-    def uses(self) -> str | None:
-        for line in self.lines:
-            match = re.match(r"^\s*(?:- +)?uses: *(?P<value>\S+)", line)
-            if match is not None:
-                return match.group("value")
-        return None
-
-
-def job_body(source: str, job: str) -> list[tuple[int, str]] | None:
-    """The `(1-based line number, text)` of a job's block, `None` if absent."""
-    lines = source.splitlines()
-    start = None
-    for index, line in enumerate(lines):
-        if re.match(rf"^  {re.escape(job)}: *$", line):
-            start = index
-            break
-    if start is None:
-        return None
-    body: list[tuple[int, str]] = []
-    for index in range(start + 1, len(lines)):
-        line = lines[index]
-        # A top-level key (`jobs:`, `on:`) or a line that starts at column 0
-        # ends the file's job section; the next job at two-space indent ends
-        # this one.
-        if line and not line.startswith(" "):
-            break
-        if re.match(r"^  [A-Za-z0-9_-]+: *$", line):
-            break
-        body.append((index + 1, line))
-    return body
-
-
-def steps_of(body: list[tuple[int, str]]) -> list[Step]:
-    """Split a job body into steps, at the dash indent the `steps:` list uses.
-
-    The dash indent is read from the list that follows the `steps:` key, not
-    from the first dash in the job: the matrix above it is a list too, and its
-    dashes sit deeper, so guessing from the first one finds the matrix entries
-    and misses every step.
-    """
-    steps_line = None
-    for index, (_, line) in enumerate(body):
-        if re.match(r"^\s*steps: *$", line):
-            steps_line = index
-            break
-    if steps_line is None:
-        return []
-
-    dash_indent = None
-    for _, line in body[steps_line + 1 :]:
-        match = _STEP_START.match(line)
-        if match is not None:
-            dash_indent = len(match.group("indent"))
-            break
-    if dash_indent is None:
-        return []
-
-    steps: list[Step] = []
-    current: Step | None = None
-    for line_number, line in body[steps_line + 1 :]:
-        match = _STEP_START.match(line)
-        is_start = match is not None and len(match.group("indent")) == dash_indent
-        if is_start:
-            if current is not None:
-                steps.append(current)
-            current = Step(line_number, [line])
-            continue
-        if current is None:
-            continue
-        # A key at or above the dash's own indent closes the step.
-        if line.strip() and len(line) - len(line.lstrip()) <= dash_indent:
-            steps.append(current)
-            current = None
-            continue
-        current.lines.append(line)
-    if current is not None:
-        steps.append(current)
-    return steps
-
-
-def _is_build(step: Step) -> bool:
-    uses = step.uses()
-    return uses is not None and uses.startswith("docker/build-push-action")
-
-
-def _is_scan(step: Step) -> bool:
-    uses = step.uses()
-    return uses is not None and uses.startswith("aquasecurity/trivy-action")
-
-
-def _is_promotion(step: Step) -> bool:
-    return _IMAGETOOLS.search(step.text) is not None
+_SCAN = "${{ fromJSON(needs.publish-candidates.outputs.digests)[matrix.image] }}"
+_PUBLISHED = "PUBLISHED_DIGESTS: ${{ needs.publish-candidates.outputs.digests }}"
+_SCANNED = "SCANNED_DIGESTS: ${{ needs.smoke-published-images.outputs.digests }}"
+_CI = "python scripts/release_set.py ci"
+_ROLLBACK = 'REQUIRE_MIGRATION_PROOF: "1"'
+_JOBS = {
+    "verify-version": None,
+    "build-and-push": "verify-version",
+    "publish-candidates": "[verify-version, build-and-push]",
+    "scan": "publish-candidates",
+    "smoke-published-images": "[verify-version, build-and-push, publish-candidates, scan]",
+    "promote": "[verify-version, publish-candidates, smoke-published-images]",
+    "release": "[verify-version, publish-candidates, smoke-published-images, promote]",
+}
 
 
 def validate_release_order(source: str) -> list[str]:
-    """The build job pushes a candidate, scans a digest, and only then tags."""
-    body = job_body(source, _JOB)
-    if body is None:
-        return [f"the release workflow has no {_JOB} job"]
-
-    steps = steps_of(body)
-    if not steps:
-        return [f"the {_JOB} job has no steps"]
-
-    builds = [index for index, step in enumerate(steps) if _is_build(step)]
-    scans = [index for index, step in enumerate(steps) if _is_scan(step)]
-    promotions = [index for index, step in enumerate(steps) if _is_promotion(step)]
-
-    failures: list[str] = []
-
-    if len(builds) != 1:
-        failures.append(
-            f"the {_JOB} job must contain exactly one docker/build-push-action "
-            f"step, found {len(builds)}: a second build is a second artifact, and "
-            "the scan would not be the one the release tags name"
-        )
-    if len(scans) != 1:
-        failures.append(
-            f"the {_JOB} job must contain exactly one aquasecurity/trivy-action "
-            f"step, found {len(scans)}"
-        )
-    split = job_body(source, "promote") is not None
-    if split:
-        checks = {
-            "verify-version": ("python scripts/release_set.py ci",),
-            "build-and-push": ("needs: verify-version", "name: scanned-", "steps.build.outputs.digest"),
-            "smoke-published-images": (
-                "needs: [verify-version, build-and-push]", "pattern: scanned-*",
-                "python scripts/release_set.py prepare", "docker-compose.yml:scanned.json",
-                "--no-build --pull never", "/api/v1/ready",
-            ),
-            "promote": (
-                "needs: [verify-version, smoke-published-images]", "needs.smoke-published-images.outputs.digests",
-                "python scripts/release_set.py ci", "python scripts/release_set.py promote",
-            ),
-            "release": ("needs: [verify-version, promote]",),
-        }
-        for name, required in checks.items():
-            text = "\n".join(line for _, line in job_body(source, name) or [] if not line.lstrip().startswith("#"))
-            for fragment in required:
-                if fragment not in text:
-                    failures.append(f"{name}: missing {fragment}")
-            if name != "promote" and "release_set.py promote" in text:
-                failures.append(f"{name}: premature promotion")
-            if _DOCKER_PUSH.search(text) or _IMAGETOOLS.search(text):
-                failures.append(f"{name}: unexpected direct publication")
-        if len(scans) == 1 and not any("name: scanned-" in step.text for step in steps[scans[0] + 1:]):
-            failures.append("digest handoff must follow the scan")
-    elif not promotions:
-        failures.append(
-            "no step promotes the scanned digest to the release tags "
-            "(docker buildx imagetools create)"
-        )
-
-    if len(builds) == 1:
-        build = steps[builds[0]]
-        push = (build.value(_PUSH) or "").strip().strip("\"'").lower()
-        if push != "true":
-            failures.append(
-                f"line {build.line_number}: the build does not push (`push: "
-                f"{push or 'unset'}`), so it produces no digest for the scan to "
-                "name and the release tags would have to come from a build the "
-                "scan never saw"
-            )
-        tags = build.value(_TAGS)
-        if tags is None:
-            failures.append(
-                f"line {build.line_number}: the build sets no tags, so there is "
-                "no candidate tag for the scan to read"
-            )
-        else:
-            for tag in tags.split(","):
-                tag = tag.strip()
-                if not tag:
-                    continue
-                if not tag.endswith(_CANDIDATE):
-                    failures.append(
-                        f"line {build.line_number}: the build pushes {tag!r}, "
-                        f"which is not a {_CANDIDATE} tag: a release tag must "
-                        "not exist before the scan"
-                    )
-
-    if len(scans) == len(builds) == 1 and scans[0] <= builds[0]:
-        failures.append("scan must follow the build")
-    scan_index = scans[0] if len(scans) == 1 else None
-    if scan_index is not None:
-        scan = steps[scan_index]
-        image_ref = scan.value(_IMAGE_REF) or ""
-        if "@" not in image_ref or "digest" not in image_ref:
-            failures.append(
-                f"line {scan.line_number}: the scan reads {image_ref or 'no image'!r} "
-                "rather than a digest: a tag can move between the scan and the "
-                "promotion, a digest cannot"
-            )
-
-    # Only meaningful with a scan to be "before": without one, the failure above
-    # already says the job has no gate, and calling the promotion early would
-    # point at a line that is not the problem.
-    if scan_index is not None:
-        for step in steps[:scan_index]:
-            if _is_promotion(step):
-                failures.append(
-                    f"line {step.line_number}: the release tags are created before "
-                    "the scan, so a failed scan still publishes"
-                )
-            elif _DOCKER_PUSH.search(step.text):
-                failures.append(
-                    f"line {step.line_number}: a docker push runs before the scan, "
-                    "so it can publish an image the scan has not read"
-                )
-
-    for index in promotions:
-        step = steps[index]
-        if scan_index is not None and index < scan_index:
-            continue  # already reported above, once
-        if "needs.verify-version.outputs.version" not in step.text:
-            failures.append(
-                f"line {step.line_number}: the promotion does not create the "
-                "release tag for this version"
-            )
-        if "latest" not in step.text:
-            failures.append(
-                f"line {step.line_number}: the promotion does not create the "
-                "`latest` tag, which Compose resolves by default"
-            )
-        if "@" not in step.text or "digest" not in step.text.lower():
-            failures.append(
-                f"line {step.line_number}: the promotion does not copy the "
-                "scanned digest, so what is tagged is not what was scanned"
-            )
-
+    """Require the reviewed job graph and exact digest handoffs in block YAML."""
+    failures = []
+    text = "\n".join(line.rstrip() for line in source.splitlines()
+                     if line.strip() and not line.lstrip().startswith("#"))
+    if text.count("\njobs:\n") != 1:
+        return ["Expected one release jobs map"]
+    header, jobs = text.split("\njobs:\n")
+    if "pull_request" in header or "packages:" in header or "contents: write" in header:
+        failures.append("Unexpected release trigger or default permissions")
+    names = re.findall(r"^  ([\w-]+):$", jobs, re.M)
+    if sorted(names) != sorted(_JOBS):
+        return ["Unexpected or missing release jobs"]
+    blocks = dict(zip(names, re.split(r"^  [\w-]+:$", jobs, flags=re.M)[1:]))
+    forbidden = (r"docker/(?:build-push|bake)-action|docker\s+(?:image\s+)?push\b|imagetools\s+create"
+                 r"|regctl\s+image\s+copy|(?:--push|type=registry)\b|:latest\b|docker\s+build"
+                 r"|\|\||--build\b|continue-on-error:|push:\s*true|: +(?:false|true) *&&")
+    for job, needs in _JOBS.items():
+        block = blocks[job]
+        if re.findall(r"^    needs: (.*)$", block, re.M) != ([needs] if needs else []):
+            failures.append(f"{job}: wrong prerequisites")
+        if re.search(forbidden, re.sub(r"^ +ref: .*", "", block, flags=re.M)):
+            failures.append(f"{job}: unexpected build, direct publication or bypass")
+        if block.count("packages: write") != int(job in {"publish-candidates", "promote"}):
+            failures.append(f"{job}: wrong registry permissions")
+        if block.count("contents: write") != int(job == "release"):
+            failures.append(f"{job}: wrong release permissions")
+        conditions = re.findall(r"^\s*(?:- )?if: (.*)$", block, re.M)
+        if conditions != (["failure()", "always()"] if job == "smoke-published-images" else []):
+            failures.append(f"{job}: conditional gate")
+        if job != "scan" and job != "verify-version" and 'test "$(git rev-parse HEAD)"' not in block:
+            failures.append(f"{job}: missing checkout identity check")
+        if job in ("verify-version", "publish-candidates") and block.count(_ROLLBACK) != 1:
+            failures.append(f"{job}: missing migration proof")
+    if blocks["smoke-published-images"].count("--no-build --pull never") != 2:
+        failures.append("Both smoke launches must use only the scanned images")
+    if blocks["build-and-push"].count("uses: actions/upload-artifact@") != 1:
+        failures.append("Expected exactly one verified artifact per matrix entry")
+    for job, count in (("build-and-push", 2), ("publish-candidates", 3), ("scan", 1), ("promote", 2)):
+        block = blocks[job]
+        if len(re.findall(r"^\s+(?:- )?run:", block, re.M)) != count:
+            failures.append(f"{job}: unexpected shell step")
+    for job, command in (
+        ("publish-candidates", "python .github/delivery.py publish"),
+        ("promote", "python scripts/release_set.py promote"),
+        ("smoke-published-images", "run: python .github/delivery.py smoke"),
+        ("release", "python .github/delivery.py manifest"),
+    ):
+        if [line.strip() for line in blocks[job].splitlines() if command in line] != [command]:
+            failures.append(f"{job}: missing or modified gate command")
+    requirements = {
+        "verify-version": [_CI, "python scripts/check_version_consistency.py"],
+        "build-and-push": [
+            'run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" '
+            '"$RUNNER_TEMP/export" "${{ matrix.image }}" retain',
+            "name: oci-${{ matrix.image }}", "path: ${{ runner.temp }}/export/",
+        ],
+        "publish-candidates": [
+            "pattern: oci-*", "path: ${{ runner.temp }}/sets", "bash .github/install_regctl.sh",
+            _ROLLBACK, _CI + "\n          python .github/delivery.py publish",
+        ],
+        "scan": [
+            "image: [backend, frontend, connector-core, connector-dnstwist]",
+            "uses: aquasecurity/trivy-action@", "image-ref: ${{ needs.publish-candidates.outputs.prefix }}/"
+            "${{ matrix.image }}@" + _SCAN, 'exit-code: "1"', "severity: HIGH,CRITICAL",
+            "DIGEST: " + _SCAN, '''"$DIGEST" > "${{ matrix.image }}.digest"''',
+            "name: scanned-${{ matrix.image }}", "path: ${{ matrix.image }}.digest",
+        ],
+        "smoke-published-images": [
+            "pattern: scanned-*", _PUBLISHED, "python scripts/release_set.py prepare",
+            "docker-compose.yml:scanned.json", "SCANNED_DIGESTS: ${{ steps.prepare.outputs.digests }}",
+            "run: python .github/delivery.py smoke", "docker pull", "docker compose up",
+            "--no-build --pull never", "connector-core connector-phishing-dnstwist",
+        ],
+        "promote": [_PUBLISHED, _SCANNED, "REQUIRE_MIGRATION_PROOF=1 " + _CI,
+                    "python scripts/release_set.py promote"],
+        "release": [_SCANNED, _PUBLISHED, "python .github/delivery.py manifest",
+                    "sha256sum --check SHA256SUMS", "gh release create", "--verify-tag image-delivery.json SHA256SUMS"],
+    }
+    for job, fragments in requirements.items():
+        remaining = blocks[job]
+        for fragment in fragments:
+            if fragment not in remaining:
+                failures.append(f"{job}: missing or out of order: {fragment}")
+                break
+            remaining = remaining.split(fragment, 1)[1]
+    for marker in (".github/build_candidate.sh", "aquasecurity/trivy-action@", "image-ref:",
+                   "delivery.py publish", "delivery.py smoke", "release_set.py prepare",
+                   "release_set.py promote", "gh release create"):
+        if jobs.count(marker) != 1:
+            failures.append(f"Expected exactly one {marker}")
+    if "docker/login-action" in blocks["build-and-push"]:
+        failures.append("Local export must not log in to the registry")
     return failures
 
 

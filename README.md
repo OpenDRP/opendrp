@@ -4,6 +4,10 @@
 
 OpenDRP is a self-hosted Digital Risk Protection platform for one organization. It monitors domain variations, DNS records and TLS certificates, generates PDF reports, sends configured alerts and records activity in an audit trail. Optional packages extend coverage.
 
+> **Source-available under Elastic License 2.0.** This tree uses ELv2 for the
+> [covered parts](LICENSING.md). The first stable platform release planned under
+> these terms is v0.12.0. Earlier AGPL releases keep their terms. See [License](#license).
+
 The platform uses a **core + connector** architecture. The FastAPI core owns application state, authorization, validation, jobs, ingestion, deduplication, alerts, scheduling, audit logs, and the web API. External data sources run in independent connector containers and communicate with the core over HTTP.
 
 ## Contents
@@ -238,7 +242,14 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-This checkout declares `0.11.1`. For a local source build set `OPENDRP_VERSION=0.11.1` and build the images from this checkout. Use a published version when pulling images. Production requires a pinned version.
+For a new local build of this 0.12.0 candidate, set `OPENDRP_VERSION=0.12.0`
+and `OPENDRP_IMAGE_PREFIX=local/opendrp`. Pull only published versions. Pin the
+version in production. Pulling `latest` can change the code and its licence
+without a corresponding change in your configuration.
+
+Before upgrading v0.11.1, review the [licence scope](LICENSING.md) and the
+[upgrade and rollback procedure](docs/upgrading.md). For v0.10.0, use the
+[offline import](docs/upgrading.md#moving-from-v0100-to-v0110) into a clean installation.
 
 The public health endpoint is:
 
@@ -786,7 +797,7 @@ Two things are worth knowing before you open it:
 
 Runtime dependencies live in `backend/requirements.txt` and are the only ones installed into the production image. Test, lint and type-check tooling lives in `backend/requirements-dev.txt`; the local Compose stack installs it via the `INSTALL_DEV_REQUIREMENTS` build argument so `make test-backend` keeps working, while a production build omits it.
 
-CI runs a `security` job that fails on known vulnerabilities in the shipped dependency sets (`pip-audit` for the backend runtime requirements and for every connector's hash-locked `requirements.txt`, `npm audit --omit=dev` for the frontend) and reviews newly introduced dependencies on pull requests. Dependabot keeps pip, npm, Docker and GitHub Actions pins current, grouping patch and minor updates per ecosystem and leaving major bumps for a deliberate migration — GitHub Actions majors are the exception, since an action bump is usually a one-line change and arrives in the group.
+CI runs a `security` job that fails on known vulnerabilities in the shipped dependency sets (`pip-audit` for the backend runtime requirements and for every connector's hash-locked `requirements.txt`, `npm audit --omit=dev` for the frontend) and reviews newly introduced dependencies on pull requests. Dependabot flags available updates to pip, npm, Docker and GitHub Actions pins. The maintainer evaluates those updates and prepares and tests dependency changes independently.
 
 What exactly is pinned — the hash-locked Python manifests, the `npm ci` lockfile,
 and the base image tags that are deliberately left floating — is written down once,
@@ -905,7 +916,7 @@ to.
 - [docs/source-intelligence.md](docs/source-intelligence.md) — the passive-intelligence workers: setup, accounts, quotas and limits;
 - [docs/db.sql](docs/db.sql) — reference schema;
 - [connectors/README.md](connectors/README.md) — writing a connector;
-- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, what a change should contain, security rules;
+- [Feedback and development](CONTRIBUTING.md) — suggestions, reproducible bug reports, local setup and maintenance. We currently do not accept external patches to code, documentation or artwork.
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release;
 - [SECURITY.md](SECURITY.md) — vulnerability disclosure policy.
 
@@ -928,7 +939,30 @@ issue for a suspected vulnerability.
 
 ## License
 
-OpenDRP is licensed under the **GNU Affero General Public License v3.0** — see
-[LICENSE](LICENSE). The AGPL's network clause applies: if you run a modified
-version of this platform as a network service, you must offer its source to the
-users of that service.
+The [Elastic License 2.0](LICENSE) governs the [covered parts of this tree](LICENSING.md).
+The following is a summary. The licence text controls. See also the
+[third-party notices](THIRD_PARTY_NOTICES.md).
+
+You can self-host OpenDRP free of charge, including for internal commercial
+use. You can copy, modify and distribute it subject to the licence.
+
+- Do not offer a hosted or managed service that gives third parties access to
+  any substantial set of OpenDRP features or functionality, even for free.
+- If licence-key functionality is present, do not move, change, disable or
+  bypass it, or remove or hide any functionality it protects.
+- Keep the licensor's licensing, copyright and other notices intact and visible.
+  Applicable law governs use of the licensor's trademarks.
+- Give everyone who receives a copy of any part from you a copy of the licence.
+  Include a prominent notice in modified copies stating that you changed them.
+
+**Analyst reports.** An analyst can run OpenDRP internally and send a client
+a report without giving the client access to the platform. Check the rights
+to use and share the underlying data and report contents.
+
+**Client portal.** A service that lets clients run scans, explore findings
+and manage monitoring through a portal exposes substantial functionality.
+That use requires separate permission or another legal basis.
+
+Copies received under the AGPL retain those terms while you comply with them.
+See the [platform v0.11.1 licence](https://github.com/OpenDRP/opendrp/blob/v0.11.1/LICENSE)
+and the [separate SDK history](LICENSING.md#release-history).

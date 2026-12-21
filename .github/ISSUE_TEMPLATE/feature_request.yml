@@ -5,10 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        The most useful feature requests describe the **operator problem** rather
-        than a specific implementation. This platform is deliberately small and
-        self-hosted, so "what would this let you stop doing by hand?" is the part
-        that gets read first.
+        Describe the **operator problem** and what you want to achieve.
+        We currently do not accept external patches to code, documentation or
+        artwork. Leave out secrets, personal data and customer details.
+        Report suspected vulnerabilities [privately](https://github.com/OpenDRP/opendrp/security/advisories/new).
   - type: textarea
     id: problem
     attributes:
@@ -20,7 +20,7 @@ body:
     id: proposal
     attributes:
       label: What you would like to see
-      description: A sketch is enough. If it changes a documented interface, say so.
+      description: Describe the outcome in words. If it changes a documented interface, say so.
     validations:
       required: true
   - type: dropdown

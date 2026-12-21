@@ -1,4 +1,8 @@
-"""Portable SDK suite. Run with unittest discovery against the installed wheel."""
+"""Portable SDK suite. Run with unittest discovery against the installed wheel.
+
+OpenDRP test code is under Elastic-2.0. See LICENSE in the same SDK release.
+Third-party packages retain their own licenses.
+"""
 
 import json
 import unittest
@@ -6,6 +10,7 @@ from datetime import date
 
 import httpx
 from opendrp_connector import ConnectorBase, __version__
+from opendrp_connector.base import SDK_VERSION
 from opendrp_connector.contract import (
     Permissions,
     PreflightError,
@@ -44,7 +49,7 @@ def candidate(**changes):
     return manifest | changes
 
 
-def check(manifest, platform="0.11.0", grants=None, approved=None):
+def check(manifest, platform="0.12.0", grants=None, approved=None):
     digest = fingerprint(manifest)
     preflight(
         manifest,
@@ -57,12 +62,18 @@ def check(manifest, platform="0.11.0", grants=None, approved=None):
 
 class ManifestPreflight(unittest.TestCase):
     def test_only_supported_tuple(self):
+        self.assertEqual((__version__, SDK_VERSION), ("0.12.0", "0.12.0"))
         check(candidate())
         check(candidate(access="built-in"))
-        with self.assertRaises(PreflightError):
-            check(candidate(), platform="0.10.0")
+        for platform in ["0.10.0", "0.11.0", "0.11.1", "0.12.1"]:
+            with self.subTest(platform=platform), self.assertRaises(PreflightError):
+                check(candidate(), platform=platform)
         for change in [
             {"sdk": "0.10.0"},
+            {"sdk": "0.11.1"},
+            {"sdk": "0.11.2"},
+            {"sdk": "0.12.1"},
+            {"protocol": 2.0},
             {"protocol": 1},
             {"protocol": 3},
             {"schema": True},
@@ -78,6 +89,21 @@ class ManifestPreflight(unittest.TestCase):
         ]:
             with self.subTest(change=change), self.assertRaises(PreflightError):
                 check(candidate(**change))
+
+    def test_package_release_requires_new_approval(self):
+        for package in ("hibp", "urlhaus", "openphish", "ransomware-live"):
+            with self.subTest(package=package):
+                current = candidate(package=package, version="0.2.0")
+                check(current)
+                for version in ("0.1.0", "0.1.1", "0.1.99"):
+                    old = candidate(package=package, version=version)
+                    with self.assertRaisesRegex(PreflightError, r"Packages in the 0\.1\.x line cannot run on this platform"):
+                        check(old)
+                    with self.assertRaisesRegex(PreflightError, "transfer"):
+                        check(current, grants=Permissions(fingerprint(old)))
+                for changes in ({"version": "0.2.1"}, {"image_digest": "sha256:" + "b" * 64}):
+                    with self.assertRaisesRegex(PreflightError, "trusted"):
+                        check(current | changes, approved=fingerprint(current))
 
     def test_upgrade_keeps_installed_release_on_failure(self):
         active = candidate()
@@ -125,6 +151,7 @@ class Wire(unittest.IsolatedAsyncioTestCase):
             body = json.loads(request.content or b"{}")
             job = {"job_id": "sample", "lease_token": "lease"}
             if path == "register":
+                self.assertEqual(body["info"]["version"], SDK_VERSION)
                 self.assertEqual(
                     (body["api_version"], body["protocol_version"]), (__version__, 2)
                 )

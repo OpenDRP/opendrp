@@ -15,7 +15,10 @@ import time
 
 # setup.py is intentionally usable without installing the backend or SDK.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from app import addons as policy  # noqa: E402
+try:
+    from app import addons as policy
+finally:
+    sys.path.pop(0)
 
 Refused = policy.Refused
 SERVICE = policy.SERVICE
@@ -185,6 +188,17 @@ def save_export(home, data):
         tmp.unlink(missing_ok=True)
 
 
+def approval_for(record, snapshot_sha256=None):
+    fp = policy.fingerprint(record)
+    approval = {
+        "account_ready": True, "image_digest": record["image_digest"],
+        "approved_digest": fp, "platform": policy.CATALOG_PLATFORM, "consent": fp, "entitlement": fp,
+    }
+    if record["package"] in policy.FEEDS:
+        approval["snapshot_sha256"] = snapshot_sha256
+    return approval
+
+
 class Host:
     def __init__(self, root, slug=policy.PACKAGE):
         if slug not in policy.CATALOG:
@@ -193,6 +207,34 @@ class Host:
         self.slug = slug
         self.service = "addon-" + slug
         self.home = root / private_folder(slug)
+
+    def check_upgrade(self, service):
+        """Check an existing worker without selecting, renewing or activating it."""
+        if self.home.is_symlink() or self.home.resolve() != self.home.absolute():
+            raise Refused("Unsafe package directory")
+        entry = read(self.home / "selection.json")["entry"]
+        record = policy.validate(entry)
+        contract = (entry["platform"], record["sdk"], record["schema"], record["protocol"])
+        if (entry["package"] != self.slug or contract != (policy.CATALOG_PLATFORM, "0.12.0", 1, 2)
+                or policy.policy_error(record) or compose_file(entry)["services"][self.service] != service):
+            raise Refused("Unverified package or overlay")
+        fp = policy.fingerprint(record)
+        runtime = self.home / "runtime.json"
+        if runtime.is_symlink() or not runtime.is_file() or not runtime.stat().st_size:
+            raise Refused("Missing package runtime")
+        snapshot_hash = None
+        if self.slug in policy.FEEDS:
+            source = self.home / "snapshot"
+            if source.is_symlink() or not source.is_file() or not 0 < source.stat().st_size <= 4 * 1024**2:
+                raise Refused("Invalid snapshot")
+            snapshot_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected = approval_for(record, snapshot_hash)
+        if policy.fingerprint(read(self.home / "approval.json")) != policy.fingerprint(expected):
+            raise Refused("Package approvals changed")
+        status = self.bridge("status")
+        if (status["state"] != "running" or status["enabled"] is not True or status["approved"] is not True
+                or status.get("reason") or status["fingerprint"] != fp or policy.fingerprint(status["record"]) != fp):
+            raise Refused("Package state differs from the approved selection")
 
     def update_overlay(self, entry):
         path = self.root / OVERLAY
@@ -250,11 +292,7 @@ class Host:
         if not status["can_activate"] or status["fingerprint"] != fp:
             raise Refused(status["reason"] or "Review the installed release")
         response = self.bridge("activate", fingerprint=fp, grant=cfg["grant"])
-        write(self.home / "approval.json", {
-            "account_ready": True, "image_digest": record["image_digest"],
-            **({"snapshot_sha256": cfg["snapshot_sha256"]} if self.slug in policy.FEEDS else {}),
-            "approved_digest": fp, "platform": policy.CATALOG_PLATFORM, "consent": fp, "entitlement": fp,
-        }, mounted=True)
+        write(self.home / "approval.json", approval_for(record, cfg.get("snapshot_sha256")), mounted=True)
         write(self.home / "runtime.json", {"key": cfg.get("key"), "token": response["token"]}, mounted=True)
         self.update_overlay(entry)
         self.compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
@@ -289,6 +327,8 @@ class Host:
                     for slug, meta in policy.CATALOG.items() if not args.package or args.package == slug}
         if self.slug not in policy.INSTALLABLE:
             raise Refused(policy.preview(self.slug)["basis"])
+        if pending.is_symlink():
+            raise Refused("Invalid pending operation file")
         if action == "recover":
             if not pending.exists():
                 return {"recovery": "No interrupted action"}
@@ -299,7 +339,13 @@ class Host:
         old = saved.get("entry")
         if old and old["package"] != self.slug:
             raise Refused("Wrong local selection")
-        identity = policy.fingerprint(policy.validate(old)) if old else None
+        try:
+            identity = policy.fingerprint(policy.validate(old)) if old else None
+        except Refused as exc:
+            raise Refused(
+                "Unsupported selection. Use connectors disable and connectors remove "
+                "on the previous installation before upgrading"
+            ) from exc
         if action == "status":
             return {**self.bridge("status"), "selected": identity, "recovery_required": pending.exists()}
         if pending.exists():

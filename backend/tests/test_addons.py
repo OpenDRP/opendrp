@@ -18,7 +18,7 @@ spec.loader.exec_module(cli)
 URL = "/api/v1/connectors/addons"
 
 
-def release(version="0.1.0", digit="1"):
+def release(version="0.2.0", digit="1"):
     digest = "sha256:" + digit * 64
     return {
         "package": "hibp", "platform": policy.CATALOG_PLATFORM, "schema": 1, "settings": ["HIBP_API_KEY"],
@@ -52,9 +52,66 @@ def test_unreviewed_terms(field):
 
 
 def test_catalog_contract_is_independent_of_the_application_patch():
-    assert policy.CATALOG_PLATFORM == "0.11.0"
-    entry = release(version="0.1.1")
-    assert policy.validate(entry)["version"] == "0.1.1"
+    assert policy.CATALOG_PLATFORM == "0.12.0"
+    assert len(policy.CATALOG) == 17
+    assert sum(len(d["functions"]) for d in policy.CATALOG.values()) == 22
+    assert {(d["platform"], d["sdk"], d["schema"], d["protocol"]) for d in policy.CATALOG.values()} == {
+        ("0.12.0", "0.12.0", 1, 2)
+    }
+    assert set(policy.INSTALLABLE) == {"hibp", "urlhaus", "openphish", "ransomware-live"}
+    assert {k: len(d["plans"]) for k, d in policy.OPTIONAL.items() if d["plans"]} == {
+        "ctlogs": 2, "hudsonrock": 2, "search": 3, "virustotal": 2,
+    }
+    for slug, descriptor in policy.CATALOG.items():
+        if slug in policy.INSTALLABLE:
+            assert descriptor["version"] == "0.2.0"
+        else:
+            assert all(f["commercial"] == "unverified" for f in descriptor["functions"])
+            with pytest.raises(policy.Refused):
+                policy.validate({**release(), "package": slug})
+
+
+@pytest.mark.parametrize("slug", policy.INSTALLABLE)
+@pytest.mark.parametrize("version", ["0.1.0", "0.1.1", "0.1.99", "0.2.1", "0.3.0", "1.0.0"])
+def test_self_consistent_version_is_not_catalog_authority(slug, version):
+    entry = release() if slug == "hibp" else feed_release(slug)
+    record = entry["records"][policy.NAMES[slug]]
+    assert record["sdk"] == "0.12.0"
+    entry["version"] = record["version"] = version
+    with pytest.raises(policy.Refused):
+        policy.validate(entry)
+
+
+def test_replacement_digest_does_not_inherit_trust(tmp_path):
+    original, replacement = release(), release(digit="2")
+    path = tmp_path / "catalog.json"
+    cli.write(path, original)
+    trusted = hashlib.sha256(path.read_bytes()).hexdigest()
+    cli.write(path, replacement)
+    with pytest.raises(cli.Refused, match="checksum"):
+        cli.fragment(path, trusted)
+    with pytest.raises(policy.Refused, match="evidence"):
+        policy.validate({**replacement, "evidence": original["evidence"]})
+
+
+@pytest.mark.parametrize("slug", policy.INSTALLABLE)
+def test_reviewed_images_require_current_sdk(slug, tmp_path):
+    def read_fragment(value):
+        path = tmp_path / "catalog.json"
+        data = json.dumps(value).encode()
+        path.write_bytes(data)
+        return cli.fragment(path, hashlib.sha256(data).hexdigest())
+
+    entry = release() if slug == "hibp" else feed_release(slug)
+    record = policy.validate(entry)
+    assert record["sdk"] == "0.12.0"
+    assert read_fragment(entry) == entry
+    for change in ({"sdk": "0.11.1"}, {"sdk": "0.11.2"}, {"protocol": 3}, {"schema": 2}):
+        altered = {**entry, "records": {policy.NAMES[slug]: {**record, **change}}}
+        with pytest.raises(policy.Refused):
+            policy.validate(altered)
+        with pytest.raises(cli.Refused):
+            read_fragment(altered)
 
 
 def test_closed_compose():
@@ -104,7 +161,7 @@ def command(host, action, entry=None, **kw):
     return host.execute(SimpleNamespace(**opts))
 
 
-def test_install_update_rollback_interrupt_and_remove(tmp_path):
+def test_install_update_rollback_interrupt_and_remove(tmp_path, monkeypatch):
     host = FakeHost(tmp_path)
     env = tmp_path / ".env"
     env.write_text("COMPOSE_PROFILES=backup\n")
@@ -116,7 +173,20 @@ def test_install_update_rollback_interrupt_and_remove(tmp_path):
         command(host, "install")
         assert not command(host, "install")["changed"]
         before = cli.read(host.home / "selection.json")
-        updated = release("0.2.0", "3")
+        updated = release("0.2.1", "3")
+        with pytest.raises(policy.Refused):
+            command(host, "update", updated)
+        assert cli.read(host.home / "selection.json") == before
+
+        # Exercise the transaction with a synthetic second reviewed release.
+        validate = policy.validate
+
+        def reviewed_pair(entry):
+            if entry == updated:
+                return updated["records"][policy.NAME]
+            return validate(entry)
+
+        monkeypatch.setattr(policy, "validate", reviewed_pair)
         host.fail = True
         with pytest.raises(policy.Refused):
             command(host, "update", updated)
@@ -134,6 +204,27 @@ def test_install_update_rollback_interrupt_and_remove(tmp_path):
         assert cli.read(host.home / "verified.json")["key"] == "retained"
         command(host, "install")
         assert env.read_text() == "COMPOSE_PROFILES=backup\n"
+
+
+@pytest.mark.parametrize("action", ["activate", "update", "rollback", "recover"])
+def test_legacy_selection_cannot_start_or_restore_a_worker(tmp_path, action):
+    host = cli.Host(tmp_path)
+    host.home.mkdir(mode=0o700)
+    old = release("0.1.1")
+    old["platform"] = "0.11.0"
+    old["records"][policy.NAME]["sdk"] = "0.11.1"
+    cli.write(host.home / "selection.json", {"entry": old})
+    if action == "recover":
+        cli.write(host.home / "pending.json", {"entry": old})
+    before = {p: p.read_bytes() for p in host.home.iterdir()}
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("The legacy selection must fail before contacting the platform or Docker")
+
+    host.bridge = host.docker = unexpected
+    with pytest.raises(cli.Refused):
+        command(host, action)
+    assert {p: p.read_bytes() for p in host.home.iterdir()} == before
 
 
 def test_verification_is_bound_to_key_account_and_record(tmp_path):
@@ -167,16 +258,21 @@ async def test_viewer_and_admin(client, db_session, auth_headers_admin, auth_hea
     conn, acct = await registry(db_session)
     preview = (await client.get(URL, headers=auth_headers_viewer)).json()
     assert preview["state"] == "not_installed" and preview["fingerprint"] is None
-    await addons.change(db_session, "select", {"entry": release("0.1.1")})
+    with pytest.raises(policy.Refused):
+        await addons.change(db_session, "select", {"entry": release("0.1.1")})
+    await addons.change(db_session, "select", {"entry": release()})
     status = (await client.get(URL, headers=auth_headers_admin)).json()
     assert status["state"] == "unconfigured" and not status["can_activate"]
-    assert status["record"]["version"] == "0.1.1" and status["fingerprint"]
+    assert status["record"]["version"] == "0.2.0" and status["fingerprint"]
     for method, suffix, body in [
         ("patch", f"/{conn.id}/status", {"status": "enabled"}),
         ("post", f"/{conn.id}/token", {}),
     ]:
         response = await client.request(method, "/api/v1/connectors" + suffix, headers=auth_headers_admin, json=body)
         assert response.status_code == 400
+    old = {**status["record"], "version": "0.1.1", "sdk": "0.11.1"}
+    with pytest.raises(policy.Refused, match="Selection changed"):
+        await addons.change(db_session, "consent", {"fingerprint": policy.fingerprint(old)})
     consent = {"allow": True, "fingerprint": status["fingerprint"]}
     path = URL + "/hibp/consent"
     assert (await client.put(path, json=consent, headers=auth_headers_viewer)).status_code == 403
@@ -191,6 +287,19 @@ async def test_viewer_and_admin(client, db_session, auth_headers_admin, auth_hea
     token = (await addons.change(db_session, "activate", data))["token"]
     assert token not in (await client.get(URL, headers=auth_headers_viewer)).text
     assert (await client.get(URL, headers=auth_headers_admin)).json()["state"] == "offline"
+    registration = {
+        "name": policy.NAME, "connector_type": "breaches", "default_job_type": "breaches.hibp",
+        "api_version": "0.12.0", "protocol_version": 2, "info": {"version": "0.12.0"},
+    }
+    register = "/api/v1/connectors/register"
+    headers = {"X-Connector-Token": token}
+    for change in ({"api_version": "0.11.1"}, {"info": {"version": "0.11.1"}}):
+        refused = await client.post(register, headers=headers, json={**registration, **change})
+        assert refused.status_code == 400
+        assert "approved package" in refused.text
+    accepted = await client.post(register, headers=headers, json=registration)
+    assert accepted.status_code == 200
+    assert accepted.json()["api_version"] == "0.12.0"
     conn.last_seen_at = datetime.now(timezone.utc)
     conn.readiness = {"credentials_configured": True, "capabilities": ["domain"]}
     assert policy.describe(conn, acct)["state"] == "running"

@@ -425,6 +425,10 @@ jobs:
         run: npm run test:coverage -- --maxWorkers=2
       - name: Typecheck and build frontend
         run: npm run build
+      - name: Check the built browser license resources
+        run: |
+          python3 ../.github/check_dist.py dist
+          cd .. && python3 scripts/check_frontend_spa.py
 
   release-image-coverage:
     runs-on: ubuntu-latest
@@ -644,6 +648,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fail if ignore rules exclude source files
         run: python3 scripts/check_tracked_sources.py .
+      - name: Check source notices and image inventories
+        run: |
+          python3 scripts/check_elv2.py backend/distribution/LICENSE connectors/base/LICENSE
+          python3 scripts/check_licenses.py --source
+          python3 backend/distribution/bundle.py
       # The same gate also compares the resource table in docs/configuration.md
       # against the limits this file sets, row by row: the table told an operator
       # that PostgreSQL had 1 GB when Compose gave it 1.5, and listed eight
@@ -850,6 +859,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python scripts/build_connector_sdk.py "$RUNNER_TEMP/sdk"
+      - name: Verify the portable SDK and standalone texts
+        run: |
+          python scripts/build_connector_sdk.py --verify "$RUNNER_TEMP/sdk"
+          (cd "$RUNNER_TEMP/sdk" && sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: connector-sdk
@@ -859,7 +872,7 @@ jobs:
 
   candidate-images:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -882,6 +895,9 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Verify candidate layers, SBOM and provenance without pushing
         run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" "$RUNNER_TEMP/evidence" "${{ matrix.image }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -905,6 +921,7 @@ jobs:
           import json, os
           results = json.loads(os.environ["RESULTS"])
           failed = {job: data["result"] for job, data in results.items() if data["result"] != "success"}
-          if not results or failed:
-              raise SystemExit(f"Missing or unsuccessful CI jobs: {failed}")
+          expected = set("candidate-images connector-sdk backend-static backend-tests backend production-integration migration-rollback upgrade frontend release-image-coverage compose e2e repo-hygiene secrets codeql security".split())
+          if set(results) != expected or failed:
+              raise SystemExit(f"Unexpected or missing jobs {set(results) ^ expected}, unsuccessful {failed}")
           PY

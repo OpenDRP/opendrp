@@ -8,19 +8,36 @@ Plan a maintenance window. Keep the installation closed to users until the
 automated checks and a test notification have succeeded. The API applies
 migrations under a PostgreSQL advisory lock at startup.
 
+## Choosing a path to v0.12.0
+
+This checkout targets v0.12.0. Use local builds for rehearsal until a release
+is published. Review [Elastic License 2.0](../LICENSE) and its [scope](../LICENSING.md)
+before adopting this code, especially if customers access the service.
+Previously received AGPL copies retain their terms while you comply with them.
+Pulling `latest` can cross this licensing boundary automatically.
+
+- **New installation** — follow [deployment](deployment.md) with empty volumes.
+- **v0.11.1 to v0.12.0** — use [the upgrade](#the-upgrade) below. The same
+  procedure supports v0.11.0. Pin the exact target, keep the old images and
+  take a verified snapshot. Equal versions, downgrades and unreviewed targets
+  are refused. For [rollback](#rolling-back), restore the matched snapshot
+  with the previous version and its keys.
+- **v0.10.0** — use the offline procedure below directly with the target
+  checkout. Never start the new backend on the original volumes.
+
 ## Moving from v0.10.0 to v0.11.0
 
 **Breaking change.** Use this procedure once for a single v0.10.0 installation. Skip the ordinary in-place upgrade and downgrade steps below for this transition.
 
 1. Schedule downtime, stop writes and scheduling, drain workers and take a matching database and report backup with its manifest. Save configuration, encryption keys, image digests and the original volumes separately. Verify restoration on an isolated copy. Keep the original offline.
-2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and a trusted v0.11.x backend matching the exact version of the target checkout, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
+2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and a trusted v0.11.x or v0.12.0 backend matching the exact version of the target checkout, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
 
 ```sh
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key"
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
 ```
 
-3. Stop on any discrepancy. Require a completed output manifest and successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0002_connector_addon`, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
 4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
 5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
 
@@ -43,7 +60,7 @@ compatibility against the package manifest before updating each one.
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.11.1
+OPENDRP_VERSION=0.12.0
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always
@@ -53,6 +70,27 @@ building locally. `latest` is a moving target, and "the same version" stops bein
 statement anyone can check. Pin the version.
 
 ## Before you upgrade
+
+Check each package with `python setup.py connectors status <package>`.
+For an interrupted operation, inspect the saved state and run
+`python setup.py connectors recover <package>` to restore the selection
+disabled. Never delete `pending.json` to bypass recovery.
+
+Platform v0.12.0 does not support 0.1.x add-ons. On the **previous
+installation**, save the private package directory securely. For each selected
+package, including a disabled one without a running container, run
+`python setup.py connectors disable <package>` and then
+`python setup.py connectors remove <package>`. Confirm that the worker has
+stopped and the selection is clear. Removal retains settings and history.
+If a restored database still has a selection, use the matching previous
+installation to clear it before retrying.
+Do not delete private files or edit package versions to bypass these checks.
+
+Upgrade without add-ons. After checking the new installation, install each
+reviewed 0.2.0 package separately when available. Verify its catalog hash
+independently and review its provider terms, permissions and image digest.
+Grant fresh consent and verify entitlements before activation. The code
+license does not grant rights to use a provider's service or data.
 
 Review named accounts in Settings before switching versions. Existing approvals and limits remain in place. Missing or unapproved accounts require explicit approval, even if an old file sets `AUTO_APPROVE_PROVIDER_ACCOUNTS=true`. Existing Hudson Rock tokens remain active on upgrade. New installations must choose `breaches-hudsonrock` explicitly to send domains to Hudson Rock. Disable the worker and remove its token if this transfer is unwanted.
 
@@ -136,7 +174,7 @@ on an isolated copy before scheduling production maintenance.
 
 ## Schema revisions
 
-The v0.11.x target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
+Each supported v0.11.x or v0.12.0 target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
 
 ### Values worth checking by hand
 

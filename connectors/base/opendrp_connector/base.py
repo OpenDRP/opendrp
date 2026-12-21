@@ -122,7 +122,7 @@ def configure_connector_logging() -> None:
     )
 
 #: SDK release advertised for diagnostics. The wire revision is protocol_version.
-SDK_VERSION = "0.11.1"
+SDK_VERSION = "0.12.0"
 
 #: Default liveness file. Lives on the connector's tmpfs, so it costs no disk
 #: and always starts absent after a container restart. The directory is asked

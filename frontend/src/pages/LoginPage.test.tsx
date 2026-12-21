@@ -67,6 +67,9 @@ describe("LoginPage", () => {
     const userEventApi = userEvent.setup();
     renderLogin();
 
+    const licenses = screen.getByRole("link", { name: "Licenses" });
+    expect(licenses).toHaveAttribute("href", "/licenses/");
+    expect(licenses.tabIndex).toBe(0);
     await userEventApi.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(loginMock).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import runpy
 import tarfile
 from pathlib import Path, PurePosixPath
 
@@ -13,7 +14,34 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def verify(layout, digest, revision, output):
+ROOT = Path(__file__).resolve().parents[1]
+CHECK = runpy.run_path(str(ROOT / "scripts/check_image_licenses.py"))
+SOURCE_SHA = runpy.run_path(str(ROOT / ".github/source_archive.py"))["SOURCE_SHA"]
+SOURCE_PATH = CHECK["PREFIX"] + "sources.zip"
+
+
+def check_delivery(layout, manifest, config, image):
+    bundle = CHECK["BUNDLE"]
+    require(image in bundle["IMAGES"], "Unknown release image")
+    require((config["os"], config["architecture"]) == ("linux", "amd64"), "Wrong platform")
+    require(config["config"]["Labels"]["org.opendrp.image"] == image, "Wrong image")
+    catalog, pool = bundle["verify_inputs"]()
+    wanted, index = CHECK["expected"](image, catalog, pool)
+    bundle["ready"](index)
+    wanted[SOURCE_PATH] = SOURCE_SHA
+
+    def path(desc):
+        return layout / "blobs/sha256" / desc["digest"][7:]
+
+    actual = CHECK["overlay"](None, manifest, wanted, index, layer_path=path)
+    for key, value in wanted.items():
+        require(actual.get(key) == value, f"{image}: missing or changed {key}")
+    require(actual.keys() == wanted.keys(), "Unexpected delivery files")
+    return dict(image=image, sources=SOURCE_SHA, kit=wanted[CHECK["PREFIX"] + "SHA256SUMS"],
+                inventory=catalog["images"][image], paths=len(wanted))
+
+
+def verify(layout, digest, revision, output, image):
     require(re.fullmatch("[a-f0-9]{40}", revision), "Expected a Git commit")
 
     def blob(desc):
@@ -41,15 +69,25 @@ def verify(layout, digest, revision, output):
     config = document(manifest["config"])
     require(config["config"]["Labels"]["org.opencontainers.image.revision"] == revision,
             "Wrong source revision")
-    for layer in manifest["layers"]:
+    source_count = 0
+    for pos, layer in enumerate(manifest["layers"]):
         with tarfile.open(blob(layer), mode="r|*") as archive:
             for entry in archive:
                 path = PurePosixPath(entry.name.lower())
+                if str(path) == SOURCE_PATH:
+                    source_count += 1
+                    require(pos == len(manifest["layers"]) - 1 and entry.isfile()
+                            and entry.mode & 0o004, "Invalid source layer")
+                elif pos == len(manifest["layers"]) - 1:
+                    require(entry.isdir() and path in PurePosixPath(SOURCE_PATH).parents,
+                            "Unexpected source layer contents")
                 require(path.name not in {".env", "handoff.md", "execplan.md", "pilot.md", "stand.md"}
                         and not set(path.parts) & {".git", ".opendrp-addons"}
                         and not re.search(r"(^|/)docs/(internal|exec-plans)(/|$)", str(path)),
                         "Private files in image layer")
 
+    require(source_count == 1, "Missing or duplicate source archive")
+    delivery = check_delivery(layout, manifest, config, image)
     att = document(ref)
     blob(att["config"])
     evidence = {}
@@ -76,9 +114,8 @@ def verify(layout, digest, revision, output):
         evidence[name] = layer
     require(set(evidence) == {"sbom", "provenance"}, "Incomplete evidence")
     output.mkdir(parents=True, exist_ok=True)
-    for name, desc in {**evidence, "index": top, "runtime": runtime, "attestations": ref}.items():
-        (output / (name + ".json")).write_bytes(blob(desc).read_bytes())
-    result = dict(commit=revision, digest=digest, runtime=runtime["digest"],
+    # Retain only digests in the CI report. Full attestations stay in the OCI graph.
+    result = dict(**delivery, commit=revision, digest=digest, runtime=runtime["digest"],
                   config=manifest["config"]["digest"], attestations=ref["digest"],
                   **{k: v["digest"] for k, v in evidence.items()})
     (output / "verified.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
@@ -91,6 +128,7 @@ if __name__ == "__main__":
     parser.add_argument("metadata", type=Path)
     parser.add_argument("revision")
     parser.add_argument("output", type=Path)
+    parser.add_argument("image")
     args = parser.parse_args()
     meta = json.loads(args.metadata.read_bytes())
-    print(json.dumps(verify(args.layout, meta["containerimage.digest"], args.revision, args.output)))
+    print(json.dumps(verify(args.layout, meta["containerimage.digest"], args.revision, args.output, args.image)))

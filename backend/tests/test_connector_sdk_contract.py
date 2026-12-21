@@ -62,6 +62,7 @@ else:
 from opendrp_connector.base import (  # noqa: E402
     DEFAULT_CATALOGUE_BATCH,
     DEFAULT_SUBMIT_BATCH,
+    SDK_VERSION,
     ConnectorAPIError,
     ConnectorBase,
     ConnectorCredentialError,
@@ -284,7 +285,8 @@ class TestProtocolOperations:
         payload = json.loads(requests[0].content)
         assert payload["name"] == "myconnector"
         assert payload["connector_type"] == "phishing"
-        assert payload["api_version"]
+        assert payload["api_version"] == payload["info"]["version"] == SDK_VERSION == "0.12.0"
+        assert payload["protocol_version"] == 2
         assert payload["default_job_type"] == "phishing.dnstwist"
         assert "version" in payload["info"]
         assert "python" in payload["info"]

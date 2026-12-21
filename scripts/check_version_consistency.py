@@ -25,6 +25,7 @@ _SDK_INIT = Path("connectors") / "base" / "opendrp_connector" / "__init__.py"
 _SDK_BASE = Path("connectors") / "base" / "opendrp_connector" / "base.py"
 _SDK_PYPROJECT = Path("connectors") / "base" / "pyproject.toml"
 _FRONTEND_PACKAGE = Path("frontend") / "package.json"
+_FRONTEND_LOCK = Path("frontend") / "package-lock.json"
 _ENV_EXAMPLE = Path(".env.example")
 _COMPOSE = Path("docker-compose.yml")
 _FRONTEND_DOCKERFILE = Path("frontend") / "Dockerfile"
@@ -80,11 +81,14 @@ def _toml_version(source: str, table: str) -> str | None:
     return version if isinstance(version, str) else None
 
 
-def _json_version(source: str) -> str | None:
+def _json_version(source: str, *, root_package: bool = False) -> str | None:
     try:
         data = json.loads(source)
     except ValueError:
         return None
+    if root_package:
+        packages = data.get("packages") if isinstance(data, dict) else None
+        data = packages.get("") if isinstance(packages, dict) else None
     version = data.get("version") if isinstance(data, dict) else None
     return version if isinstance(version, str) else None
 
@@ -145,6 +149,8 @@ READINGS = (
     ),
     ("connectors/base/pyproject.toml", _SDK_PYPROJECT, lambda source: _toml_version(source, "project")),
     ("frontend/package.json", _FRONTEND_PACKAGE, _json_version),
+    ("frontend/package-lock.json", _FRONTEND_LOCK, _json_version),
+    ("frontend/package-lock.json", _FRONTEND_LOCK, lambda source: _json_version(source, root_package=True)),
     (
         ".env.example",
         _ENV_EXAMPLE,
@@ -167,6 +173,8 @@ LABELS = (
     "connector api_version",
     "connector pyproject.toml",
     "frontend package.json",
+    "frontend package-lock.json version",
+    'frontend package-lock.json packages[""].version',
     "env template OPENDRP_VERSION",
     "compose VITE_APP_VERSION",
     "frontend Dockerfile VITE_APP_VERSION",

@@ -13,9 +13,10 @@ from urllib.parse import urlsplit
 
 from .base import SDK_VERSION
 
-# (platform, SDK, manifest revision, wire revision) -> platform capabilities
+# The host pins each release in its reviewed catalog (backend/app/addons.py).
+# (catalog contract, SDK, manifest revision, wire revision) -> capabilities
 SUPPORTED = {
-    ("0.11.0", "0.11.1", 1, 2): frozenset(
+    ("0.12.0", "0.12.0", 1, 2): frozenset(
         {"lease", "heartbeat", "findings", "catalogue"}
     ),
 }
@@ -159,6 +160,9 @@ def preflight(
     """Validate JSON data, the supported tuple and independent local grants."""
     validate_record(manifest, platform=platform)
     m = manifest
+    # Inventory includes unreleased 0.1.x descriptions. Never activate them.
+    if m["version"].startswith("0.1."):
+        raise PreflightError("Packages in the 0.1.x line cannot run on this platform")
     reviewed = date.fromisoformat(m["reviewed"])
     expires = date.fromisoformat(m["expires"])
     if not reviewed <= (today or date.today()) < expires:

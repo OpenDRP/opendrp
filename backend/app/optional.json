@@ -33,10 +33,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/apify",
     "package": "apify",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "APIFY_API_TOKEN"
     ],
@@ -78,10 +78,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/apple",
     "package": "apple",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [],
     "state": "stateless",
     "version": "0.1.0"
@@ -120,10 +120,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/crtsh",
     "package": "crtsh",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [],
     "state": "stateless",
     "version": "0.1.0"
@@ -171,10 +171,10 @@
         "plan": "Paid commercial API"
       }
     ],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "DNS_SECURITY_CTLOGS_API_TOKEN"
     ],
@@ -215,10 +215,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/github",
     "package": "github",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "GITHUB_TOKEN"
     ],
@@ -271,10 +271,10 @@
         "plan": "Contracted API"
       }
     ],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "HUDSONROCK_API_KEY"
     ],
@@ -399,10 +399,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/netlas",
     "package": "netlas",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "NETLAS_API_TOKEN"
     ],
@@ -443,10 +443,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/opencti",
     "package": "opencti",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "OPENCTI_TOKEN"
     ],
@@ -487,13 +487,13 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/openphish",
     "package": "openphish",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [],
     "state": "stateless",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "ransomware-live": {
     "functions": [
@@ -529,13 +529,13 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/ransomware-live",
     "package": "ransomware-live",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [],
     "state": "stateless",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "search": {
     "functions": [
@@ -587,10 +587,10 @@
         "terms": "https://developers.google.com/custom-search/v1/overview"
       }
     ],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "SEARCH_API_KEY"
     ],
@@ -687,10 +687,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/shodan",
     "package": "shodan",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "SHODAN_API_KEY"
     ],
@@ -731,10 +731,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/telegram",
     "package": "telegram",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "TELEGRAM_API_ID"
     ],
@@ -775,13 +775,13 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/urlhaus",
     "package": "urlhaus",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [],
     "state": "stateless",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "virustotal": {
     "functions": [
@@ -826,10 +826,10 @@
         "plan": "Premium"
       }
     ],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "DNS_SECURITY_VT_API_KEY"
     ],
@@ -870,10 +870,10 @@
     "image": "ghcr.io/opendrp/opendrp-connectors/youtube",
     "package": "youtube",
     "plans": [],
-    "platform": "0.11.0",
+    "platform": "0.12.0",
     "protocol": 2,
     "schema": 1,
-    "sdk": "0.11.1",
+    "sdk": "0.12.0",
     "settings": [
       "YOUTUBE_API_KEY"
     ],

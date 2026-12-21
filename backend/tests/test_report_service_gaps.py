@@ -170,6 +170,62 @@ def _long_report_data(rows: int = 120) -> dict:
     }
 
 
+def test_pdf_credits_only_the_stored_source_across_pages(tmp_path):
+    data = _long_report_data(0)
+    data["kpi"]["total_breaches"] = 48
+    data["breaches"] = [
+        SimpleNamespace(
+            matched_email=f"person-{i}@example.invalid",
+            domain="example.invalid",
+            breach_name="Have I Been Pwned",
+            breach_date="2024-01-01",
+        )
+        for i in range(48)
+    ]
+    rows = data["breaches"]
+    rows[0].source_id = "unattributed"
+    rows[1].source_id = "other"
+    path = tmp_path / "mixed.pdf"
+    uri = b"https://haveibeenpwned.com/"
+    ReportService.generate_pdf_sync(str(path), data, "reader@example.invalid")
+    assert uri not in path.read_bytes()
+
+    # The first credited row is beyond the first page of results.
+    for row in rows[-3:]:
+        row.source_id = "hibp"
+    ReportService.generate_pdf_sync(str(path), data, "reader@example.invalid")
+    body = path.read_bytes()
+    # One link per credited row, plus cover, executive summary and conclusion.
+    assert body.count(b"/Subtype /Link") == 6
+    assert body.count(uri) == body.count(b"/Subtype /Link")
+
+
+@pytest.mark.asyncio
+async def test_pdf_credits_only_catalogue_counts_shown_in_the_summary(db_session, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import BreachCatalogue
+
+    now = datetime.now(timezone.utc)
+    incident = BreachCatalogue(
+        source="hibp", breach_name="Stored", added_date=now - timedelta(days=10), last_synced_at=now,
+    )
+    db_session.add_all([
+        incident,
+        BreachCatalogue(source="other", breach_name="Stored", added_date=now, last_synced_at=now),
+    ])
+    path = tmp_path / "summary.pdf"
+    for added_date, expected in ((now - timedelta(days=10), 0), (None, 1), (now, 2)):
+        incident.added_date = added_date
+        await db_session.commit()
+        data = await ReportService(db_session, snapshot_time=now).gather_report_data()
+        assert not data["breaches"]
+        ReportService.generate_pdf_sync(str(path), data, "reader@example.invalid")
+        # Undated incidents appear only in the conclusion. Recent ones also
+        # contribute to the cover's seven-day count.
+        assert path.read_bytes().count(b"https://haveibeenpwned.com/") == expected
+
+
 def test_a_table_longer_than_a_page_starts_another_one(tmp_path):
     from app.services import report_service as module
 

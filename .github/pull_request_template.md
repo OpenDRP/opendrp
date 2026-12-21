@@ -1,7 +1,10 @@
-<!--
-Keep this short; the diff is the detail. The questions that matter most in this
-repository are the last four: data safety, audit, docs and the security gates.
--->
+**Maintainer changes only.** We currently do not accept external patches or pull
+requests, including changes to code, documentation and artwork. Please use
+[Issues](https://github.com/OpenDRP/opendrp/issues/new/choose) for suggestions
+and reproducible bug reports without patches. Follow the
+[feedback guide](https://github.com/OpenDRP/opendrp/blob/main/CONTRIBUTING.md)
+and report vulnerabilities
+[privately](https://github.com/OpenDRP/opendrp/security/advisories/new).
 
 ## What and why
 
@@ -12,6 +15,8 @@ repository are the last four: data safety, audit, docs and the security gates.
 <!-- Which tests were added or run? What did you run locally? -->
 
 ## Checklist
+
+- [ ] The maintainer has checked the origin, permissions and notices for any reused material.
 
 - [ ] Tests were added or updated, and they fail without the change.
 - [ ] `make lint-backend`, `make mypy-backend` and the relevant test target are green.

@@ -95,6 +95,21 @@ function VerificationAttempt({ attempt }: { attempt: BreachDomainVerification })
   );
 }
 
+function BreachSource({ source }: { source: Breach["source_id"] }) {
+  if (source !== "hibp") return <span>{source || "unattributed"}</span>;
+
+  return (
+    <a
+      href="https://haveibeenpwned.com/"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded font-medium underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      Have I Been Pwned
+    </a>
+  );
+}
+
 export default function BreachesPage() {
   const canWrite = useIsAnalystPlus();
   const isAdmin = useIsAdmin();
@@ -414,20 +429,25 @@ export default function BreachesPage() {
       width: 260,
       minWidth: 200,
       render: (b) => (
-        <div className="flex items-center gap-2 min-w-0">
-          <Mail className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <span className="font-mono text-sm truncate">{b.matched_email || "—"}</span>
-          {/* The same account in several incidents is one account to handle, not
-              several: saying so here stops the row from being triaged as new (F-13). */}
-          {b.matched_email && (b.email_incident_count ?? 0) > 1 ? (
-            <Badge
-              variant="outline"
-              className="text-[10px] shrink-0 border-violet-500/30 text-violet-600 bg-violet-500/10"
-              title={`This address already appears in ${b.email_incident_count} incidents held by the platform.`}
-            >
-              {b.email_incident_count} incidents
-            </Badge>
-          ) : null}
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <Mail className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <span className="font-mono text-sm truncate">{b.matched_email || "—"}</span>
+            {/* The same account in several incidents is one account to handle, not
+                several: saying so here stops the row from being triaged as new (F-13). */}
+            {b.matched_email && (b.email_incident_count ?? 0) > 1 ? (
+              <Badge
+                variant="outline"
+                className="text-[10px] shrink-0 border-violet-500/30 text-violet-600 bg-violet-500/10"
+                title={`This address already appears in ${b.email_incident_count} incidents held by the platform.`}
+              >
+                {b.email_incident_count} incidents
+              </Badge>
+            ) : null}
+          </div>
+          <div className="text-xs whitespace-normal [overflow-wrap:anywhere]">
+            Source: <BreachSource source={b.source_id} />
+          </div>
         </div>
       ),
     },
@@ -905,7 +925,7 @@ export default function BreachesPage() {
         <CardContent className="p-4">
           <PaginatedDataTable
             columns={[
-              { key: "source_id", title: "Source", width: 130, render: (b: Breach) => <span>{b.source_id ?? "unattributed"}</span> },
+              { key: "source_id", title: "Source", width: 180, minWidth: 130, render: (b: Breach) => <BreachSource source={b.source_id} /> },
               { key: "breach_name", title: "Breach Name", width: 220, minWidth: 180, render: (b: Breach) => <span className="font-semibold text-sm">{b.breach_name}</span> },
               { key: "breach_date", title: "Breach date", width: 150, minWidth: 130, render: (b: Breach) => <div className="flex items-center gap-1.5 text-sm text-muted-foreground"><Calendar className="w-3.5 h-3.5" />{formatDate(b.breach_date)}</div> },
               { key: "domain", title: "Domain", width: 180, minWidth: 140, render: (b: Breach) => <span className="font-mono text-sm truncate">{b.domain || "—"}</span> },

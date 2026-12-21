@@ -188,6 +188,9 @@ export function AppLayout() {
               <div className="px-3 py-2 rounded-md bg-sidebar-accent/40">
                 <div className="text-[11px] text-sidebar-foreground/50 uppercase tracking-wider mb-1">Version</div>
                 <div className="text-sm font-semibold text-sidebar-foreground">{APP_VERSION}</div>
+                <a href="/licenses/" className="text-sm text-sidebar-foreground underline underline-offset-4 focus-visible:outline-2">
+                  Licenses
+                </a>
               </div>
             </div>
           </aside>
@@ -230,6 +233,9 @@ export function AppLayout() {
           <div className="px-3 py-2 rounded-md bg-sidebar-accent/40">
             <div className="text-[11px] text-sidebar-foreground/50 uppercase tracking-wider mb-1">Version</div>
             <div className="text-sm font-semibold text-sidebar-foreground">{APP_VERSION}</div>
+            <a href="/licenses/" className="text-sm text-sidebar-foreground underline underline-offset-4 focus-visible:outline-2">
+              Licenses
+            </a>
           </div>
         </div>
       </aside>

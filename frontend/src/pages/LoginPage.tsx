@@ -360,7 +360,10 @@ export default function LoginPage() {
           Password resets are performed by a platform administrator.
         </p>
         <p className="text-center text-xs text-muted-foreground mt-6">
-          © {new Date().getFullYear()} {APP_NAME}. All rights reserved.
+          © {new Date().getFullYear()} {APP_NAME} · Elastic License 2.0 ·{" "}
+          <a href="/licenses/" className="text-foreground underline underline-offset-4 focus-visible:outline-2">
+            Licenses
+          </a>
         </p>
       </div>
     </div>

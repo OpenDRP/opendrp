@@ -114,7 +114,7 @@ it prints which figures belong to which service set.
 
 ## 1. Prepare the checkout and version
 
-For this source tree set `OPENDRP_VERSION=0.11.1` and `OPENDRP_IMAGE_PREFIX=local/opendrp` and build locally. Only use registry images for a published tag. For a released installation:
+For a fresh local installation of this candidate set `OPENDRP_VERSION=0.12.0` and `OPENDRP_IMAGE_PREFIX=local/opendrp` and build locally. Only use registry images for a published tag. For a released installation:
 
 ```text
 git clone https://github.com/OpenDRP/opendrp.git
@@ -133,10 +133,10 @@ One installation runs one release: this value is the image tag every service is 
 
 ## 2. Generate and validate configuration
 
-Run the wizard interactively:
+Run the wizard interactively. This example uses the local candidate. For a release, substitute the exact version of your checked-out tag.
 
 ```text
-python setup.py --public-url https://drp.example.com --version 0.11.1
+python setup.py --public-url https://drp.example.com --version 0.12.0
 ```
 
 On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT, encryption and audit-chain secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.
@@ -444,16 +444,16 @@ Use `--force-recreate` when Compose does not detect the changed environment. `do
 
 ## Upgrade and rollback
 
-Before every upgrade:
+Pin the version before pulling images. A moving `latest` tag can silently
+switch the installed code to [different licence terms](../LICENSING.md).
+Before upgrading v0.11.1, run `make backup` and `make backup-verify` on the
+old installation. Follow [the upgrade procedure](upgrading.md#the-upgrade)
+with the new checkout. Use `python scripts/upgrade.py --build` for this local
+candidate or `make upgrade` for a published target. Keep the previous images,
+configuration, keys and matching database and reports for [rollback](upgrading.md#rolling-back).
 
-```text
-make backup
-make backup-verify
-docker compose -f docker-compose.yml pull
-docker compose -f docker-compose.yml up -d
-```
-
-Read [upgrading.md](upgrading.md) for destructive migrations, key rotation and rollback. Do not downgrade application images across an incompatible migration without a verified backup and a rollback plan.
+A v0.10.0 installation requires [offline conversion](upgrading.md#moving-from-v0100-to-v0110)
+into a clean project. Do not replace its running images in place.
 
 A restart gives the Celery worker 60 seconds to finish before Docker sends
 `SIGKILL`, where Compose's own default is 10. This covers both PDF renders and
@@ -613,10 +613,10 @@ tidying up.
 |---|---|---|---|
 | Docker Engine + Compose | Compose v2.24 or newer | `docker-compose.yml` | Validate the active profiles and overlays with `docker compose config --quiet` |
 | Python (API, worker, beat, all connectors) | 3.12 | `backend/Dockerfile`, `connectors/*/Dockerfile` | the image is the runtime; `backend/requirements.txt` is pinned exactly |
-| Node.js | 20, build stage only — nothing ships a Node runtime | `frontend/Dockerfile` builder stage | the build fails without `package-lock.json`, so the tree is fixed by the lockfile |
+| Node.js | 22, build stage only — nothing ships a Node runtime | `frontend/Dockerfile` builder stage | the build fails without `package-lock.json`, so the tree is fixed by the lockfile |
 | PostgreSQL | 17 | `docker-compose.yml` (`postgres`, and the `backup` service's client) | the backup client is deliberately the same major version so `pg_dump` refuses nothing |
 | Redis | 7 | `docker-compose.yml` | the broker healthcheck authenticates and reads `PONG` |
-| nginx | 1.29 | `frontend/Dockerfile` runtime stage; `docker/nginx/reverse-proxy.example.conf` for the host terminator | the image tag is pinned; the example proxy is exercised only by an operator |
+| nginx | 1.31.0 | `frontend/Dockerfile` runtime stage; `docker/nginx/reverse-proxy.example.conf` for the host terminator | the image tag is pinned; the example proxy is exercised only by an operator |
 | Host operating system | Linux with Docker Engine for production; Windows and macOS through Docker Desktop for local use | this document | the runbook's commands are checked for portability across bash, PowerShell and `cmd.exe` |
 | Client browser | any current evergreen browser — the SPA needs `Secure` cookies, so it is reached over HTTPS | `CORS_ORIGINS`, `AUTH_COOKIE_SECURE` | production refuses a non-HTTPS origin and an insecure cookie |
 

@@ -1,11 +1,25 @@
 """Bounded, single-host Compose upgrade. Rollback remains an operator decision."""
 import argparse
+from contextlib import ExitStack
 import json
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+if __package__:
+    from . import addons
+else:
+    import addons
+
+
+SUPPORTED = {"0.11.0", "0.11.1", "0.12.0"}
+PACKAGE_HELP = (
+    "Check python setup.py connectors status <package> on the previous installation. "
+    "Run python setup.py connectors disable <package> and python setup.py connectors remove <package> "
+    "before upgrading. Install a reviewed 0.2.0 package separately afterwards."
+)
 
 
 class UpgradeError(RuntimeError):
@@ -21,13 +35,54 @@ def run(*args):
         raise UpgradeError(f"Compose {args[2 + 2 * args.count('-f')]} failed or timed out") from None
 
 
+def checked_overlay(home):
+    if any((home / slug).is_symlink() for slug in addons.policy.FEEDS):
+        raise UpgradeError(PACKAGE_HELP)
+    if any(home.rglob("pending.json")):
+        raise UpgradeError("Recover the interrupted operation on the previous installation with "
+                           "python setup.py connectors recover <package>")
+    path = Path(addons.OVERLAY)
+    overlay = addons.read(path) if path.exists() or path.is_symlink() else {"services": {}}
+    if not isinstance(overlay, dict) or set(overlay) != {"services"} or not isinstance(overlay["services"], dict):
+        raise UpgradeError(PACKAGE_HELP)
+    # A disabled package can still have a selection and grants without a worker.
+    # Removal leaves a null entry and may retain the previous record for history.
+    for selection in home.rglob("selection.json"):
+        entry = addons.read(selection)["entry"]
+        if entry is not None:
+            slug = entry["package"]
+            if (slug not in addons.policy.INSTALLABLE
+                    or selection.parent != home.parent / addons.private_folder(slug)
+                    or "addon-" + slug not in overlay["services"]):
+                raise UpgradeError(PACKAGE_HELP)
+    for name, service in overlay["services"].items():
+        if not name.startswith("addon-"):
+            raise UpgradeError(PACKAGE_HELP)
+        addons.Host(Path.cwd(), name.removeprefix("addon-")).check_upgrade(service)
+    return overlay["services"]
+
+
 def upgrade(command=run, *, build=False, wait=300):
+    home = Path(addons.PRIVATE)
+    with ExitStack() as locks:
+        overlay = {}
+        if home.exists() or home.is_symlink():
+            try:
+                locks.enter_context(addons.exclusive(home))
+                overlay = checked_overlay(home)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+                raise UpgradeError(PACKAGE_HELP) from None
+        return _upgrade(command, build, wait, overlay)
+
+
+def _upgrade(command, build, wait, overlay):
     base = ["docker", "compose", "-f", "docker-compose.yml"]
-    if any(Path(".opendrp-addons").rglob("pending.json")):
-        raise UpgradeError("Recover the interrupted package operation before upgrading")
-    if Path(".opendrp-addons/compose.json").is_file():
-        base.extend(["-f", ".opendrp-addons/compose.json"])
+    if overlay:
+        base.extend(["-f", addons.OVERLAY])
     running = set(command(*base, "ps", "--orphans", "--status", "running", "--services").split())
+    workers = {name for name in running if name.startswith("addon-")}
+    if workers != overlay.keys():
+        raise UpgradeError(PACKAGE_HELP)
     if "caddy" in running:
         base.extend(["-f", "docker-compose.tls.yml"])
 
@@ -68,10 +123,25 @@ def upgrade(command=run, *, build=False, wait=300):
     after = tuple(map(int, target.split(".")))
     if before < (0, 11, 0) <= after:
         raise UpgradeError("This release requires a one-time data migration into a clean installation")
-    if any(s.startswith("addon-") for s in running) and target not in {"0.11.0", "0.11.1"}:
-        raise UpgradeError("Disable add-ons before upgrading to an unsupported platform version")
     if after <= before:
         raise UpgradeError("Target must be newer than the running release")
+    if previous not in SUPPORTED or target not in SUPPORTED:
+        raise UpgradeError("Unsupported platform version. Check docs/upgrading.md")
+    for name in sorted(workers):
+        try:
+            cid = compose("ps", "-q", name)
+            if not re.fullmatch("[a-f0-9]{64}", cid):
+                raise UpgradeError(PACKAGE_HELP)
+            image = command("docker", "inspect", "--format", "{{.Config.Image}}", cid)
+            if image != services[name]["image"] or image != overlay[name]["image"]:
+                raise UpgradeError(PACKAGE_HELP)
+        except (UpgradeError, KeyError, TypeError):
+            raise UpgradeError(PACKAGE_HELP) from None
+    # A restored database can retain a selection without any local package files.
+    # A removed package only retains history and usage, with no active entry.
+    if before < (0, 12, 0) <= after:
+        if workers or query("SELECT count(*) FROM drp_connectors WHERE addon->>'entry' IS NOT NULL"):
+            raise UpgradeError(PACKAGE_HELP)
     apps = sorted(running - {"postgres", "redis", "backup", "caddy"})
     stopped = sorted(running - {"postgres", "redis"})
     print(f"Preparing {previous} -> {target}. Active services: {', '.join(sorted(running))}")
@@ -83,7 +153,7 @@ def upgrade(command=run, *, build=False, wait=300):
                 'probe=$(mktemp /backups/pre-upgrade/.write-test.XXXXXX); rm "$probe"')
     except UpgradeError as exc:
         raise UpgradeError("Cannot write the pre-upgrade backup. Check backups/ and OPENDRP_UID/GID before retrying.") from exc
-    compose("build" if build else "pull", *apps)
+    compose("build" if build else "pull", *(name for name in apps if name not in workers))
     up = ["up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", str(wait)]
     phase = "stopping services"
     try:
