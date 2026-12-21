@@ -157,6 +157,50 @@ describe("BreachesPage", () => {
     });
   });
 
+  it("credits stored HIBP matches and their distinct details even when scans are off", async () => {
+    const user = userEvent.setup();
+    const saved = {
+      ...breach, source_id: "hibp", matched_email: "saved@example.invalid",
+      domain: "example.invalid", breach_name: "Shared incident",
+    };
+    readinessMock.mockResolvedValue({ status: "disabled", domains: [], reasons: {} });
+    const items = [
+      saved,
+      { ...saved, id: "second", matched_email: "second@example.invalid" },
+      { ...saved, id: "other", source_id: "other", matched_email: "other@example.invalid" },
+    ];
+    listBreachesMock.mockResolvedValue({ items, total: 3 });
+    renderPage();
+
+    const credit = { name: "Have I Been Pwned" };
+    const links = await screen.findAllByRole("link", credit);
+    expect(links).toHaveLength(3); // Two matches and one incident for this source.
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "https://haveibeenpwned.com/");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link.closest("button")).toBeNull();
+    }
+    expect(screen.getAllByRole("button", { name: "Show details for Shared incident" })).toHaveLength(3);
+    expect(screen.getAllByText("Shared incident")).toHaveLength(5);
+
+    listBreachesMock.mockResolvedValue({ items: [], total: 0 });
+    await user.type(screen.getByPlaceholderText("Search breach, email, domain..."), "empty");
+    await waitFor(() => expect(listBreachesMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryAllByRole("link", credit)).toHaveLength(0);
+  });
+
+  it.each(["other", "unattributed", undefined])("never guesses HIBP from a name (%s)", async (source) => {
+    const item = {
+      ...breach, source_id: source, breach_name: "Have I Been Pwned",
+      matched_email: "other@example.invalid", domain: "example.invalid",
+    };
+    listBreachesMock.mockResolvedValue({ items: [item], total: 1 });
+    renderPage();
+    await screen.findByText("other@example.invalid");
+    expect(screen.queryByRole("link", { name: "Have I Been Pwned" })).toBeNull();
+  });
+
   it("takes the value the finding names under monitoring (AWI-13)", async () => {
     const user = userEvent.setup();
     renderPage();

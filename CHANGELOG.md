@@ -21,6 +21,10 @@ OpenDRP's own code switches from AGPLv3 to [Elastic License 2.0](https://github.
 - Packages from the 0.1.x line are unsupported. Before upgrading a healthy v0.11.1 installation in place, recover interrupted operations, disable add-ons and remove their selections on the previous installation. After upgrading, install reviewed 0.2.0 packages separately when available and renew approvals for each new record.
 - Import v0.10.0 backups offline into a clean installation. Keep the original stack and matching backup for rollback.
 
+### Fixed
+
+- Link to Have I Been Pwned beside its breach matches and incident details, including stored findings. Newly generated PDFs credit the source and repeat the table headings across pages. Existing PDFs are unchanged.
+
 ## [0.11.1] - Release candidate
 
 ### Fixed

@@ -172,7 +172,7 @@ class ReportService:
         from datetime import timedelta
 
         from sqlalchemy import func, select, text
-        from app.models import Asset, Breach, DrpPhishingDomain
+        from app.models import Asset, Breach, BreachCatalogue, DrpPhishingDomain
         from app.services.breach_kpi import breach_kpi
         from app.models.dns_observation import DNSObservation
         from app.models.source_observation import SourceObservation
@@ -212,6 +212,17 @@ class ReportService:
             # installation would be worse than either number alone (WI-16).
             breach = await breach_kpi(self.db, now=now)
             total_breaches = breach["total_findings"]
+            # Summary counts cover the snapshot, even when the detail rows are
+            # limited. Only credit sources that contribute to the displayed counts.
+            hibp_findings, hibp_recent, hibp_undated = (await self.db.execute(select(
+                select(Breach.id).where(Breach.source_id == "hibp").exists(),
+                select(BreachCatalogue.id).where(
+                    BreachCatalogue.source == "hibp", BreachCatalogue.added_date >= seven_days_ago,
+                ).exists(),
+                select(BreachCatalogue.id).where(
+                    BreachCatalogue.source == "hibp", BreachCatalogue.added_date.is_(None),
+                ).exists(),
+            ))).one()
             open_statuses = ("active", "investigating")
             active_phishing = int((await self.db.execute(
                 select(func.count(DrpPhishingDomain.id)).where(
@@ -344,6 +355,9 @@ class ReportService:
                 "phishing": phishing,
                 "phishing_by_source": phishing_by_source,
                 "breaches": breaches,
+                "hibp_findings": hibp_findings,
+                "hibp_recent_incidents": hibp_recent,
+                "hibp_undated_incidents": hibp_undated,
                 "exposure": exposure,
                 "dns": dns,
                 "truncation": self.last_truncation_metadata,
@@ -357,7 +371,7 @@ class ReportService:
 
     @staticmethod
     def generate_pdf_sync(file_path: str, report_data: dict, generated_by_email: str) -> None:
-        from fpdf import FPDF
+        from fpdf import FPDF, FontFace
         from fpdf.enums import XPos, YPos
 
         ensure_renderable(report_data)
@@ -386,7 +400,7 @@ class ReportService:
                 selected = self._opendrp_font_family if family in {"Helvetica", "DejaVu"} else family
                 if selected == "DejaVu":
                     registered = {str(key).lower() for key in self.fonts}
-                    if f"{selected}{style}".lower() not in registered:
+                    if selected.lower() + style.lower().replace("u", "") not in registered:
                         style = "B" if "B" in style and f"{selected}B".lower() in registered else ""
                 return FPDF.set_font(self, selected, style, size)
 
@@ -397,9 +411,10 @@ class ReportService:
                 self.set_text_color(255, 255, 255)
                 self.set_fill_color(17, 24, 39)
                 self.rect(0, 0, 210, 14, "F")
-                self.cell(105, 14, "OpenDRP - Digital Risk Protection Platform Report", 0, 0, "L", fill=False)
+                self.set_y(0)
+                self.cell(102, 14, "OpenDRP - Digital Risk Protection Platform Report", 0, 0, "L", fill=False)
                 self.set_font("Helvetica", "", 9)
-                self.cell(105, 14, f"Generated: {report_data.get('generated_at_iso', '')[:19]} UTC", 0, 1, "R", fill=False)
+                self.cell(0, 14, f"Generated: {report_data.get('generated_at_iso', '')[:19]} UTC", 0, 1, "R", fill=False)
                 self.ln(10)
 
             def footer(self):
@@ -448,10 +463,26 @@ class ReportService:
         pdf.set_font("Helvetica", "B", 12)
         pdf.set_text_color(34, 197, 94)
 
+        hibp_name = "Have I Been Pwned"
+        hibp_url = "https://haveibeenpwned.com/"
+        breaches = report_data.get("breaches", [])
+        hibp_findings = report_data.get("hibp_findings") or any(
+            getattr(row, "source_id", None) == "hibp" for row in breaches
+        )
+        hibp_incidents = report_data.get("hibp_recent_incidents")
+
+        def credit_totals(*, cover=False):
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(255 if cover else 17)
+            pdf.cell(text="Breach totals include data from ", h=6)
+            pdf.set_font("Helvetica", "U", 9)
+            pdf.cell(0, 6, hibp_name, link=hibp_url, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
         def kv(pdf, k, v):
+            pdf.set_x(35)
             pdf.set_font("Helvetica", "B", 10)
             pdf.set_text_color(200, 200, 200)
-            pdf.cell(50, 8, k, 0)
+            pdf.cell(58, 8, k, 0)
             pdf.set_font("Helvetica", "", 10)
             pdf.set_text_color(255, 255, 255)
             pdf.cell(0, 8, str(v)[:100], 0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
@@ -466,7 +497,10 @@ class ReportService:
         # printed: findings are about our accounts, incidents are about what the sources
         # added to their catalogues (WI-16).
         kv(pdf, "New Breach Incidents (7d):", report_data['kpi'].get('new_breach_incidents_7d', 0))
-        pdf.ln(30)
+        if hibp_findings or hibp_incidents:
+            pdf.set_x(35)
+            credit_totals(cover=True)
+        pdf.set_y(253)
         pdf.set_font("Helvetica", "I", 9)
         pdf.set_text_color(150, 150, 150)
         pdf.cell(0, 5, "This document contains confidential and sensitive security information.", 0, new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
@@ -533,6 +567,9 @@ class ReportService:
             pdf.set_text_color(17, 24, 39)
             pdf.cell(w - 6, 12, str(val), 0)
             x += w + 4
+        pdf.set_y(y + box_h + 4)
+        if hibp_findings:
+            credit_totals()
         pdf.set_y(y + box_h + 12)
         pdf.set_font("Helvetica", "B", 12)
         pdf.set_text_color(17, 24, 39)
@@ -626,55 +663,44 @@ class ReportService:
             fill = not fill
 
         section_heading("BREACH FINDINGS", "4")
-        breaches = report_data.get("breaches", [])
         section_counts("breaches", breaches)
-        # The class of exposure is its own column: a compromised account is a password
-        # reset and a stealer log is a session to revoke, so a report that names the
-        # incident without it leaves the reader to find out elsewhere (WI-21). The token
-        # printed is the one the API filters on, not a second vocabulary.
-        headers = ["#", "Matched Email", "Breach", "Domain", "Exposure", "Severity", "Breach Date"]
-        widths = [8, 44, 46, 28, 24, 22, 18]
-        pdf.set_fill_color(17, 24, 39)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Helvetica", "B", 10)
-        for i, h in enumerate(headers):
-            pdf.cell(widths[i], 10, str(h), border=1, align="C", fill=True)
-        pdf.ln()
-        fill = False
-        pdf.set_font("Helvetica", "", 9)
+        # fpdf2 measures wrapped cells before placing a row and repeats the heading
+        # after a page break. Keep each credit inside its own row in mixed reports.
+        pdf.set_fill_color(255)
+        pdf.set_line_width(0.2)
+        pdf.set_draw_color(148, 163, 184)
         pdf.set_text_color(17, 24, 39)
-        for idx, b in enumerate(breaches, 1):
-            if pdf.get_y() > 270:
-                pdf.add_page()
-                pdf.set_fill_color(17, 24, 39)
-                pdf.set_text_color(255, 255, 255)
-                pdf.set_font("Helvetica", "B", 10)
-                for i, h in enumerate(headers):
-                    pdf.cell(widths[i], 10, str(h), border=1, align="C", fill=True)
-                pdf.ln()
-                pdf.set_font("Helvetica", "", 9)
-                pdf.set_text_color(17, 24, 39)
-            if fill:
-                pdf.set_fill_color(249, 250, 251)
-            else:
-                pdf.set_fill_color(255, 255, 255)
-            cells = [
-                idx,
-                b.matched_email,
-                b.breach_name,
-                b.domain,
-                getattr(b, "exposure_kind", None) or "breach",
-                severity_label(getattr(b, "severity", None)),
-                str(b.breach_date),
-            ]
-            for i, c in enumerate(cells):
-                align = "L" if i in (1, 2, 3) else "C"
-                pdf.cell(widths[i], 8, str(c)[:60], border=1, align=align, fill=True)
-            pdf.ln()
-            fill = not fill
-
+        pdf.set_font("Helvetica", "", 8)
+        with pdf.table(
+            width=pdf.epw,
+            col_widths=(11, 34, 27, 24, 19, 20, 22, 33),
+            line_height=4,
+            padding=1,
+            text_align=("C", "L", "L", "L", "C", "C", "C", "C"),
+            headings_style=FontFace(emphasis="B", color=255, fill_color=(17, 24, 39)),
+            cell_fill_color=(245, 247, 250),
+            cell_fill_mode="ROWS",
+        ) as table:
+            table.row(("#", "Matched Email", "Breach", "Domain", "Exposure", "Severity", "Breach Date", "Source"))
+            for idx, breach in enumerate(breaches, 1):
+                row = table.row((
+                    str(idx),
+                    breach.matched_email or "-",
+                    breach.breach_name,
+                    breach.domain or "-",
+                    getattr(breach, "exposure_kind", None) or "breach",
+                    severity_label(getattr(breach, "severity", None)),
+                    str(breach.breach_date or "-"),
+                ))
+                source = getattr(breach, "source_id", None)
+                if source == "hibp":
+                    row.cell(hibp_name, link=hibp_url, style=FontFace(color=(3, 91, 140), emphasis="U"))
+                else:
+                    row.cell("Other" if source and source != "unattributed" else "-")
 
         section_heading("CONCLUSION & RECOMMENDATIONS", "5")
+        if hibp_findings or hibp_incidents or report_data.get("hibp_undated_incidents"):
+            credit_totals()
         pdf.set_font("Helvetica", "", 11)
         pdf.set_text_color(55, 65, 81)
         breach_payload = kpi.get("breach_kpi") or {}
