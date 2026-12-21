@@ -1,10 +1,13 @@
 """Build and verify the offline OpenDRP image kit with Python 3.12."""
 import argparse
+import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
 import sys
+import tarfile
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
@@ -103,6 +106,35 @@ def source_files(index, pool):
     return files
 
 
+def write_libyuv(response, output):
+    """Gitiles assigns fresh mtimes on every download. Pin a stable USTAR instead."""
+    # Bound both representations before parsing. Never extract a remote path.
+    limit = 8 * 1024 * 1024
+    compressed = response.read(limit + 1)
+    if len(compressed) > limit:
+        raise ValueError("Oversized libyuv download")
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Oversized libyuv archive")
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as source, tarfile.open(
+        fileobj=output, mode="w", format=tarfile.USTAR_FORMAT
+    ) as target:
+        seen = set()
+        for member in sorted(source, key=lambda item: item.name):
+            name = member.name
+            if (member.type not in (tarfile.REGTYPE, tarfile.DIRTYPE)
+                    or member.linkname or member.issparse() or (member.isdir() and member.size)
+                    or not name or "\\" in name or ":" in name or name in seen
+                    or any(part in ("", ".", "..") for part in name.split("/"))
+                    or set(member.pax_headers) - {"mtime"}):
+                raise ValueError(f"Unexpected libyuv member: {name}")
+            seen.add(name)
+            member.mtime = 0
+            member.pax_headers.clear()
+            target.addfile(member, source.extractfile(member) if member.isfile() else None)
+
+
 def verify_sources(index, pool, folder, fetch):
     for name, (url, sha) in sorted(source_files(index, pool).items()):
         target = folder / name
@@ -110,7 +142,10 @@ def verify_sources(index, pool, folder, fetch):
             folder.mkdir(parents=True, exist_ok=True)
             tmp = target.with_suffix(target.suffix + ".partial")
             with urllib.request.urlopen(url, timeout=120) as response, tmp.open("xb") as out:
-                shutil.copyfileobj(response, out)
+                if name == "libyuv-644251f25.tar":
+                    write_libyuv(response, out)
+                else:
+                    shutil.copyfileobj(response, out)
             checked(folder, tmp.name, sha).rename(target)
         checked(folder, name, sha)
 

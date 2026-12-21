@@ -134,7 +134,7 @@ Alliance for Open Media Patent License 1.0
       the Alliance for Open Media as a Final Deliverable for which this
       License was issued.
 
-libyuv-644251f25.tgz / PATENTS
+libyuv-644251f25.tar / PATENTS
 ==================================================
 
 Additional IP Rights Grant (Patents)

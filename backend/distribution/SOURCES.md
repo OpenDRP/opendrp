@@ -73,6 +73,12 @@ use the following commands with a populated, verified source directory.
     python scripts/pack_image_sources.py --verify sources.zip
 
 Verify the ZIP against the same revision that produced the images.
+Gitiles timestamps each libyuv export at download time. For revision
+644251f25, --fetch reads the listed tar.gz and writes libyuv-644251f25.tar
+in sorted USTAR order with zero modification times. The indexed SHA-256
+covers this uncompressed archive, including names, permissions and file
+contents. Use the supplied tar as-is for offline verification.
+
 Use --fetch only to recover indexed files from their listed origins. A missing or changed file fails the
 check. Verify the image digest and the kit checksum list against the independent
 delivery manifest before trusting local checksums. For a Debian source group

@@ -1,5 +1,7 @@
 """The offline image kit must fail closed on individual missing or stale inputs."""
 import hashlib
+import io
+import tarfile
 from pathlib import Path
 import runpy
 
@@ -49,6 +51,54 @@ def test_image_evidence_is_bound_to_files_sources_and_notices(image):
             validate(index, {**pool, proof["sources"][0]: []}, catalog["texts"])
     with pytest.raises(ValueError):
         validate({**index, "evidence": {}}, pool, catalog["texts"])
+
+
+def gitiles_export(mtime, content=b"code", mode=0o644, extra=None):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        member = tarfile.TarInfo("src/example.cc")
+        member.mtime = mtime
+        member.size = len(content)
+        member.mode = mode
+        archive.addfile(member, io.BytesIO(content))
+        if extra:
+            archive.addfile(extra)
+    return io.BytesIO(data.getvalue())
+
+
+def test_libyuv_fetch_has_stable_bytes_and_pins_content(tmp_path, monkeypatch):
+    name = "libyuv-644251f25.tar"
+    expected = io.BytesIO()
+    tool["write_libyuv"](gitiles_export(123.75), expected)
+    checksum = hashlib.sha256(expected.getvalue()).hexdigest()
+    index = {"sources": ["codec"]}
+    pool = {"codec": [[name, "https://example.invalid/libyuv.tar.gz", checksum]]}
+
+    def fetch(folder, **changes):
+        monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: gitiles_export(987.125, **changes))
+        tool["verify_sources"](index, pool, tmp_path / folder, True)
+
+    fetch("stable")
+    result = tmp_path / "stable" / name
+    assert result.read_bytes() == expected.getvalue()
+    with tarfile.open(result, "r:") as archive:
+        item, = archive.getmembers()
+        assert (item.name, item.mtime, item.mode) == ("src/example.cc", 0, 0o644)
+        assert archive.extractfile(item).read() == b"code"
+    for folder, changes in (("changed", {"content": b"edit"}), ("executable", {"mode": 0o755})):
+        with pytest.raises(ValueError, match="libyuv"):
+            fetch(folder, **changes)
+        assert not (tmp_path / folder / name).exists()
+
+
+@pytest.mark.parametrize("path", ["../escape", "/absolute", "src/example.cc", "link"])
+def test_libyuv_rejects_unsafe_or_duplicate_members(path):
+    extra = tarfile.TarInfo(path)
+    if path == "link":
+        extra.type = tarfile.SYMTYPE
+        extra.linkname = "src/example.cc"
+    with pytest.raises(ValueError, match="Unexpected libyuv member"):
+        tool["write_libyuv"](gitiles_export(123, extra=extra), io.BytesIO())
 
 
 def test_sources_cannot_pass_with_another_archive(tmp_path):

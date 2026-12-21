@@ -10,7 +10,7 @@ import urllib.error
 
 PACK = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/pack_image_sources.py"))
 # Update only after reviewing the new source groups and reproducing the ZIP.
-SOURCE_SHA = "e61add01c1eb718477f341d00280b6424a0c3acf21f9a130445537407bae84cf"
+SOURCE_SHA = "90828455fd25376271fe6328c90de9adb3206475d03461a68adf45a17276873d"
 
 
 def prepare(dest):

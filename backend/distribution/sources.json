@@ -6230,9 +6230,9 @@
    "44bf90dbd23e734d50e70a8c41c285193922938bd0d3bc2ee56764d181d55ef5"
   ],
   [
-   "libyuv-644251f25.tgz",
+   "libyuv-644251f25.tar",
    "https://chromium.googlesource.com/libyuv/libyuv/+archive/644251f25.tar.gz",
-   "9065843d6a0536e670c7c1e42fa765aea5d5c870e1ad89fc03d668d45d9aef1c"
+   "384503d7bf41a8fb06b33e001b69b5cff4c8e6da95a3f24670702df2b0e6ca25"
   ],
   [
    "dav1d-1.5.3.tar.xz",
