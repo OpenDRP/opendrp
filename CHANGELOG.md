@@ -11,6 +11,28 @@ with it.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-22
+
+The v0.12.0 platform tag did not produce a stable release or registry images.
+Upgrade directly from v0.11.1 after v0.12.1 is published.
+
+OpenDRP's own code switches from AGPLv3 to [Elastic License 2.0](https://github.com/OpenDRP/opendrp/blob/v0.12.1/LICENSE), including the separately published [Connector SDK 0.12.0](https://github.com/OpenDRP/opendrp/blob/sdk-v0.12.0/connectors/base/LICENSE). Earlier [platform](https://github.com/OpenDRP/opendrp/blob/v0.11.1/LICENSE) and [SDK](https://github.com/OpenDRP/opendrp/blob/sdk-v0.11.1/LICENSE) copies retain their AGPL terms subject to compliance. Review the [scope and exceptions](https://github.com/OpenDRP/opendrp/blob/v0.12.1/LICENSING.md), [third-party terms](https://github.com/OpenDRP/opendrp/blob/v0.12.1/THIRD_PARTY_NOTICES.md) and [upgrade guide](https://github.com/OpenDRP/opendrp/blob/v0.12.1/docs/upgrading.md) before switching.
+
+### Security
+
+- The backend still uses Pillow 13.0.0. [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9) remains open. The temporary audit deferral expires at 2027-01-03T00:00:00Z or earlier if a fix ships. We plan to update Pillow after verifying the fixed release.
+
+### Changed
+
+- Review the new terms before updating pinned images. The web client includes offline license texts.
+- Packages from the 0.1.x line are unsupported. Before upgrading a healthy v0.11.1 installation in place, recover interrupted operations, disable add-ons and remove their selections on the previous installation. After upgrading, install reviewed 0.2.0 packages separately and renew approvals for each new record.
+- Import v0.10.0 backups offline into a clean installation. Keep the original stack and matching backup for rollback.
+
+### Fixed
+
+- Link to Have I Been Pwned beside its breach matches and incident details, including stored findings. Newly generated PDFs credit the source and repeat the table headings across pages. Existing PDFs are unchanged.
+- Pin the nginx base and signed Alpine updates by digest. Verify the shared source archive before using it in each image build.
+
 ## [0.12.0] - 2026-12-21
 
 OpenDRP's own code switches from AGPLv3 to [Elastic License 2.0](https://github.com/OpenDRP/opendrp/blob/v0.12.0/LICENSE), including the separately versioned [Connector SDK 0.12.0](https://github.com/OpenDRP/opendrp/blob/sdk-v0.12.0/connectors/base/LICENSE). Earlier [platform](https://github.com/OpenDRP/opendrp/blob/v0.11.1/LICENSE) and [SDK](https://github.com/OpenDRP/opendrp/blob/sdk-v0.11.1/LICENSE) copies retain their AGPL terms subject to compliance. Review the [scope and exceptions](https://github.com/OpenDRP/opendrp/blob/v0.12.0/LICENSING.md), [third-party terms](https://github.com/OpenDRP/opendrp/blob/v0.12.0/THIRD_PARTY_NOTICES.md) and [upgrade guide](https://github.com/OpenDRP/opendrp/blob/v0.12.0/docs/upgrading.md) before switching.

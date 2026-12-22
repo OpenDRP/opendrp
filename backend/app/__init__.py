@@ -6,4 +6,4 @@ from here. The consistency check compares platform metadata, including the
 frontend manifest and lockfile, separately from the three SDK declarations.
 """
 
-__version__ = "0.12.0"
+__version__ = "0.12.1"

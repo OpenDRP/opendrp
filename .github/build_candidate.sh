@@ -10,7 +10,13 @@ revision=$(git rev-parse HEAD)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/companion"
-python3 .github/source_archive.py "$work/companion/sources.zip"
+archive="$work/companion/sources.zip"
+if [[ -n ${OPENDRP_SOURCE_ARCHIVE:-} ]]; then
+  cp -- "$OPENDRP_SOURCE_ARCHIVE" "$archive"
+  python3 .github/source_archive.py --verify "$archive"
+else
+  python3 .github/source_archive.py "$archive"
+fi
 # Use a named context containing only the pinned archive. No working files
 # or credentials enter the layer. Normalize mtime for sharing across images.
 touch -d @0 "$work/companion/sources.zip"

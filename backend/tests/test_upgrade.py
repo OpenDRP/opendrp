@@ -173,7 +173,7 @@ def assert_no_changes(stack):
 
 @pytest.mark.parametrize("previous,target", [
     ("0.10.0", "0.12.0"), ("0.11.1", "0.11.1"), ("0.11.1", "0.11.0"),
-    ("0.11.1", "0.12.1"), ("0.11.1", "0.13.0"), ("0.11.1", "0.12.00"),
+    ("0.11.1", "0.12.2"), ("0.11.1", "0.13.0"), ("0.11.1", "0.12.00"),
     ("0.11.1", "latest"),
 ])
 def test_invalid_transition_has_no_side_effects(previous, target):
@@ -185,11 +185,12 @@ def test_invalid_transition_has_no_side_effects(previous, target):
     assert_no_changes(stack)
 
 
+@pytest.mark.parametrize("target", ["0.12.0", "0.12.1"])
 @pytest.mark.parametrize("previous", ["0.11.0", "0.11.1"])
-def test_platform_only_upgrade(previous):
+def test_platform_only_upgrade(previous, target):
     stack = Stack()
     stack.previous = previous
-    stack.version = stack.target = "0.12.0"
+    stack.version = stack.target = target
     upgrade.upgrade(stack)
     assert any(f"OPENDRP_VERSION={previous}" in call for call in stack.calls)
 
@@ -264,7 +265,7 @@ def active_package(tmp_path, monkeypatch, request):
 def test_old_selection_blocks_upgrade_even_without_container(active_package, running):
     stack, directory, _ = active_package
     stack.previous = "0.11.1"
-    stack.target = stack.version = "0.12.0"
+    stack.target = stack.version = "0.12.1"
     selection = directory / "selection.json"
     saved = json.loads(selection.read_bytes())
     entry = saved["entry"]
@@ -290,7 +291,7 @@ def test_old_selection_blocks_upgrade_even_without_container(active_package, run
 def test_current_looking_worker_cannot_carry_approval_from_old_platform(active_package):
     stack, directory, _ = active_package
     stack.previous = "0.11.1"
-    stack.target = stack.version = "0.12.0"
+    stack.target = stack.version = "0.12.1"
     saved = {p: p.read_bytes() for p in directory.glob("*.json")}
     with pytest.raises(upgrade.UpgradeError, match="remove"):
         upgrade.upgrade(stack)
@@ -344,7 +345,7 @@ def test_only_approved_feed_snapshot_passes_overlay_check(active_package):
 
 def test_unsupported_target_with_active_package(active_package):
     stack, _, _ = active_package
-    stack.target = "0.12.1"
+    stack.target = "0.12.2"
     with pytest.raises(upgrade.UpgradeError, match="Unsupported"):
         upgrade.upgrade(stack)
     assert_no_changes(stack)

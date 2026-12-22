@@ -67,7 +67,7 @@ ENV VITE_CANONICAL_ORIGIN=${VITE_CANONICAL_ORIGIN}
 # it, which is what makes a screenshot usable in a bug report. Defaulted to the
 # in-tree version rather than left unset, so a development build does not claim
 # to be a release it is not.
-ARG VITE_APP_VERSION=0.12.0
+ARG VITE_APP_VERSION=0.12.1
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 ENV NODE_ENV=production
 
@@ -117,12 +117,22 @@ RUN set -euo pipefail; \
   du -sh dist; \
   ls -la dist;
 
-# ---- Stage 2: Runtime — Nginx serve SPA + reverse-proxy /api → backend ------
-FROM nginx:1.31.0-alpine3.23 AS web
+# ---- Stage 2: Download exact Alpine updates outside the shipped layers.
+FROM docker.io/library/nginx:1.31.0-alpine3.23@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7 AS alpine-updates
+WORKDIR /updates
+COPY frontend/alpine-x86_64.sha256 /tmp/packages.sha256
+RUN set -eu; \
+    while read -r hash file; do \
+      curl -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 180 \
+        "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/$file" -o "$file"; \
+    done < /tmp/packages.sha256; \
+    sha256sum -c /tmp/packages.sha256; \
+    apk verify ./*.apk
 
-# Keep packages in the base image current with security updates published for
-# this Alpine branch after the upstream nginx image was built.
-RUN apk upgrade --no-cache
+# Runtime — install only the signed packages reviewed with the image inventory.
+FROM docker.io/library/nginx:1.31.0-alpine3.23@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7 AS web
+RUN --network=none --mount=type=bind,from=alpine-updates,source=/updates,target=/updates \
+    apk --repositories-file /dev/null --no-network --no-cache add --upgrade /updates/*.apk
 
 # Copy global nginx.conf (worker tuning, gzip, logging)
 COPY ./docker/nginx/nginx.conf /etc/nginx/nginx.conf

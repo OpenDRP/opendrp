@@ -2936,5 +2936,5 @@
   "upstream/openssl@4.0.3",
   "upstream/python@3.12.16"
  ],
- "version": "0.12.0"
+ "version": "0.12.1"
 }

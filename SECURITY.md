@@ -59,7 +59,7 @@ A useful report contains:
 
 ## Supported versions
 
-This checkout targets platform v0.12.0. Check [published releases](https://github.com/OpenDRP/opendrp/releases)
+This checkout targets platform v0.12.1. Check [published releases](https://github.com/OpenDRP/opendrp/releases)
 for the latest stable **platform** tag and its matching images. Connector SDK
 tags follow a separate schedule. We maintain `main` and may ask you to
 reproduce an issue there. We do not guarantee backports to v0.11.x.

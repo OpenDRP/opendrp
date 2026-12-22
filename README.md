@@ -6,7 +6,7 @@ OpenDRP is a self-hosted Digital Risk Protection platform for one organization. 
 
 > **Source-available under Elastic License 2.0.** This tree uses ELv2 for the
 > [covered parts](LICENSING.md). The first stable platform release planned under
-> these terms is v0.12.0. Earlier AGPL releases keep their terms. See [License](#license).
+> these terms is v0.12.1. Earlier AGPL releases keep their terms. See [License](#license).
 
 The platform uses a **core + connector** architecture. The FastAPI core owns application state, authorization, validation, jobs, ingestion, deduplication, alerts, scheduling, audit logs, and the web API. External data sources run in independent connector containers and communicate with the core over HTTP.
 
@@ -242,7 +242,7 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-For a new local build of this 0.12.0 candidate, set `OPENDRP_VERSION=0.12.0`
+For a new local build of this 0.12.1 candidate, set `OPENDRP_VERSION=0.12.1`
 and `OPENDRP_IMAGE_PREFIX=local/opendrp`. Pull only published versions. Pin the
 version in production. Pulling `latest` can change the code and its licence
 without a corresponding change in your configuration.
@@ -797,7 +797,7 @@ Two things are worth knowing before you open it:
 
 Runtime dependencies live in `backend/requirements.txt` and are the only ones installed into the production image. Test, lint and type-check tooling lives in `backend/requirements-dev.txt`; the local Compose stack installs it via the `INSTALL_DEV_REQUIREMENTS` build argument so `make test-backend` keeps working, while a production build omits it.
 
-CI runs a `security` job that fails on known vulnerabilities in the shipped dependency sets (`pip-audit` for the backend runtime requirements and for every connector's hash-locked `requirements.txt`, `npm audit --omit=dev` for the frontend) and reviews newly introduced dependencies on pull requests. Dependabot flags available updates to pip, npm, Docker and GitHub Actions pins. The maintainer evaluates those updates and prepares and tests dependency changes independently.
+CI runs a `security` job that enforces the audit policy below for shipped dependencies (`pip-audit` for the backend runtime requirements and for every connector's hash-locked `requirements.txt`, `npm audit --omit=dev --audit-level=high` for the frontend) and reviews newly introduced dependencies on pull requests. Dependabot flags available updates to pip, npm, Docker and GitHub Actions pins. The maintainer evaluates those updates and prepares and tests dependency changes independently.
 
 What exactly is pinned — the hash-locked Python manifests, the `npm ci` lockfile,
 and the base image tags that are deliberately left floating — is written down once,
@@ -820,27 +820,16 @@ A `repo-hygiene` job runs the repository gates where the checkout is complete: `
 
 The rest of the workflow covers the same ground from other angles: the `frontend` job runs the SPA suite with its coverage floors and a production build; `production-integration` runs the PostgreSQL-only suites and the migration round trip against a real database; `compose` validates the Compose configuration without starting it; `release-image-coverage` resolves every Compose profile and fails if an image the stack can ask for is not one the release publishes, and checks that the release creates its tags (`<version>`, `latest`) only from the digest the scan approved; `secrets` scans the whole history with gitleaks (`.gitleaks.toml` allowlists test fixtures by path and nothing else); and `codeql` starts analysing the day the repository is public, because it needs GitHub Advanced Security while it is private.
 
-Known deferred findings, tracked rather than ignored: **none at the time of writing.**
-The build-toolchain advisories this list used to carry were devDependencies, and the
-entry claimed every fix was a major bump; measured against the tree, that was wrong on
-both counts. `npm audit` over `frontend/package-lock.json` — the full one, dev
-included — reports no advisory, and the fix was a patch and a minor
-(`source-map-js` 1.2.1 → 1.2.2, `vitest` 4.1.11 → 4.1.12, which is also the first
-version `@vitest/mocker` is patched in). On the Python side the test runner is on
-pytest 9 with the pytest-asyncio 1.x line it requires and the SPA is on react-router
-7, so the pytest-asyncio and react-router entries this list used to carry are fixed
-rather than tolerated.
+Known deferred findings
 
-The `security` job, not this paragraph, is what keeps that true: shipped dependencies
-are a blocking gate (`npm audit --omit=dev --audit-level=high`, and `pip-audit` over the
-backend runtime plus every connector's hash-locked `requirements.txt`), while the full
-`npm audit` runs beside it reported-only — so a dev-toolchain advisory reappears in the
-job's output the day it lands. `scripts/check_deferred_advisories.py` then compares those
-audits' JSON with this section, in both directions: an advisory they report and this
-list omits fails the job, and so does a row here that no audit reports any more — which
-is exactly how the old paragraph aged. A deferral, when one is worth making, is a row
-in this section's table (`| Package | Ecosystem | Why it is deferred |`); the sentence
-above means the table is empty.
+| Package | Ecosystem | Why it is deferred |
+|---|---|---|
+| Pillow 13.0.0 | PyPI, OpenDRP 0.12.1 backend runtime only | [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9) can terminate a process during certain ImageMath operations, affecting availability. No fixed package has shipped. OpenDRP maintainers will [review the upstream release](https://github.com/python-pillow/Pillow/issues/10276) on 2 January 2027 and remove the deferral as soon as a fix ships or by 2027-01-03T00:00:00Z, whichever comes first. |
+
+The `security` job prints the original runtime audit and warns when applying
+this deferral. Other runtime findings, build dependencies and connector locks
+remain subject to strict audits. The frontend production audit blocks high
+and critical findings. The full npm audit also reports development dependencies.
 
 ## Development commands
 
