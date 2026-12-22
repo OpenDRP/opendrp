@@ -11,7 +11,7 @@ with it.
 
 ## [Unreleased]
 
-## [0.12.1] - Unreleased
+## [0.12.1] - 2026-12-22
 
 The v0.12.0 platform tag did not produce a stable release or registry images.
 Upgrade directly from v0.11.1 after v0.12.1 is published.
