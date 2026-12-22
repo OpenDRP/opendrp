@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import runpy
+import shutil
 import tarfile
 from pathlib import Path
 
@@ -11,7 +12,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-tool = runpy.run_path(str(ROOT / ".github/verify_oci.py"))
+delivery = runpy.run_path(str(ROOT / ".github/delivery.py"))
+tool = delivery["OCI"]
 verify = tool["verify"]
 REV = "a" * 40
 
@@ -43,15 +45,24 @@ FILES = {"usr/share/doc/opendrp/LICENSE": b"terms",
          "usr/share/nginx/html/licenses/THIRD_PARTY_NOTICES.txt": b"notices"}
 
 
-def fixture(root, *, name="frontend", defect="", missing=False, wrong_subject=False, anonymous=False, private=False):
+INDEX = "application/vnd.oci.image.index.v1+json"
+MANIFEST = "application/vnd.oci.image.manifest.v1+json"
+CONFIG = "application/vnd.oci.image.config.v1+json"
+LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
+REF = "org.opencontainers.image.ref.name"
+ARTIFACT = "application/vnd.docker.attestation.manifest.v1+json"
+
+
+def fixture(root, *, registry=False, name="frontend", defect="", missing=False,
+            wrong_subject=False, anonymous=False, private=False):
     folder = root / "blobs/sha256"
     folder.mkdir(parents=True)
 
-    def blob(value):
+    def blob(value, media=CONFIG):
         data = value if isinstance(value, bytes) else json.dumps(value).encode()
         digest = hashlib.sha256(data).hexdigest()
         (folder / digest).write_bytes(data)
-        return {"size": len(data), "digest": "sha256:" + digest}
+        return {"mediaType": media, "size": len(data), "digest": "sha256:" + digest}
 
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
@@ -72,7 +83,8 @@ def fixture(root, *, name="frontend", defect="", missing=False, wrong_subject=Fa
             put(archive, tool["SOURCE_PATH"], b"changed" if defect == "archive" else b"sources")
     config = blob({"os": "linux", "architecture": "amd64", "config": {"Labels": {
         "org.opencontainers.image.revision": REV, "org.opendrp.image": name}}})
-    image = blob({"config": config, "layers": [blob(data.getvalue()), blob(sources.getvalue())]})
+    image = blob({"schemaVersion": 2, "mediaType": MANIFEST, "config": config,
+                  "layers": [blob(data.getvalue(), LAYER), blob(sources.getvalue(), LAYER)]}, MANIFEST)
     image["platform"] = {"os": "linux", "architecture": "amd64"}
     layers = []
     for kind, content in [
@@ -80,17 +92,184 @@ def fixture(root, *, name="frontend", defect="", missing=False, wrong_subject=Fa
         ("https://slsa.dev/provenance/v1", {"buildDefinition": {
             "buildType": "https://github.com/moby/buildkit/fixture", "resolvedDependencies": ["base"]}}),
     ]:
+        if defect == "empty_sbom" and "packages" in content:
+            content["packages"] = []
+        if defect == "empty_provenance" and "buildDefinition" in content:
+            content["buildDefinition"]["resolvedDependencies"] = []
         digest = "0" * 64 if wrong_subject else image["digest"][7:]
         layer = blob({"subject": [] if anonymous else [{"digest": {"sha256": digest}}],
-                      "predicateType": kind, "predicate": content})
+                      "predicateType": kind, "predicate": content}, "application/vnd.in-toto+json")
         layer["annotations"] = {"in-toto.io/predicate-type": kind}
         layers.append(layer)
-    att = blob({"config": blob({}), "layers": layers[:1] if missing else layers})
-    att["platform"] = {"os": "unknown"}
-    att["annotations"] = {"vnd.docker.reference.digest": image["digest"]}
-    top = blob({"manifests": [image, att]})
-    (root / "index.json").write_text(json.dumps({"manifests": [top]}))
+    att_type = INDEX if defect == "manifest_type" else MANIFEST
+    att = blob({"schemaVersion": 2, "mediaType": att_type, "config": blob({}),
+                "layers": layers[:1] if missing else layers}, MANIFEST)
+    att["platform"] = {"os": "unknown", "architecture": "unknown"}
+    att["annotations"] = {"vnd.docker.reference.digest": image["digest"],
+                          "vnd.docker.reference.type": "attestation-manifest"}
+
+    if defect == "att_platform":
+        att["platform"]["architecture"] = "amd64"
+    if defect == "ref_type":
+        att["annotations"]["vnd.docker.reference.type"] = "other"
+    if defect == "ref_digest":
+        att["annotations"]["vnd.docker.reference.digest"] = config["digest"]
+
+    def index(entries):
+        return {"schemaVersion": 2, "mediaType": INDEX, "manifests": entries}
+
+    top = blob(index([image, att]), INDEX)
+    entries = [top]
+    if registry:
+        top["annotations"] = {REF: "check"}
+        child = {key: att[key] for key in ("digest", "mediaType", "size")}
+        child["artifactType"] = ARTIFACT
+        aux = blob(index([child]), INDEX)
+        aux["annotations"] = {REF: image["digest"].replace(":", "-")}
+        entries.insert(0, aux)
+    (root / "index.json").write_text(json.dumps(index(entries)))
     return top["digest"]
+
+
+def test_registry_read_back(tmp_path, monkeypatch):
+    digests = {name: fixture(tmp_path / name, name=name, registry=True) for name in delivery["IMAGES"]}
+    copied = []
+
+    def transport(source, target):
+        name = source.split("/")[-1].split("@")[0]
+        assert source == f"local/{name}@{digests[name]}"
+        assert target.startswith("ocidir://") and target.endswith(":check")
+        shutil.copytree(tmp_path / name, target.removeprefix("ocidir://").removesuffix(":check"))
+        copied.append(name)
+
+    read_back = delivery["read_back"]
+    monkeypatch.setitem(read_back.__globals__, "copy", transport)
+    read_back(digests, REV, "local")
+    assert copied == list(delivery["IMAGES"])
+
+
+@pytest.mark.parametrize("shape", ["alone", "first", "last"])
+def test_registry_layout(tmp_path, shape):
+    digest = fixture(tmp_path, registry=True)
+    path = tmp_path / "index.json"
+    outer = json.loads(path.read_bytes())
+    if shape == "alone":
+        outer["manifests"].pop(0)
+    elif shape == "last":
+        outer["manifests"].reverse()
+    path.write_text(json.dumps(outer))
+    before = path.read_bytes()
+    proof = tmp_path / "proof"
+    if shape != "alone":
+        with pytest.raises(ValueError, match="single export root"):
+            verify(tmp_path, digest, REV, proof, "frontend")
+        assert not proof.exists()
+    result = verify(tmp_path, digest, REV, proof, "frontend", registry=True)
+    assert result["digest"] == digest
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("bad,reason", [
+    ("missing", "one check"), ("duplicate", "one check"), ("extra", "extra registry"),
+    ("unknown", "referrers name"), ("runtime", "referrers name"),
+    ("digest", "Expected digest"), ("size", "Blob mismatch"), ("type", "descriptor type"),
+    ("absent", "Blob mismatch"), ("aux_hash", "Blob mismatch"), ("aux_size", "Blob mismatch"),
+    ("size_type", "descriptor size"),
+    ("outer_schema", "OCI document"), ("array", "manifests list"), ("annotations", "annotations"),
+    ("descriptor", "descriptor type"), ("aux_schema", "OCI document"), ("aux_type", "OCI document"),
+    ("empty", "one referrer"), ("expanded", "one referrer"), ("artifact", "artifact type"),
+    ("child_size", "does not match"), ("child_type", "descriptor type"), ("foreign", "does not match"),
+    ("layer", "Blob mismatch"), ("revision", "revision"),
+])
+def test_registry_rejects_invalid_graph(tmp_path, bad, reason):
+    digest = fixture(tmp_path, registry=True)
+    root = tmp_path / "index.json"
+    outer = json.loads(root.read_bytes())
+    entries = outer["manifests"]
+    aux, check = entries
+
+    def path(desc):
+        return tmp_path / "blobs/sha256" / desc["digest"][7:]
+
+    index = json.loads(path(check).read_bytes())
+    runtime = index["manifests"][0]
+    if bad == "missing":
+        entries.remove(check)
+    elif bad == "duplicate":
+        entries[0] = check
+    elif bad == "extra":
+        entries.append(aux)
+    elif bad == "unknown":
+        entries[0] = dict(check, annotations={REF: "unrelated"})
+    elif bad == "runtime":
+        aux["annotations"][REF] = digest.replace(":", "-")
+    elif bad == "digest":
+        digest = runtime["digest"]
+    elif bad == "size":
+        check["size"] += 1
+    elif bad == "type":
+        check["mediaType"] = MANIFEST
+    elif bad == "absent":
+        path(aux).unlink()
+    elif bad == "aux_hash":
+        path(aux).write_bytes(b"x" * aux["size"])
+    elif bad == "aux_size":
+        aux["size"] += 1
+    elif bad == "size_type":
+        aux["size"] = True
+    elif bad == "outer_schema":
+        outer["schemaVersion"] = "2"
+    elif bad == "array":
+        outer["manifests"] = {}
+    elif bad == "annotations":
+        check["annotations"] = []
+    elif bad == "descriptor":
+        entries[0] = None
+    elif bad == "layer":
+        manifest = json.loads(path(runtime).read_bytes())
+        path(manifest["layers"][0]).write_bytes(b"changed")
+    elif bad != "revision":
+        # Re-hash the modified document so the test reaches the binding check.
+        obj = json.loads(path(aux).read_bytes())
+        links = obj["manifests"]
+        if bad == "aux_schema":
+            obj["schemaVersion"] = 1
+        elif bad == "aux_type":
+            obj["mediaType"] = MANIFEST
+        elif bad == "empty":
+            links.clear()
+        elif bad == "expanded":
+            links.append(links[0])
+        elif bad == "artifact":
+            links[0]["artifactType"] = MANIFEST
+        elif bad == "child_size":
+            links[0]["size"] += 1
+        elif bad == "child_type":
+            links[0]["mediaType"] = INDEX
+        elif bad == "foreign":
+            links[0].update(digest=runtime["digest"], size=runtime["size"])
+        data = json.dumps(obj).encode()
+        aux.update(digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data))
+        path(aux).write_bytes(data)
+
+    root.write_text(json.dumps(outer))
+    with pytest.raises(ValueError, match=reason):
+        verify(tmp_path, digest, "b" * 40 if bad == "revision" else REV, tmp_path / "proof",
+               "frontend", registry=True)
+    assert not (tmp_path / "proof").exists()
+
+
+@pytest.mark.parametrize("defect,reason", [
+    ("att_platform", "platforms"), ("ref_type", "reference"), ("ref_digest", "reference"),
+    ("empty_sbom", "Empty SBOM"), ("empty_provenance", "Empty build provenance"),
+    ("manifest_type", "OCI document"), ("wrong_subject", "subject"), ("missing_provenance", "Incomplete"),
+])
+def test_registry_checks_inner_graph(tmp_path, defect, reason):
+    digest = fixture(tmp_path, registry=True, defect=defect,
+                     wrong_subject=defect == "wrong_subject", missing=defect == "missing_provenance")
+    with pytest.raises(ValueError, match=reason):
+        verify(tmp_path, digest, REV, tmp_path / "proof", "frontend", registry=True)
+    assert not (tmp_path / "proof").exists()
 
 
 def test_export_evidence(tmp_path):
@@ -129,7 +308,7 @@ def test_candidate_images_cover_release():
 
 
 @pytest.mark.parametrize("defect", ["license", "notices", "missing", "archive", "hidden", "package", "superseded",
-                                    "digest", "incomplete", "revision", "ok"])
+                                    "digest", "incomplete", "revision", "second_root", "ok"])
 def test_verify_entire_set_before_upload(tmp_path, monkeypatch, defect):
     delivery = runpy.run_path(str(ROOT / ".github/delivery.py"))
     publish = delivery["publish"]
@@ -143,9 +322,9 @@ def test_verify_entire_set_before_upload(tmp_path, monkeypatch, defect):
             continue
         layout = folder / "layout"
         bad = defect if name == names[-1] else ""
-        digest = fixture(layout, name=name, defect=bad)
+        digest = fixture(layout, name=name, defect=bad, registry=bad == "second_root")
         digests[name] = digest
-        if bad in ("license", "notices", "missing", "archive", "hidden", "package", "superseded"):
+        if bad in ("second_root", "license", "notices", "missing", "archive", "hidden", "package", "superseded"):
             (folder / "verified.json").write_text(json.dumps({"digest": digest}))
         else:
             record = verify(layout, digest, REV, folder, name)

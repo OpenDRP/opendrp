@@ -59,7 +59,7 @@ def read_back(digests, revision, prefix):
         with tempfile.TemporaryDirectory() as tmp:
             layout = Path(tmp) / "layout"
             copy(f"{prefix}/{name}@{digest}", f"ocidir://{layout}:check")
-            OCI["verify"](layout, digest, revision, Path(tmp) / "proof", name)
+            OCI["verify"](layout, digest, revision, Path(tmp) / "proof", name, registry=True)
 
 
 def manifest(digests, revision, prefix, version):
