@@ -44,6 +44,7 @@ def check_delivery(layout, manifest, config, image):
 INDEX = "application/vnd.oci.image.index.v1+json"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 CONFIG = "application/vnd.oci.image.config.v1+json"
+EMPTY = "application/vnd.oci.empty.v1+json"
 LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
 REF_NAME = "org.opencontainers.image.ref.name"
 ATTESTATION = "application/vnd.docker.attestation.manifest.v1+json"
@@ -104,6 +105,20 @@ def platform(desc):
     value = desc.get("platform")
     require(isinstance(value, dict), "Missing platform")
     return value.get("os"), value.get("architecture")
+
+
+def verify_attestation_manifest(att, runtime, blob):
+    require(att.get("artifactType") == ATTESTATION, "Unexpected attestation artifact type")
+    subject = descriptor(att.get("subject"), MANIFEST)
+    require(all(subject[key] == runtime[key] for key in ("digest", "size", "mediaType")),
+            "Attestation manifest does not reference this runtime")
+
+    # The OCI artifact has a two-byte empty config, distinct from the runtime config.
+    config = descriptor(att.get("config"), EMPTY)
+    require(config["size"] == 2 and blob(config).read_bytes() == b"{}", "Invalid empty config")
+    if "data" in config:
+        # Canonical base64 for the exact bytes checked above.
+        require(config["data"] == "e30=", "Invalid inline empty config")
 
 
 def verify_referrers(aux, runtime, attestation, blob):
@@ -168,7 +183,7 @@ def verify(layout, digest, revision, output, image, *, registry=False):
     require(source_count == 1, "Missing or duplicate source archive")
     delivery = check_delivery(layout, manifest, config, image)
     att = document(blob(ref), MANIFEST)
-    document(blob(descriptor(att.get("config"), CONFIG)))
+    verify_attestation_manifest(att, runtime, blob)
     evidence = {}
     for layer in descriptors(att, "layers", "application/vnd.in-toto+json"):
         statement = document(blob(layer))

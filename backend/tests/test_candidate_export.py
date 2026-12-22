@@ -48,13 +48,14 @@ FILES = {"usr/share/doc/opendrp/LICENSE": b"terms",
 INDEX = "application/vnd.oci.image.index.v1+json"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 CONFIG = "application/vnd.oci.image.config.v1+json"
+EMPTY = "application/vnd.oci.empty.v1+json"
 LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
 REF = "org.opencontainers.image.ref.name"
 ARTIFACT = "application/vnd.docker.attestation.manifest.v1+json"
 
 
 def fixture(root, *, registry=False, name="frontend", defect="", missing=False,
-            wrong_subject=False, anonymous=False, private=False):
+            wrong_subject=False, anonymous=False, private=False, mutate_attestation=None):
     folder = root / "blobs/sha256"
     folder.mkdir(parents=True)
 
@@ -83,6 +84,8 @@ def fixture(root, *, registry=False, name="frontend", defect="", missing=False,
             put(archive, tool["SOURCE_PATH"], b"changed" if defect == "archive" else b"sources")
     config = blob({"os": "linux", "architecture": "amd64", "config": {"Labels": {
         "org.opencontainers.image.revision": REV, "org.opendrp.image": name}}})
+    if defect == "runtime_config_type":
+        config["mediaType"] = EMPTY
     image = blob({"schemaVersion": 2, "mediaType": MANIFEST, "config": config,
                   "layers": [blob(data.getvalue(), LAYER), blob(sources.getvalue(), LAYER)]}, MANIFEST)
     image["platform"] = {"os": "linux", "architecture": "amd64"}
@@ -102,8 +105,19 @@ def fixture(root, *, registry=False, name="frontend", defect="", missing=False,
         layer["annotations"] = {"in-toto.io/predicate-type": kind}
         layers.append(layer)
     att_type = INDEX if defect == "manifest_type" else MANIFEST
-    att = blob({"schemaVersion": 2, "mediaType": att_type, "config": blob({}),
-                "layers": layers[:1] if missing else layers}, MANIFEST)
+    # BuildKit emits an OCI artifact with a separate, empty config.
+    artifact = {
+        "schemaVersion": 2, "mediaType": att_type, "artifactType": ARTIFACT,
+        "subject": {key: image[key] for key in ("digest", "mediaType", "size")},
+        "config": {**blob(b"{}", EMPTY), "data": "e30="},
+        "layers": layers[:1] if missing else layers,
+    }
+    if defect == "config_type":
+        artifact["config"]["mediaType"] = CONFIG
+    if mutate_attestation:
+        # Recompute the manifest, index and referrers after each mutation.
+        mutate_attestation(artifact)
+    att = blob(artifact, MANIFEST)
     att["platform"] = {"os": "unknown", "architecture": "unknown"}
     att["annotations"] = {"vnd.docker.reference.digest": image["digest"],
                           "vnd.docker.reference.type": "attestation-manifest"}
@@ -129,6 +143,73 @@ def fixture(root, *, registry=False, name="frontend", defect="", missing=False,
         entries.insert(0, aux)
     (root / "index.json").write_text(json.dumps(index(entries)))
     return top["digest"]
+
+
+@pytest.mark.parametrize("registry", [False, True])
+@pytest.mark.parametrize("inline", [True, False])
+def test_attestation_config(tmp_path, registry, inline):
+    def configure(artifact):
+        if not inline:
+            del artifact["config"]["data"]
+
+    digest = fixture(tmp_path, registry=registry, mutate_attestation=configure)
+    proof = tmp_path / "proof"
+    result = verify(tmp_path, digest, REV, proof, "frontend", registry=registry)
+    assert result == json.loads((proof / "verified.json").read_bytes())
+    assert result["digest"] == digest
+
+
+@pytest.mark.parametrize("registry", [False, True])
+@pytest.mark.parametrize("defect,reason", [
+    ("runtime_config_type", "descriptor type"),
+    ("config_type", "descriptor type"), ("config_size", "Invalid empty config"),
+    ("config_digest", "Blob mismatch"), ("missing_blob", "Blob mismatch"),
+    ("changed_blob", "Blob mismatch"), ("nonempty_config", "Invalid empty config"),
+    ("inline_mismatch", "inline empty config"), ("inline_null", "inline empty config"),
+    ("inline_malformed", "inline empty config"),
+    ("artifact_type", "attestation artifact type"), ("no_artifact", "attestation artifact type"),
+    ("no_subject", "descriptor type"), ("subject_type", "descriptor type"),
+    ("subject_size", "does not reference"), ("subject_digest", "does not reference"),
+])
+def test_reject_invalid_attestation_manifest(tmp_path, registry, defect, reason):
+    def invalidate(artifact):
+        config = artifact["config"]
+        subject = artifact["subject"]
+        folder = tmp_path / "blobs/sha256"
+        path = folder / config["digest"][7:]
+        if defect == "config_size":
+            config["size"] += 1
+        elif defect == "config_digest":
+            config["digest"] = "sha256:" + "0" * 64
+        elif defect == "missing_blob":
+            path.unlink()
+        elif defect == "changed_blob":
+            path.write_bytes(b"[]")
+        elif defect == "nonempty_config":
+            # Valid digest, size and inline data for the wrong two bytes.
+            digest = hashlib.sha256(b"[]").hexdigest()
+            (folder / digest).write_bytes(b"[]")
+            config.update(digest="sha256:" + digest, data="W10=")
+        elif defect.startswith("inline_"):
+            config["data"] = {"inline_mismatch": "W10=", "inline_null": None, "inline_malformed": "!"}[defect]
+        elif defect == "artifact_type":
+            artifact["artifactType"] = MANIFEST
+        elif defect == "no_artifact":
+            del artifact["artifactType"]
+        elif defect == "no_subject":
+            del artifact["subject"]
+        elif defect == "subject_type":
+            subject["mediaType"] = INDEX
+        elif defect == "subject_size":
+            subject["size"] += 1
+        elif defect == "subject_digest":
+            subject["digest"] = config["digest"]
+
+    digest = fixture(tmp_path, registry=registry, defect=defect, mutate_attestation=invalidate)
+    proof = tmp_path / "proof"
+    with pytest.raises(ValueError, match=reason):
+        verify(tmp_path, digest, REV, proof, "frontend", registry=registry)
+    assert not proof.exists()
 
 
 def test_registry_read_back(tmp_path, monkeypatch):
@@ -308,7 +389,7 @@ def test_candidate_images_cover_release():
 
 
 @pytest.mark.parametrize("defect", ["license", "notices", "missing", "archive", "hidden", "package", "superseded",
-                                    "digest", "incomplete", "revision", "second_root", "ok"])
+                                    "digest", "incomplete", "revision", "second_root", "config_type", "ok"])
 def test_verify_entire_set_before_upload(tmp_path, monkeypatch, defect):
     delivery = runpy.run_path(str(ROOT / ".github/delivery.py"))
     publish = delivery["publish"]
@@ -324,7 +405,8 @@ def test_verify_entire_set_before_upload(tmp_path, monkeypatch, defect):
         bad = defect if name == names[-1] else ""
         digest = fixture(layout, name=name, defect=bad, registry=bad == "second_root")
         digests[name] = digest
-        if bad in ("second_root", "license", "notices", "missing", "archive", "hidden", "package", "superseded"):
+        if bad in ("second_root", "config_type", "license", "notices", "missing", "archive",
+                   "hidden", "package", "superseded"):
             (folder / "verified.json").write_text(json.dumps({"digest": digest}))
         else:
             record = verify(layout, digest, REV, folder, name)
