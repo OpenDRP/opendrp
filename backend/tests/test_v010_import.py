@@ -15,7 +15,7 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 
-@pytest.mark.parametrize("version", ["0.11.0", "0.11.1", "0.11.23", "0.12.0"])
+@pytest.mark.parametrize("version", ["0.11.0", "0.11.1", "0.11.23", "0.12.0", "0.12.1"])
 def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
     monkeypatch.setattr(m, "__file__", str(tmp_path / "scripts/migrate_v010.py"))
     source = tmp_path / "backend/app/__init__.py"
@@ -31,7 +31,7 @@ def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
         m.read_bundle(path)
 
 
-@pytest.mark.parametrize("version", ["0.10.0", "0.12.1", "0.13.0", "0.11.01", "0.12", "v0.12.0", "0.12.0-rc1"])
+@pytest.mark.parametrize("version", ["0.10.0", "0.12.2", "0.13.0", "0.11.01", "0.12", "v0.12.0", "0.12.0-rc1"])
 def test_unreviewed_target_is_refused(tmp_path, monkeypatch, version):
     monkeypatch.setattr(m, "__file__", str(tmp_path / "scripts/migrate_v010.py"))
     source = tmp_path / "backend/app/__init__.py"

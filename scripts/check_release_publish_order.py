@@ -75,8 +75,14 @@ def validate_release_order(source: str) -> list[str]:
         if [line.strip() for line in blocks[job].splitlines() if command in line] != [command]:
             failures.append(f"{job}: missing or modified gate command")
     requirements = {
-        "verify-version": [_CI, "python scripts/check_version_consistency.py"],
+        "verify-version": [
+            _CI, "python scripts/check_version_consistency.py",
+            'python .github/source_archive.py "$RUNNER_TEMP/sources.zip"',
+            "name: image-sources", "path: ${{ runner.temp }}/sources.zip",
+        ],
         "build-and-push": [
+            "name: image-sources", "path: ${{ runner.temp }}/input",
+            "OPENDRP_SOURCE_ARCHIVE: ${{ runner.temp }}/input/sources.zip",
             'run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" '
             '"$RUNNER_TEMP/export" "${{ matrix.image }}" retain',
             "name: oci-${{ matrix.image }}", "path: ${{ runner.temp }}/export/",

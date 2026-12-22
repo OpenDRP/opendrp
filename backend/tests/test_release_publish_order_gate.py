@@ -23,6 +23,9 @@ def test_shipped_release_workflow_publishes_only_after_the_scan():
     ('REQUIRE_MIGRATION_PROOF: "1"', 'REQUIRE_MIGRATION_PROOF: "0"'),
     ("bash .github/build_candidate.sh", "docker/build-push-action@bad"),
     (" retain", ""),
+    ("OPENDRP_SOURCE_ARCHIVE:", "SKIP_ARCHIVE:"),
+    ("python .github/source_archive.py", "echo"),
+
     ("pattern: oci-*", "pattern: *"),
     ("python .github/delivery.py publish", "docker push image:latest"),
     ("python .github/delivery.py publish", "python .github/delivery.py publish || true"),

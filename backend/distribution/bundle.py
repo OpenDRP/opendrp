@@ -161,7 +161,7 @@ def verify_inputs():
     pool = read(checked(HERE, "sources.json", catalog["pool"]))
     for image in IMAGES:
         index = read(checked(HERE, f"{image}.json", catalog["images"][image]))
-        if index["image"] != image or index["version"] != "0.12.0":
+        if index["image"] != image or index["version"] != "0.12.1":
             raise ValueError(f"Image version mismatch: {image}")
         verify_evidence(index, pool, catalog["texts"])
         source_files(index, pool)
@@ -173,7 +173,7 @@ def install(image, root, output):
     index_path = checked(HERE, f"{image}.json", catalog["images"][image])
     index = read(index_path)
     pool = read(checked(HERE, "sources.json", catalog["pool"]))
-    if index["image"] != image or index["version"] != "0.12.0":
+    if index["image"] != image or index["version"] != "0.12.1":
         raise ValueError("Wrong image or release")
     verify_evidence(index, pool, catalog["texts"])
     for path, sha in index["files"].items():

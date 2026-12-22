@@ -870,7 +870,31 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  image-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Prepare the reviewed source archive once for the matrix
+        run: python .github/source_archive.py "$RUNNER_TEMP/sources.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-sources
+          path: ${{ runner.temp }}/sources.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   candidate-images:
+    needs: image-sources
     runs-on: ubuntu-latest
     timeout-minutes: 80
     strategy:
@@ -898,7 +922,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: image-sources
+          path: ${{ runner.temp }}/input
       - name: Verify candidate layers, SBOM and provenance without pushing
+        env:
+          OPENDRP_SOURCE_ARCHIVE: ${{ runner.temp }}/input/sources.zip
         run: bash .github/build_candidate.sh "${{ matrix.context }}" "${{ matrix.dockerfile }}" "$RUNNER_TEMP/evidence" "${{ matrix.image }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -909,7 +939,7 @@ jobs:
 
   ci-required:
     if: always()
-    needs: [candidate-images, connector-sdk, backend-static, backend-tests, backend, production-integration, migration-rollback, upgrade, frontend, release-image-coverage, compose, e2e, repo-hygiene, secrets, codeql, security]
+    needs: [image-sources, candidate-images, connector-sdk, backend-static, backend-tests, backend, production-integration, migration-rollback, upgrade, frontend, release-image-coverage, compose, e2e, repo-hygiene, secrets, codeql, security]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -921,7 +951,7 @@ jobs:
           import json, os
           results = json.loads(os.environ["RESULTS"])
           failed = {job: data["result"] for job, data in results.items() if data["result"] != "success"}
-          expected = set("candidate-images connector-sdk backend-static backend-tests backend production-integration migration-rollback upgrade frontend release-image-coverage compose e2e repo-hygiene secrets codeql security".split())
+          expected = set("image-sources candidate-images connector-sdk backend-static backend-tests backend production-integration migration-rollback upgrade frontend release-image-coverage compose e2e repo-hygiene secrets codeql security".split())
           if set(results) != expected or failed:
               raise SystemExit(f"Unexpected or missing jobs {set(results) ^ expected}, unsuccessful {failed}")
           PY

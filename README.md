@@ -6,7 +6,7 @@ OpenDRP is a self-hosted Digital Risk Protection platform for one organization. 
 
 > **Source-available under Elastic License 2.0.** This tree uses ELv2 for the
 > [covered parts](LICENSING.md). The first stable platform release planned under
-> these terms is v0.12.0. Earlier AGPL releases keep their terms. See [License](#license).
+> these terms is v0.12.1. Earlier AGPL releases keep their terms. See [License](#license).
 
 The platform uses a **core + connector** architecture. The FastAPI core owns application state, authorization, validation, jobs, ingestion, deduplication, alerts, scheduling, audit logs, and the web API. External data sources run in independent connector containers and communicate with the core over HTTP.
 
@@ -242,7 +242,7 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-For a new local build of this 0.12.0 candidate, set `OPENDRP_VERSION=0.12.0`
+For a new local build of this 0.12.1 candidate, set `OPENDRP_VERSION=0.12.1`
 and `OPENDRP_IMAGE_PREFIX=local/opendrp`. Pull only published versions. Pin the
 version in production. Pulling `latest` can change the code and its licence
 without a corresponding change in your configuration.

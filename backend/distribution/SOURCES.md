@@ -1,4 +1,4 @@
-# OpenDRP 0.12.0 image materials
+# OpenDRP 0.12.1 image materials
 
 This is a local review build. Do not distribute it, including as a candidate,
 while image.json lists unresolved groups. A passing checksum only identifies
