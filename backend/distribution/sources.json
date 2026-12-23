@@ -6301,7 +6301,7 @@
   ],
   [
    "libxcb-1.17.0.tar.gz",
-   "https://www.x.org/releases/individual/lib/libxcb-1.17.0.tar.gz",
+   "https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.gz",
    "2c69287424c9e2128cb47ffe92171e10417041ec2963bceafb65cb3fcf8f0b85"
   ],
   [
