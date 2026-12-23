@@ -776,7 +776,7 @@ jobs:
         # This check must stay green: if an advisory has no released fix, add an
         # explicit `--ignore-vuln <ID>` line with the reason in a comment rather
         # than dropping the step.
-        # OpenDRP 0.12.1 runtime only, Pillow 13.0.0, CVE-2026-137940.
+        # OpenDRP 0.12.2 runtime only, Pillow 13.0.0, CVE-2026-137940.
         # https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9
         # No fixed release yet. Remove when a fix ships or by 2027-01-03T00:00:00Z.
         run: |
@@ -793,7 +793,7 @@ jobs:
             status=2
           elif [[ "$status" == 1 ]] && python ../scripts/check_pillow_deferral.py requirements.txt "$raw"; then
             echo
-            echo "::warning::OpenDRP 0.12.1 temporarily defers Pillow 13.0.0 CVE-2026-137940 until a fix ships or 2027-01-03T00:00:00Z."
+            echo "::warning::OpenDRP 0.12.2 temporarily defers Pillow 13.0.0 CVE-2026-137940 until a fix ships or 2027-01-03T00:00:00Z."
             if pip-audit --strict --requirement requirements.txt --ignore-vuln CVE-2026-137940 \
                 -f json -o "$filtered" && python ../scripts/check_pillow_deferral.py requirements.txt "$raw" "$filtered"; then
               status=0

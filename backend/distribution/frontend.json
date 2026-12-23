@@ -1024,7 +1024,7 @@
    "name": "Web client",
    "notice": "usr/share/nginx/html/licenses/THIRD_PARTY_NOTICES.txt",
    "terms": "See browser notices",
-   "version": "0.12.1"
+   "version": "0.12.2"
   }
  ],
  "removed": {
@@ -1209,5 +1209,5 @@
   "upstream/njs@0.9.9",
   "upstream/pkg-oss-njs@0.9.9"
  ],
- "version": "0.12.1"
+ "version": "0.12.2"
 }

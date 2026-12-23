@@ -11,6 +11,51 @@ with it.
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-23
+
+The v0.12.0 platform build stopped before publishing images. The v0.12.1
+build published candidate images but stopped before promotion. Neither
+attempt produced a stable platform release. Keep production on v0.11.1
+until v0.12.2 and its images have been published and verified.
+
+### Fixed
+
+- Verify the named OCI index returned by regctl and check that any auxiliary
+  referrers index points to the same runtime attestation. Validate empty
+  attestation configs and their subjects. BuildKit exports still require
+  a single root matching the build metadata.
+
+### Security
+
+- The backend still pins Pillow 13.0.0. [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+  can terminate a process during certain ImageMath operations. The OpenDRP
+  maintainer accepts this availability risk for the 0.12.2 backend runtime
+  only. The audit deferral ends when a fixed package ships or at
+  2027-01-03T00:00:00Z, whichever comes first. We will remove the exception,
+  verify the update and rerun the release checks. Image scans remain mandatory.
+
+### Licensing and upgrade
+
+- Review the [Elastic License 2.0](https://github.com/OpenDRP/opendrp/blob/v0.12.2/LICENSE),
+  [scope and exceptions](https://github.com/OpenDRP/opendrp/blob/v0.12.2/LICENSING.md)
+  and [third-party notices](https://github.com/OpenDRP/opendrp/blob/v0.12.2/THIRD_PARTY_NOTICES.md)
+  for this version. Earlier [platform](https://github.com/OpenDRP/opendrp/blob/v0.11.1/LICENSE)
+  and [SDK](https://github.com/OpenDRP/opendrp/blob/sdk-v0.11.1/LICENSE) copies
+  retain their AGPLv3 terms. Each image includes notices and corresponding
+  sources under `/usr/share/doc/opendrp/`.
+- [Upgrade directly from v0.11.1](https://github.com/OpenDRP/opendrp/blob/v0.12.2/docs/upgrading.md)
+  once the release is verified. Resolve interrupted operations, disable
+  0.1.x add-ons and remove selections on the old installation. Keep a
+  verified snapshot, keys, configuration and pinned images. For rollback,
+  restore the matching backup to clean volumes with the previous version.
+  Never run the old backend against the migrated database.
+- The [Connector SDK](https://github.com/OpenDRP/opendrp/releases/tag/sdk-v0.12.0)
+  and catalog platform remain at 0.12.0. Verify each package and renew its
+  approval separately for [HIBP](https://github.com/OpenDRP/opendrp-connectors/releases/tag/hibp-v0.2.0),
+  [URLhaus](https://github.com/OpenDRP/opendrp-connectors/releases/tag/urlhaus-v0.2.0),
+  [OpenPhish](https://github.com/OpenDRP/opendrp-connectors/releases/tag/openphish-v0.2.0)
+  and [Ransomware.live](https://github.com/OpenDRP/opendrp-connectors/releases/tag/ransomware-live-v0.2.0).
+
 ## [0.12.1] - 2026-12-22
 
 The v0.12.0 platform tag did not produce a stable release or registry images.

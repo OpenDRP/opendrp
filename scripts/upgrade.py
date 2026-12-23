@@ -14,7 +14,7 @@ else:
     import addons
 
 
-SUPPORTED = {"0.11.0", "0.11.1", "0.12.0", "0.12.1"}
+SUPPORTED = {"0.11.0", "0.11.1", "0.12.0", "0.12.1", "0.12.2"}
 PACKAGE_HELP = (
     "Check python setup.py connectors status <package> on the previous installation. "
     "Run python setup.py connectors disable <package> and python setup.py connectors remove <package> "

@@ -40,9 +40,10 @@ own terms.
 
 ## Release history
 
-The first stable platform release planned for this licence line is v0.12.1.
-The v0.12.0 source tag exists, but its platform images were not published.
-The separately released Connector SDK remains at sdk-v0.12.0.
+The first stable platform release planned for this licence line is v0.12.2.
+The v0.12.0 tag produced no platform images. The v0.12.1 tag produced
+candidate images only. The source and candidate images retain their
+applicable terms. The Connector SDK remains at sdk-v0.12.0.
 
 The [v0.11.1 platform](https://github.com/OpenDRP/opendrp/blob/v0.11.1/LICENSE)
 and [sdk-v0.11.1 SDK](https://github.com/OpenDRP/opendrp/blob/sdk-v0.11.1/LICENSE)

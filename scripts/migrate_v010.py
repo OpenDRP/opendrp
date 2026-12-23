@@ -1,4 +1,4 @@
-"""Offline v0.10.0 backup -> disabled, verified v0.11.x, v0.12.0 or v0.12.1 backup. Never use a live database.
+"""Offline v0.10.0 backup -> disabled, verified v0.11.x, v0.12.0, v0.12.1 or v0.12.2 backup. Never use a live database.
 
 Requires Docker with local trusted images and Python 3.12 with cryptography.
 Only trusted, offline PostgreSQL archives from a quiesced single installation
@@ -89,9 +89,9 @@ def target_version():
     except (SyntaxError, ValueError):
         raise Refused("Invalid platform version declaration") from None
     if len(versions) == 1 and isinstance(version := versions[0], str):
-        if version in {"0.12.0", "0.12.1"} or re.fullmatch(r"0\.11\.(0|[1-9][0-9]*)", version):
+        if version in {"0.12.0", "0.12.1", "0.12.2"} or re.fullmatch(r"0\.11\.(0|[1-9][0-9]*)", version):
             return version
-    raise Refused("This importer requires a v0.11.x, v0.12.0 or v0.12.1 checkout")
+    raise Refused("This importer requires a v0.11.x, v0.12.0, v0.12.1 or v0.12.2 checkout")
 
 
 TARGET_VERSION = target_version()

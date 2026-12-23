@@ -8,20 +8,22 @@ Plan a maintenance window. Keep the installation closed to users until the
 automated checks and a test notification have succeeded. The API applies
 migrations under a PostgreSQL advisory lock at startup.
 
-## Choosing a path to v0.12.1
+## Choosing a path to v0.12.2
 
-The v0.12.0 platform tag has no published images. Skip that tag and keep
-v0.11.1 pinned until the v0.12.1 release is published and verified.
+Keep v0.11.1 pinned until the v0.12.2 release and its images are verified.
+The v0.12.0 build stopped before publishing images. The v0.12.1 build
+published candidates only. Skip both tags and all candidate images when
+upgrading production installations.
 The Connector SDK and the package catalog contract remain at 0.12.0.
 
-This checkout targets v0.12.1. Use local builds for rehearsal until a release
+This checkout targets v0.12.2. Use local builds for rehearsal until a release
 is published. Review [Elastic License 2.0](../LICENSE) and its [scope](../LICENSING.md)
 before adopting this code, especially if customers access the service.
 Previously received AGPL copies retain their terms while you comply with them.
 Pulling `latest` can cross this licensing boundary automatically.
 
 - **New installation** — follow [deployment](deployment.md) with empty volumes.
-- **v0.11.1 to v0.12.1** — use [the upgrade](#the-upgrade) below. The same
+- **v0.11.1 to v0.12.2** — use [the upgrade](#the-upgrade) below. The same
   procedure supports v0.11.0. Pin the exact target, keep the old images and
   take a verified snapshot. Equal versions, downgrades and unreviewed targets
   are refused. For [rollback](#rolling-back), restore the matched snapshot
@@ -34,7 +36,7 @@ Pulling `latest` can cross this licensing boundary automatically.
 **Breaking change.** Use this procedure once for a single v0.10.0 installation. Skip the ordinary in-place upgrade and downgrade steps below for this transition.
 
 1. Schedule downtime, stop writes and scheduling, drain workers and take a matching database and report backup with its manifest. Save configuration, encryption keys, image digests and the original volumes separately. Verify restoration on an isolated copy. Keep the original offline.
-2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and a trusted v0.11.x or v0.12.1 backend matching the exact version of the target checkout, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
+2. Prepare Docker with local PostgreSQL 17 Alpine (`postgres:17-alpine`) and a trusted v0.11.x or v0.12.2 backend matching the exact version of the target checkout, plus Python 3.12 with cryptography. In a private directory outside the checkout store the old Fernet keys one per line and a fresh target key separately. Use restricted permissions. Set `PRIVATE` to the absolute directory, `MANIFEST` to the original manifest path and `BACKEND` to the local target image. Preview first, then use a new output directory.
 
 ```sh
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key"
@@ -64,7 +66,7 @@ compatibility against the package manifest before updating each one.
 An installation pins the release through `OPENDRP_VERSION` in `.env`:
 
 ```dotenv
-OPENDRP_VERSION=0.12.1
+OPENDRP_VERSION=0.12.2
 ```
 
 Left unset, Compose resolves every `opendrp` image to `:latest`. The wizard always
@@ -80,7 +82,7 @@ For an interrupted operation, inspect the saved state and run
 `python setup.py connectors recover <package>` to restore the selection
 disabled. Never delete `pending.json` to bypass recovery.
 
-Platform v0.12.1 does not support 0.1.x add-ons. On the **previous
+Platform v0.12.2 does not support 0.1.x add-ons. On the **previous
 installation**, save the private package directory securely. For each selected
 package, including a disabled one without a running container, run
 `python setup.py connectors disable <package>` and then
@@ -178,7 +180,7 @@ on an isolated copy before scheduling production maintenance.
 
 ## Schema revisions
 
-Each supported v0.11.x or v0.12.1 target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
+Each supported v0.11.x or v0.12.2 target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
 
 ### Values worth checking by hand
 
