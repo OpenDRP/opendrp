@@ -1,4 +1,4 @@
-"""Fail closed on the temporary OpenDRP 0.12.1 runtime audit exception."""
+"""Fail closed on the temporary OpenDRP 0.12.2 runtime audit exception."""
 
 import json
 import re
@@ -18,7 +18,7 @@ def eligible(lock, raw, filtered=None):
         return False
     app = (BACKEND / "app/__init__.py").read_text(encoding="utf-8")
     versions = re.findall(r"(?m)^[ \t]*__version__\b[^\n]*", app)
-    if versions != ['__version__ = "0.12.1"']:
+    if versions != ['__version__ = "0.12.2"']:
         return False
     pins = [s.strip() for s in lock.read_text().splitlines() if re.match(r"(?i)^\s*pillow\b", s)]
     if pins != ["pillow==13.0.0 \\"]:

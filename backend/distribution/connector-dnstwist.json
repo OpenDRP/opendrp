@@ -1344,5 +1344,5 @@
   "pypi/setuptools@84.2.1",
   "upstream/python@3.12.16"
  ],
- "version": "0.12.1"
+ "version": "0.12.2"
 }

@@ -6,7 +6,7 @@ OpenDRP is a self-hosted Digital Risk Protection platform for one organization. 
 
 > **Source-available under Elastic License 2.0.** This tree uses ELv2 for the
 > [covered parts](LICENSING.md). The first stable platform release planned under
-> these terms is v0.12.1. Earlier AGPL releases keep their terms. See [License](#license).
+> these terms is v0.12.2. Earlier AGPL releases keep their terms. See [License](#license).
 
 The platform uses a **core + connector** architecture. The FastAPI core owns application state, authorization, validation, jobs, ingestion, deduplication, alerts, scheduling, audit logs, and the web API. External data sources run in independent connector containers and communicate with the core over HTTP.
 
@@ -242,11 +242,13 @@ reads `<placeholder>` as input redirection.
 6. Open the UI at <http://localhost:3000>, sign in with that address and the
    temporary password, and complete the steps the page asks for.
 
-For a new local build of this 0.12.1 candidate, set `OPENDRP_VERSION=0.12.1`
+For a new local build of this 0.12.2 candidate, set `OPENDRP_VERSION=0.12.2`
 and `OPENDRP_IMAGE_PREFIX=local/opendrp`. Pull only published versions. Pin the
 version in production. Pulling `latest` can change the code and its licence
 without a corresponding change in your configuration.
 
+Keep production on v0.11.1 until v0.12.2 is published and verified. Skip
+the failed v0.12.0 and v0.12.1 releases and their candidate tags.
 Before upgrading v0.11.1, review the [licence scope](LICENSING.md) and the
 [upgrade and rollback procedure](docs/upgrading.md). For v0.10.0, use the
 [offline import](docs/upgrading.md#moving-from-v0100-to-v0110) into a clean installation.
@@ -820,16 +822,20 @@ A `repo-hygiene` job runs the repository gates where the checkout is complete: `
 
 The rest of the workflow covers the same ground from other angles: the `frontend` job runs the SPA suite with its coverage floors and a production build; `production-integration` runs the PostgreSQL-only suites and the migration round trip against a real database; `compose` validates the Compose configuration without starting it; `release-image-coverage` resolves every Compose profile and fails if an image the stack can ask for is not one the release publishes, and checks that the release creates its tags (`<version>`, `latest`) only from the digest the scan approved; `secrets` scans the whole history with gitleaks (`.gitleaks.toml` allowlists test fixtures by path and nothing else); and `codeql` starts analysing the day the repository is public, because it needs GitHub Advanced Security while it is private.
 
-Known deferred findings
+### Backend dependency under review
 
-| Package | Ecosystem | Why it is deferred |
-|---|---|---|
-| Pillow 13.0.0 | PyPI, OpenDRP 0.12.1 backend runtime only | [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9) can terminate a process during certain ImageMath operations, affecting availability. No fixed package has shipped. OpenDRP maintainers will [review the upstream release](https://github.com/python-pillow/Pillow/issues/10276) on 2 January 2027 and remove the deferral as soon as a fix ships or by 2027-01-03T00:00:00Z, whichever comes first. |
+Pillow 13.0.0 remains in the backend runtime. Certain ImageMath operations
+can terminate the process. See [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9).
+The OpenDRP maintainer accepts the availability risk for this finding alone
+in the 0.12.2 backend runtime lock. CI prints the full audit and warns on
+deferral. The maintainer will recheck PyPI before distribution. The exception
+ends at the first fixed release or 2027-01-03T00:00:00Z, whichever comes
+first. We will remove the exception, update the lock, verify the package
+and rerun the checks. Trivy still checks every candidate image.
 
-The `security` job prints the original runtime audit and warns when applying
-this deferral. Other runtime findings, build dependencies and connector locks
-remain subject to strict audits. The frontend production audit blocks high
-and critical findings. The full npm audit also reports development dependencies.
+The security job also audits build dependencies and connector locks. The
+frontend production audit blocks high and critical findings. The full npm
+audit also reports development dependencies.
 
 ## Development commands
 

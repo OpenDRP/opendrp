@@ -19,7 +19,7 @@ class PillowDeferralTest(unittest.TestCase):
         self.lock.write_text("pillow==13.0.0 \\\n")
         self.app = root / "app/__init__.py"
         self.app.parent.mkdir()
-        self.app.write_text('__version__ = "0.12.1"\n')
+        self.app.write_text('__version__ = "0.12.2"\n')
         self.issue = dict(id=policy.CVE, aliases=[policy.GHSA], fix_versions=[])
         self.dep = dict(name="pillow", version="13.0.0", vulns=[self.issue])
         self.raw = dict(dependencies=[self.dep])
@@ -44,7 +44,8 @@ class PillowDeferralTest(unittest.TestCase):
 
     def test_changed_inputs(self):
         for path, replacement in [
-            (self.app, '__version__ = "0.12.2"'),
+            (self.app, '__version__ = "0.12.1"'),
+            (self.app, '__version__ = "0.12.3"'),
             (self.lock, self.lock.read_text() * 2),
             (self.lock, "pillow==13.1.0"),
         ]:
@@ -59,6 +60,8 @@ class PillowDeferralTest(unittest.TestCase):
             (self.dep, dict(name="other")),
             (self.dep, dict(version="13.0.1")),
             (self.issue, dict(id="other")),
+            (self.issue, dict(aliases=["other"])),
+            (self.dep, dict(skip_reason="incomplete")),
             (self.issue, dict(fix_versions=["13.1.0"])),
             (self.dep, dict(vulns=[self.issue, self.issue])),
             (self.raw, dict(dependencies=[self.dep, dict(name="other", vulns=[self.issue])])),
@@ -69,6 +72,16 @@ class PillowDeferralTest(unittest.TestCase):
         ]:
             with self.subTest(change=change), patch.dict(obj, change):
                 self.assertFalse(policy.eligible(self.lock, self.raw))
+
+    def test_recheck_before_accepting_filtered_report(self):
+        clean = dict(dependencies=[dict(self.dep, vulns=[])])
+        self.assertTrue(policy.eligible(self.lock, self.raw))
+        self.data["releases"]["13.1.0"] = [{}]
+        self.assertFalse(policy.eligible(self.lock, self.raw, clean))
+
+    def test_deadline_during_request(self):
+        self.clock.now.side_effect = [policy.DEADLINE - timedelta(seconds=1), policy.DEADLINE]
+        self.assertFalse(policy.eligible(self.lock, self.raw))
 
     def test_network_error(self):
         self.request.side_effect = TimeoutError
