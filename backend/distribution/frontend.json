@@ -180,7 +180,7 @@
   "etc/ssl/certs/ca-certificates.crt": "5961c0a3c65459931c023e0075c09733f09aea4ca439cb85bc4a08bb4f3f568b",
   "lib/apk/db/installed": "2f60adeb5a2aac0e65382d86fc3162d6ea382f412f9504a92cd96e7a0d5d9f25",
   "lib/ld-musl-x86_64.so.1": "01e3b793ecda1146c4853dfa350e0515f2137f380fb9fa2370428f7bf9481148",
-  "sbin/apk": "11cb5890f12a07ebd4fa6c71939e9a3384654e928ba86b026d8215f8c707a976",
+  "sbin/apk": "27223ada2a5f5b44d61298d7e9b80c9c9ffca209c8cc7fc997c45842ec27d777",
   "usr/bin/c_rehash": "aa14eca029d7e136147768eef925c2af6e291def5f68e67ccc15034a55699357",
   "usr/bin/curl": "0245018bc932c56f56702dea6d5c08b19408edee0f1e4205ab0cb7740992b371",
   "usr/bin/ssl_client": "68a565c71dcfd70e59b2659cec765e704949b088e288648483680470c7827792",
@@ -190,7 +190,7 @@
   "usr/lib/engines-3/capi.so": "18777f0842a632b5ed8cf026c44f221ac6e19d21c3217163eb2a8d100b23db2d",
   "usr/lib/engines-3/loader_attic.so": "afa45c902325e8a18a76259d9efc71a197e96f42d3f87949d73b8629d1f2eb76",
   "usr/lib/engines-3/padlock.so": "4b0eebaaba39bc5fe1469accb939b61f92aef6d5d351005f3f6fbe446a9b3bd5",
-  "usr/lib/libapk.so.3.0.0": "637efc3e2b0c59f6b30b12a4162bede546c2df4dcda071b3ba0db9770fc2927b",
+  "usr/lib/libapk.so.3.0.0": "948ed6db668edb846c9604adeece8e8bea26f02a1b72ed983124128b7531b60f",
   "usr/lib/libcrypto.so.3": "342e90b5d70f31748929f52f99456b6be4ce76ace1e117a1171218e55e0b89da",
   "usr/lib/libcurl.so.4.8.0": "cc690485c43a1eea2246be7b4366eab92f582a7df12fd6093c964c72d5bcb64f",
   "usr/lib/libexslt.so.0.8.24": "3122a6a58039165735cb285595de8bf5ae5f9bb98ce67e6fff9bd66c97a6f224",
@@ -834,9 +834,9 @@
   {
    "name": "apk-tools",
    "notice": "alpine/NOTICES.txt",
-   "source": "apk/apk-tools@3.0.14-r0",
+   "source": "apk/apk-tools@3.0.15-r0",
    "terms": "GPL-2.0-only",
-   "version": "3.0.14-r0"
+   "version": "3.0.15-r0"
   },
   {
    "name": "brotli-libs",
@@ -897,9 +897,9 @@
   {
    "name": "libapk",
    "notice": "alpine/NOTICES.txt",
-   "source": "apk/apk-tools@3.0.14-r0",
+   "source": "apk/apk-tools@3.0.15-r0",
    "terms": "GPL-2.0-only",
-   "version": "3.0.14-r0"
+   "version": "3.0.15-r0"
   },
   {
    "name": "libcrypto3",
@@ -1050,7 +1050,7 @@
   "apk/alpine-keys@2.6-r0",
   "apk/aom@3.13.1-r1",
   "apk/aom@3.14.1-r0",
-  "apk/apk-tools@3.0.14-r0",
+  "apk/apk-tools@3.0.15-r0",
   "apk/apk-tools@3.0.6-r0",
   "apk/brotli@1.2.0-r0",
   "apk/brotli@1.2.1-r0",

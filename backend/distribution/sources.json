@@ -231,20 +231,20 @@
    "643ab28c83d8d36f87d10f27501341c71b2da92d4aad0083d08405e0ef047e7e"
   ]
  ],
- "apk/apk-tools@3.0.14-r0": [
+ "apk/apk-tools@3.0.15-r0": [
   [
-   "apk-apk-tools@3.0.14-r0--APKBUILD",
-   "https://raw.githubusercontent.com/alpinelinux/aports/45902a673633ff9d3bfb3cc5bf4f839bc995d97d/main/apk-tools/APKBUILD",
-   "fc822004188ef854229172e563f18b9772a4f64377816094e4fd0176f3aa2694"
+   "apk-apk-tools@3.0.15-r0--APKBUILD",
+   "https://raw.githubusercontent.com/alpinelinux/aports/052dd08dc2116cdb3e8504345e44ae7f9236bd1a/main/apk-tools/APKBUILD",
+   "a7241c2e79a7c2997fd2b3cef6b484c4607014e30dc674aea29449e4a93c0022"
   ],
   [
-   "apk-apk-tools@3.0.14-r0--apk-tools-v3.0.14.tar.gz",
-   "https://distfiles.alpinelinux.org/distfiles/v3.23/apk-tools-v3.0.14.tar.gz",
-   "50f23cec34222831071604efb9bcfeb497a5d18ede32196356226f73644c3986"
+   "apk-apk-tools@3.0.15-r0--apk-tools-v3.0.15.tar.gz",
+   "https://distfiles.alpinelinux.org/distfiles/v3.23/apk-tools-v3.0.15.tar.gz",
+   "98dc1c6b1dc502e720e8e083e55ec12729e72e218873f0fb1c586b94e6170fa5"
   ],
   [
-   "apk-apk-tools@3.0.14-r0--repo-hash-sha1.patch",
-   "https://raw.githubusercontent.com/alpinelinux/aports/45902a673633ff9d3bfb3cc5bf4f839bc995d97d/main/apk-tools/repo-hash-sha1.patch",
+   "apk-apk-tools@3.0.15-r0--repo-hash-sha1.patch",
+   "https://raw.githubusercontent.com/alpinelinux/aports/052dd08dc2116cdb3e8504345e44ae7f9236bd1a/main/apk-tools/repo-hash-sha1.patch",
    "0ef3ecc88a5c627ee9486632bbc26e66dd0073e6a9be0c143b25c6e366162df0"
   ]
  ],
