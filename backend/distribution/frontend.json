@@ -178,7 +178,7 @@
   "etc/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub": "207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f",
   "etc/apk/keys/nginx_signing.rsa.pub": "ff7cf138acc09f2a5029300ab713fe6a1440605fca72e2bab76a4da9206fec87",
   "etc/ssl/certs/ca-certificates.crt": "5961c0a3c65459931c023e0075c09733f09aea4ca439cb85bc4a08bb4f3f568b",
-  "lib/apk/db/installed": "2f60adeb5a2aac0e65382d86fc3162d6ea382f412f9504a92cd96e7a0d5d9f25",
+  "lib/apk/db/installed": "f435acaa9dba2a95999bd9e0c264861bcab2cfcae605b652d2f7017dd22ef7cb",
   "lib/ld-musl-x86_64.so.1": "01e3b793ecda1146c4853dfa350e0515f2137f380fb9fa2370428f7bf9481148",
   "sbin/apk": "27223ada2a5f5b44d61298d7e9b80c9c9ffca209c8cc7fc997c45842ec27d777",
   "usr/bin/c_rehash": "aa14eca029d7e136147768eef925c2af6e291def5f68e67ccc15034a55699357",
