@@ -75,6 +75,7 @@ Retain the MIT notice for the template and any retained scaffolding. The migrati
 - `backend/alembic/script.py.mako`
 - `backend/alembic/versions/0001_initial_schema.py`
 - `backend/alembic/versions/0002_connector_addon.py`
+- `backend/alembic/versions/0003_installation_license.py`
 
 ## Contributor Covenant 2.1
 

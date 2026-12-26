@@ -450,6 +450,9 @@ const AUDIT_DESCRIPTIONS: Record<string, (details: Details) => string> = {
         : named("Module updated:", d.module),
 
   // --- settings and alerts ---
+  "license.activated": () => "License activated",
+  "license.replaced": () => "License replaced",
+  "license.rejected": () => "License rejected",
   "settings.update": (d) =>
     Array.isArray(d.updated_fields) && d.updated_fields.length > 0
       ? `Updated settings: ${d.updated_fields.join(", ")}`

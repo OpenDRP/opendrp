@@ -142,6 +142,7 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             "dns_expiry_monitors",
             "ingestion_events",
             "source_accounts",
+            "installation_license",
         } <= tables
 
         async with engine.connect() as connection:
@@ -838,7 +839,7 @@ async def test_a_database_whose_recorded_revision_vanished_is_adopted(monkeypatc
     vanished = "0016_vanished_revision"
     try:
         await asyncio.to_thread(_run_migration, "upgrade", "head")
-        head = _head_revision()
+        await asyncio.to_thread(_run_migration, "downgrade", "0002_connector_addon")
         async with engine.begin() as connection:
             await connection.execute(
                 text("UPDATE alembic_version SET version_num = :vanished"),
@@ -856,15 +857,76 @@ async def test_a_database_whose_recorded_revision_vanished_is_adopted(monkeypatc
             recorded = (
                 await connection.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar_one()
-        assert recorded == head
+        assert recorded == "0002_connector_addon"
 
-        # The recorded revision makes the next start a no-op, not an error.
+        # The next upgrade adds the installation identity without skipping a revision.
         await asyncio.to_thread(_run_migration, "upgrade", "head")
         async with engine.connect() as connection:
+            assert (await connection.execute(text("SELECT version_num FROM alembic_version"))).scalar_one() == _head_revision()
+            assert (await connection.execute(text("SELECT count(*) FROM installation_license"))).scalar_one() == 1
             assert (
                 await connection.execute(
                     text("SELECT count(*) FROM drp_modules WHERE builtin IS TRUE")
                 )
             ).scalar_one() == 7
     finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_license_migration_and_concurrent_replacement(monkeypatch):
+    from uuid import UUID, uuid4
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from app.licensing.service import LicenseService
+    from app.licensing.verifier import LicenseError, fingerprint
+    from tests.test_licensing import NOW, _claims, _document
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", "0002_connector_addon")
+        assert "installation_license" not in await _table_names(engine)
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        async with factory() as db:
+            initial = await LicenseService(db).status()
+        assert UUID(initial["deployment_id"]).version == 4
+        assert initial["state"] == "community"
+        signer = Ed25519PrivateKey.generate()
+        keys = {"test-only": signer.public_key()}
+        documents = [
+            _document(signer, _claims(initial["deployment_id"], sequence=number))
+            for number in (1, 2)
+        ]
+        actors = [uuid4(), uuid4()]
+
+        async def activate(token, actor):
+            async with factory() as db:
+                service = LicenseService(db, keys, lambda: NOW)
+                try:
+                    result = await service.activate(
+                        token, initial["version"], fingerprint(token),
+                        user_id=actor, ip_address="127.0.0.1",
+                    )
+                    return result["version"]
+                except LicenseError as exc:
+                    await db.rollback()
+                    return str(exc)
+
+        results = await asyncio.gather(*(activate(doc, actor) for doc, actor in zip(documents, actors)))
+        assert results.count(initial["version"] + 1) == 1
+        assert results.count("license_conflict") == 1
+        async with factory() as db:
+            assert (await LicenseService(db, keys, lambda: NOW).status())["version"] == 2
+            count = (await db.execute(text(
+                "SELECT count(*) FROM drp_audit_logs WHERE action='license.activated' "
+                "AND user_id IN (:first, :second)"
+            ), {"first": actors[0], "second": actors[1]})).scalar_one()
+            assert count == 1
+    finally:
+        # This suite uses the dedicated migration database. Restore its fresh
+        # Community state for the subsequent PostgreSQL-only suites.
+        await asyncio.to_thread(_run_migration, "downgrade", "0002_connector_addon")
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
         await engine.dispose()

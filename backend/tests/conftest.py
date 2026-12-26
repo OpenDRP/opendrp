@@ -176,6 +176,13 @@ async def _create_tables_per_function(_patch_app_db_engine_and_session):
     setup_engine = app_db_engine or _test_engine
     async with setup_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        from datetime import datetime, timezone
+        from app.models.installation_license import InstallationLicense
+
+        await conn.execute(InstallationLicense.__table__.insert().values(
+            id=1, deployment_id=str(uuid.uuid4()), version=1, sequence=0,
+            updated_at=datetime.now(timezone.utc),
+        ))
     yield
     if _test_database_url:
         # This branch is allowed only for an explicitly supplied, dedicated

@@ -86,6 +86,8 @@ SCHEMA_PAIRS: Mapping[str, str] = {
     "PhishingThreat": "PhishingThreatResponse",
     "Report": "ReportResponse",
     "SystemSettings": "SystemSettingsResponse",
+    "LicenseCard": "LicenseCard",
+    "LicensePreview": "LicensePreview",
     "OptionalPackage": "OptionalPackage",
     "AddonRecord": "AddonRecord",
     "AddonStatus": "AddonStatus",

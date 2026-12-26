@@ -435,6 +435,22 @@ CREATE TABLE source_observations (
     provenance json DEFAULT '{}'::json NOT NULL
 );
 
+CREATE TABLE installation_license (
+    id integer NOT NULL,
+    deployment_id character varying(36) NOT NULL,
+    version bigint NOT NULL,
+    sequence bigint NOT NULL,
+    document text,
+    fingerprint character varying(64),
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT ck_installation_license_singleton CHECK (id = 1),
+    CONSTRAINT ck_installation_license_version CHECK (version >= 1 AND sequence >= 0),
+    CONSTRAINT ck_installation_license_document CHECK ((document IS NULL AND fingerprint IS NULL AND sequence = 0) OR (document IS NOT NULL AND fingerprint IS NOT NULL AND sequence > 0))
+);
+
+ALTER TABLE ONLY installation_license
+    ADD CONSTRAINT installation_license_pkey PRIMARY KEY (id);
+
 CREATE TABLE system_settings (
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     smtp_host character varying(255),

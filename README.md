@@ -932,6 +932,16 @@ Report vulnerabilities privately through GitHub Security Advisories on
 scope, the expected response times and what to include. Do not open a public
 issue for a suspected vulnerability.
 
+## Installation license
+
+Community is available indefinitely without activation. Administrators can open
+Settings → License to view the deployment ID and, when a production signing key
+is provisioned, preview and activate a signed Enterprise or MSSP document.
+The current foundation preserves all existing monitoring features and user
+permissions. Commercial business features and multi-tenant service capabilities
+require separate implementation. See [installation licensing](docs/licensing.md)
+for operation, expiry and recovery.
+
 ## License
 
 The [Elastic License 2.0](LICENSE) governs the [covered parts of this tree](LICENSING.md).
