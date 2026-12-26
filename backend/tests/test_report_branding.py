@@ -1,6 +1,7 @@
 """Regression checks for the report presentation schema, authorization and renderer."""
 
 import asyncio
+import re
 from uuid import uuid4
 
 import pytest
@@ -584,7 +585,9 @@ async def test_paid_worker_renders_pinned_profile_and_downloads(
     downloaded = await client.get(f"/api/v1/reports/{rid}/download", headers=auth_headers_viewer)
     assert downloaded.status_code == 200 and downloaded.headers["content-type"] == "application/pdf"
     assert downloaded.content == file.read_bytes()
-    assert b"https://haveibeenpwned.com/" in downloaded.content
+    # Match a complete URI action emitted by fpdf2, not text elsewhere in the PDF.
+    targets = re.findall(rb"/S\s+/URI\s+/URI\s+\(([^()]*)\)", downloaded.content)
+    assert any(target == b"https://haveibeenpwned.com/" for target in targets)
     assert b"/Subtype /Image" in downloaded.content
 
 
