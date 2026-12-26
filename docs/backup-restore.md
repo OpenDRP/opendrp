@@ -15,6 +15,12 @@ restored is a belief, not a plan.
 | `.env` (secrets) | your host | **no** — deliberately. Back it up out of band: a dump plus an `.env` is a complete copy of the platform's authority, and the two should not travel in the same file |
 | Container images | registry | no — rebuild from the version tag |
 
+The installation ID and encrypted commercial license are part of the database.
+Retain the matching encryption key outside the backup archive. When restoring,
+verify the installation ID and license state before enabling paid operations.
+An older backup can restore the earlier signed entitlement and sequence.
+See [installation licensing](licensing.md).
+
 ## Taking a backup
 
 ```bash

@@ -13,6 +13,12 @@ Layers of configuration — which setting lives in `.env`, in the UI, or in a co
 own `.env` — are in [configuration.md](configuration.md). The deployment procedure that
 turns this page into a running installation is in [deployment.md](deployment.md).
 
+Installation licensing uses a separate offline Ed25519 trust set. Only the
+administrator of an ordinary installation may preview and replace a license.
+The signed document is encrypted in the database and license responses exclude
+it. The license does not modify user permissions or provider approvals. See
+[installation licensing](licensing.md) for expiry and recovery limits.
+
 ## Enforced by default
 
 **Containers run with the kernel's help, not with root privileges.** The services that

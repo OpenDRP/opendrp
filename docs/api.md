@@ -183,6 +183,9 @@ because the uncertain send has finished either way by then.
 | `POST` | `/api/v1/users/bulk` | admin — `activate`/`deactivate` a selection in one transaction and one `users.bulk` row; the caller's own account and a selection leaving no active administrator are refused |
 | `POST` | `/api/v1/users/invite` | admin — create an account whose password only its owner sets; returns the single-use link token once (digest stored), and mails it when SMTP and a public origin are configured |
 | `POST` | `/api/v1/users/{user_id}/invitation` | admin — replace a lost or expired invitation; the previous link stops working |
+| `GET` | `/api/v1/license` | admin — installation license status, without the document |
+| `POST` | `/api/v1/license/preview` | admin — validate a signed document without changing the license |
+| `PUT` | `/api/v1/license` | admin — confirm a preview and atomically activate or replace a license |
 | `GET` | `/api/v1/audit/actions` | admin |
 | `GET` | `/api/v1/audit/logs` | admin |
 | `GET` | `/api/v1/metrics` | scrape token — `X-Metrics-Token`, and 404 when `METRICS_TOKEN` is unset |

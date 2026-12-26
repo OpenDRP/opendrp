@@ -45,6 +45,9 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "asset.list": "Asset list viewed",
     "asset.view": "Asset viewed",
     "settings.update": "Settings updated",
+    "license.activated": "License activated",
+    "license.replaced": "License replaced",
+    "license.rejected": "License rejected",
     "settings.view": "Settings viewed",
     "settings.runtime.view": "Applied runtime configuration viewed",
     "settings.test_email_sent": "Test email sent",
@@ -224,7 +227,7 @@ async def list_audit_logs(
     if job_id:
         conditions.append(AuditLog.details["job_id"].as_string() == str(job_id))
     if outcome:
-        failure = or_(AuditLog.action.like("%.failed"), AuditLog.action.like("%.failure"))
+        failure = or_(AuditLog.action.like("%.failed"), AuditLog.action.like("%.failure"), AuditLog.action == "license.rejected")
         conditions.append(failure if outcome == "failure" else ~failure)
     if action:
         allowed = [a for a in AUDIT_ALLOWED_ACTIONS if a.lower() == action.lower()]

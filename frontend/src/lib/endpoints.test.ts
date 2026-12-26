@@ -601,6 +601,9 @@ const cases: Case[] = [
     call: () => endpoints.releaseAlertRecipient("email:ops@example.com"),
   },
   { name: "listAuditActions", method: "get", url: "/audit/actions", call: () => endpoints.listAuditActions() },
+  { name: "getLicense", method: "get", url: "/license", call: () => endpoints.getLicense() },
+  { name: "previewLicense", method: "post", url: "/license/preview", body: { document: "synthetic" }, call: () => endpoints.previewLicense("synthetic") },
+  { name: "activateLicense", method: "put", url: "/license", body: { document: "synthetic", expected_version: 1, expected_fingerprint: "digest" }, call: () => endpoints.activateLicense("synthetic", 1, "digest") },
   { name: "getSettings", method: "get", url: "/settings", call: () => endpoints.getSettings() },
   {
     name: "getRuntimeConfiguration",

@@ -43,7 +43,7 @@ python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PR
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
 ```
 
-3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0002_connector_addon`, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0003_installation_license` for a checkout with Licensing Foundation, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
 4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
 5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
 
@@ -180,7 +180,7 @@ on an isolated copy before scheduling production maintenance.
 
 ## Schema revisions
 
-Each supported v0.11.x or v0.12.2 target uses `0002_connector_addon` after `0001_initial_schema`. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
+Published v0.12.2 uses `0002_connector_addon` after `0001_initial_schema`. The Licensing Foundation migration `0003_installation_license` adds a fresh installation ID and starts in Community. Back up before upgrading. Restore the database with its encryption keys to preserve an activated license and installation ID. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
 
 ### Values worth checking by hand
 

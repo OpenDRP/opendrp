@@ -166,7 +166,10 @@ class RequestContextMiddleware:
                 response_started = True
                 # Echoed even on a rejection: the id is what makes a 4xx in
                 # someone's bug report findable in the logs.
-                MutableHeaders(scope=message)[REQUEST_ID_HEADER] = request_id
+                headers = MutableHeaders(scope=message)
+                headers[REQUEST_ID_HEADER] = request_id
+                if str(scope.get("path", "")).rstrip("/") in {"/api/v1/license", "/api/v1/license/preview"}:
+                    headers["Cache-Control"] = "no-store"
             await send(message)
 
         try:

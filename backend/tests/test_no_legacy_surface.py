@@ -180,7 +180,9 @@ def test_the_removed_machinery_is_not_back_under_the_same_name() -> None:
 def test_addon_revision_extends_the_published_baseline() -> None:
     versions = _ROOT / "backend" / "alembic" / "versions"
     revisions = sorted(path.stem for path in versions.glob("*.py") if not path.name.startswith("__"))
-    assert revisions == [_BASELINE, "0002_connector_addon"]
+    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license"]
+    licensing = (versions / "0003_installation_license.py").read_text(encoding="utf8")
+    assert 'down_revision = "0002_connector_addon"' in licensing
     addon = (versions / "0002_connector_addon.py").read_text(encoding="utf8")
     assert f'down_revision = "{_BASELINE}"' in addon
     assert 'revision = "0002_connector_addon"' in addon
