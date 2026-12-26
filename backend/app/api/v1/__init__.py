@@ -11,6 +11,7 @@ from app.api.v1.routers.dns_security import router as dns_security_router
 from app.api.v1.routers.exports import router as exports_router
 from app.api.v1.routers.breaches import router as breaches_router
 from app.api.v1.routers.jobs import router as jobs_router
+from app.api.v1.routers.licensing import router as licensing_router
 from app.api.v1.routers.metrics import router as metrics_router
 from app.api.v1.routers.modules import router as modules_router
 from app.api.v1.routers.phishing import router as phishing_router
@@ -40,5 +41,6 @@ api_router.include_router(connectors_router)
 api_router.include_router(modules_router)
 api_router.include_router(audit_router)
 api_router.include_router(jobs_router)
+api_router.include_router(licensing_router)
 api_router.include_router(metrics_router)
 api_router.include_router(source_inventory_router)

@@ -44,6 +44,7 @@ from app.core.config import settings
 from app.core.crypto import configured_keys, key_index_for, rewrap_value
 from app.core.logging_config import configure_logging, get_logger
 from app.models.settings import SystemSettings
+from app.models.installation_license import InstallationLicense
 from app.models.source_account import SourceAccount
 from app.models.user import User
 
@@ -122,6 +123,9 @@ async def stored_secrets(db: AsyncSession) -> list[StoredSecret]:
             value = getattr(row, column)
             if value:
                 found.append(StoredSecret(f"system_settings.{column}", row, column, value))
+    license_row = (await db.execute(select(InstallationLicense).with_for_update())).scalar_one_or_none()
+    if license_row is not None and license_row.document:
+        found.append(StoredSecret("installation_license.document", license_row, "document", license_row.document))
     accounts = (
         await db.execute(
             select(SourceAccount).where(SourceAccount.api_key_encrypted.is_not(None))

@@ -1,5 +1,6 @@
 from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
 from app.models.ingestion_event import IngestionEvent
+from app.models.installation_license import InstallationLicense
 from app.models.source_account import SourceAccount
 from app.models.asset import Asset, AssetType
 from app.models.breach import Breach, BreachCatalogue
@@ -24,6 +25,7 @@ DrpPhishingDomain = PhishingDomain
 __all__ = [
     "AlertDelivery",
     "IngestionEvent",
+    "InstallationLicense",
     "SourceAccount",
     "AlertDeliveryStatus",
     "Connector",

@@ -1,4 +1,5 @@
 import { AddonPanel, PackageCatalog } from "@/pages/settings/AddonPanel";
+import LicenseSection from "@/pages/settings/LicenseSection";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -181,6 +182,7 @@ const sections = [
   ["config", "Connectors, Channels & SMTP"],
   ["queue", "Alert Queue & Holds"],
   ["suppression", "Suppression Rules"],
+  ["license", "License"],
 ] as const;
 
 export default function SettingsPage() {
@@ -625,10 +627,10 @@ export default function SettingsPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={refreshSection} aria-disabled={isRefreshing} aria-busy={isRefreshing}>
+          {sectionFilter !== "license" && <Button variant="outline" onClick={refreshSection} aria-disabled={isRefreshing} aria-busy={isRefreshing}>
             <RefreshCw className={`w-4 h-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
             Refresh
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -671,6 +673,7 @@ export default function SettingsPage() {
       {/* Keep the configuration form mounted so navigation preserves unsaved edits. */}
       <div role="tabpanel" id={`settings-panel-${sectionFilter}`} aria-labelledby={`settings-tab-${sectionFilter}`}
         tabIndex={0} className="space-y-6 focus-visible:outline focus-visible:outline-ring">
+      {sectionFilter === "license" && <LicenseSection />}
       {runtimeConfig && (sectionFilter === "all" || sectionFilter === "config") && (
         <RuntimeConfigCard runtimeConfig={runtimeConfig} />
       )}

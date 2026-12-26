@@ -593,6 +593,26 @@ export interface RuntimeConfiguration {
   resource_limits_source: string;
 }
 
+export interface LicenseCard {
+  state: "community" | "active" | "grace" | "expired" | "invalid" | "unavailable";
+  edition: "community" | "enterprise" | "mssp" | null;
+  deployment_id: string;
+  version: number;
+  license_id: string | null;
+  display_name: string | null;
+  expires_at: string | null;
+  grace_end: string | null;
+  days_remaining: number | null;
+  limits: Record<string, number>;
+  features: string[];
+  activation_available: boolean;
+}
+
+export interface LicensePreview {
+  license: LicenseCard;
+  fingerprint: string;
+}
+
 export interface SystemSettings {
   id: string;
   version: number;

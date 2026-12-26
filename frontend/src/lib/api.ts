@@ -5,6 +5,8 @@ import axios, {
 } from "axios";
 import type {
   AddonStatus,
+  LicenseCard,
+  LicensePreview,
   OptionalPackage,
   AddonConsentResult,
   AuditActionsCatalog,
@@ -666,6 +668,11 @@ export const endpoints = {
       )
       .then((r) => r.data),
   listAuditActions: () => api.get<AuditActionsCatalog>("/audit/actions").then((r) => r.data),
+  getLicense: () => api.get<LicenseCard>("/license").then((r) => r.data),
+  previewLicense: (document: string) =>
+    api.post<LicensePreview>("/license/preview", { document }, CREDENTIAL_CHECK).then((r) => r.data),
+  activateLicense: (document: string, expected_version: number, expected_fingerprint: string) =>
+    api.put<LicenseCard>("/license", { document, expected_version, expected_fingerprint }, CREDENTIAL_CHECK).then((r) => r.data),
   getSettings: () => api.get<SystemSettings>("/settings").then((r) => r.data),
   getRuntimeConfiguration: () =>
     api.get<RuntimeConfiguration>("/settings/runtime").then((r) => r.data),

@@ -121,6 +121,16 @@ def test_existing_package_column_is_not_added_twice():
     assert connection.adopted == ["0002_connector_addon"]
 
 
+def test_unknown_revision_with_license_state_is_refused():
+    connection = _ScriptedConnection(
+        revision=_VANISHED, tables=("drp_modules", "drp_audit_logs", "jobs", "installation_license"),
+        has_addon=True,
+    )
+    with pytest.raises(RuntimeError, match="installation license state"):
+        migrate._adopt(connection)
+    assert connection.adopted == []
+
+
 def test_a_schema_without_this_platforms_tables_is_refused() -> None:
     connection = _ScriptedConnection(revision=_VANISHED, tables=("orders", "customers"))
 

@@ -11,6 +11,8 @@ with it.
 
 ## [Unreleased]
 
+- Add the local installation license foundation, Community defaults, signed document validation, administrator preview and activation, and audit-backed license replacement.
+
 ## [0.12.2] - 2026-12-23
 
 The v0.12.0 platform build stopped before publishing images. The v0.12.1

@@ -177,6 +177,11 @@ def _adopt(connection: sa.Connection) -> None:
         "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
         "WHERE table_schema='public' AND table_name='drp_connectors' AND column_name='addon')"
     )).scalar()
+    if "installation_license" in present:
+        raise RuntimeError(
+            "Unknown database revision with installation license state. "
+            "Restore a matching revision or reconcile the schema before migration."
+        )
     head = "0002_connector_addon" if has_addon else "0001_initial_schema"
     # Written as an UPDATE rather than through `alembic stamp`: stamp reads the
     # recorded heads from the database before it writes, so it raises "Can't

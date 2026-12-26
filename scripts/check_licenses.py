@@ -42,6 +42,7 @@ REQUIRED = {
         "backend/alembic/script.py.mako",
         "backend/alembic/versions/0001_initial_schema.py",
         "backend/alembic/versions/0002_connector_addon.py",
+        "backend/alembic/versions/0003_installation_license.py",
     },
     "contributor-covenant": {"CODE_OF_CONDUCT.md"},
 }

@@ -50,6 +50,7 @@ const refreshApi = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
   endpoints: {
     getSettings: getSettingsMock,
+    getLicense: vi.fn().mockResolvedValue({ state: "community", edition: "community", deployment_id: "test", expires_at: null, features: [], activation_available: false }),
     getAlertPolicy: getAlertPolicyMock,
     ...refreshApi,
     updateSettings: updateSettingsMock,
@@ -210,10 +211,10 @@ describe("SettingsPage", () => {
     renderPage();
     await screen.findByDisplayValue(settings.smtp_host);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(4);
+    expect(tabs).toHaveLength(5);
     tabs[0].focus();
-    for (const [key, next] of [["ArrowLeft", 3], ["ArrowRight", 0], ["ArrowRight", 1],
-      ["End", 3], ["Home", 0]] as const) {
+    for (const [key, next] of [["ArrowLeft", 4], ["ArrowRight", 0], ["ArrowRight", 1],
+      ["End", 4], ["Home", 0]] as const) {
       fireEvent.keyDown(document.activeElement!, { key });
       expect(tabs[next]).toHaveFocus();
       expect(tabs.filter(tab => tab.getAttribute("aria-selected") === "true")).toEqual([tabs[next]]);
