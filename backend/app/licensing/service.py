@@ -14,7 +14,7 @@ from app.core.audit import AuditLogger
 from app.core.crypto import decrypt_value, encrypt_value
 from app.licensing.policy import FEATURES, allows_feature, replacement_allowed, state_at
 from app.licensing.verifier import (
-    LicenseClaims, LicenseError, TRUSTED_KEYS, fingerprint, normalize, verify,
+    LicenseClaims, LicenseError, LicenseErrorCode, TRUSTED_KEYS, fingerprint, normalize, verify,
 )
 from app.models.installation_license import InstallationLicense
 
@@ -86,7 +86,7 @@ class LicenseService:
         except LicenseError as exc:
             card = self.card(row, None, self.clock())
             card.update(
-                state="unavailable" if str(exc) == "license_unavailable" else "invalid",
+                state="unavailable" if exc.code == LicenseErrorCode.LICENSE_UNAVAILABLE else "invalid",
                 edition=None, activation_available=False,
             )
             return card

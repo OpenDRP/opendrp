@@ -14,7 +14,7 @@ from app.core.exceptions import ForbiddenException
 from app.core.request_rate_limit import RequestRateLimiter
 from app.licensing.policy import Edition, LicenseState
 from app.licensing.service import LicenseService
-from app.licensing.verifier import LicenseError, MAX_SEQUENCE, json_object
+from app.licensing.verifier import LicenseError, LicenseErrorCode, MAX_SEQUENCE, json_object
 from app.models.user import User
 
 router = APIRouter(prefix="/license", tags=["License"])
@@ -76,18 +76,24 @@ async def read_input(request: Request, *, activation: bool = False) -> PreviewIn
         raise LicenseError("invalid_format") from None
 
 
-def error_response(code: str) -> JSONResponse:
-    if code in {"license_conflict", "preview_mismatch", "stale_sequence", "incompatible_replacement"}:
+def error_response(code: LicenseErrorCode) -> JSONResponse:
+    if code in {
+        LicenseErrorCode.LICENSE_CONFLICT, LicenseErrorCode.PREVIEW_MISMATCH,
+        LicenseErrorCode.STALE_SEQUENCE, LicenseErrorCode.INCOMPATIBLE_REPLACEMENT,
+    }:
         status = 409
-    elif code == "document_too_large":
+    elif code == LicenseErrorCode.DOCUMENT_TOO_LARGE:
         status = 413
-    elif code == "rate_limited":
+    elif code == LicenseErrorCode.RATE_LIMITED:
         status = 429
-    elif code in {"license_unavailable", "audit_unavailable", "activation_unavailable", "invalid_stored_license"}:
+    elif code in {
+        LicenseErrorCode.LICENSE_UNAVAILABLE, LicenseErrorCode.AUDIT_UNAVAILABLE,
+        LicenseErrorCode.ACTIVATION_UNAVAILABLE, LicenseErrorCode.INVALID_STORED_LICENSE,
+    }:
         status = 503
     else:
         status = 400
-    return JSONResponse(status_code=status, content={"detail": "License operation refused", "code": code},
+    return JSONResponse(status_code=status, content={"detail": "License operation refused", "code": code.value},
                         headers=_NO_STORE)
 
 
@@ -101,16 +107,18 @@ async def get_license(
     try:
         return await service.status()
     except (LicenseError, SQLAlchemyError):
-        return error_response("license_unavailable")
+        return error_response(LicenseErrorCode.LICENSE_UNAVAILABLE)
 
 
-async def rejected(service: LicenseService, request: Request, user: User, code: str) -> JSONResponse:
+async def rejected(service: LicenseService, request: Request, user: User, code: LicenseErrorCode) -> JSONResponse:
     user_id = user.id
     await service.db.rollback()
-    if code not in {"license_unavailable", "rate_limited", "audit_unavailable"}:
+    if code not in {
+        LicenseErrorCode.LICENSE_UNAVAILABLE, LicenseErrorCode.RATE_LIMITED, LicenseErrorCode.AUDIT_UNAVAILABLE,
+    }:
         await AuditLogger.emit(
             service.db, action="license.rejected", user_id=user_id,
-            ip_address=extract_ip(request), details={"reason": code},
+            ip_address=extract_ip(request), details={"reason": code.value},
         )
     return error_response(code)
 
@@ -138,10 +146,10 @@ async def preview_license(
         data = await read_input(request)
         return await service.preview(data.document)
     except LicenseError as exc:
-        return await rejected(service, request, user, str(exc))
+        return await rejected(service, request, user, exc.code)
     except SQLAlchemyError:
         await service.db.rollback()
-        return error_response("license_unavailable")
+        return error_response(LicenseErrorCode.LICENSE_UNAVAILABLE)
 
 
 @router.put(
@@ -165,10 +173,10 @@ async def activate_license(
             user_id=user.id, ip_address=extract_ip(request),
         )
     except LicenseError as exc:
-        return await rejected(service, request, user, str(exc))
+        return await rejected(service, request, user, exc.code)
     except AuditPersistenceError:
         await service.db.rollback()
-        return error_response("audit_unavailable")
+        return error_response(LicenseErrorCode.AUDIT_UNAVAILABLE)
     except SQLAlchemyError:
         await service.db.rollback()
-        return error_response("license_unavailable")
+        return error_response(LicenseErrorCode.LICENSE_UNAVAILABLE)

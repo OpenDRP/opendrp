@@ -9,7 +9,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select
 
-from app.api.v1.routers.licensing import service_dependency
+from app.api.v1.routers.licensing import error_response, service_dependency
 from app.core.audit import AuditLogger, AuditPersistenceError
 from app.core.config import settings
 from app.licensing.policy import allows_feature, state_at
@@ -292,3 +292,56 @@ async def test_rewrap_preserves_license(db_session, signer, keys, test_admin, mo
         assert (await service.status())["deployment_id"] == deployment
     finally:
         crypto.reset_cache()
+
+
+@pytest.mark.parametrize("method,route,operation", [
+    ("POST", "/api/v1/license/preview", "preview"),
+    ("PUT", "/api/v1/license", "activate"),
+])
+@pytest.mark.parametrize("internal_reason", ["synthetic_internal_reason", "synthetic diagnostic\ninternal only"])
+async def test_public_rejection_boundary(client, db_session, auth_headers_admin, monkeypatch,
+                                         method, route, operation, internal_reason):
+    body = {"document": "synthetic"}
+    if method == "PUT":
+        body.update(expected_version=1, expected_fingerprint="0" * 64)
+    initial = (await client.get("/api/v1/license", headers=auth_headers_admin)).json()
+
+    async def known(*args, **kwargs):
+        raise LicenseError("invalid_signature")
+
+    monkeypatch.setattr(LicenseService, operation, known)
+    response = await client.request(method, route, headers=auth_headers_admin, json=body)
+    assert response.status_code == 400
+    assert response.json() == {"detail": "License operation refused", "code": "invalid_signature"}
+    assert response.headers["cache-control"] == "no-store"
+
+    async def unexpected(*args, **kwargs):
+        raise LicenseError(internal_reason)
+
+    monkeypatch.setattr(LicenseService, operation, unexpected)
+    response = await client.request(method, route, headers=auth_headers_admin, json=body)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "License operation refused", "code": "license_unavailable"}
+    assert response.headers["cache-control"] == "no-store"
+    assert internal_reason not in response.text
+    assert (await client.get("/api/v1/license", headers=auth_headers_admin)).json() == initial
+    events = (await db_session.execute(select(AuditLog).where(AuditLog.action == "license.rejected"))).scalars().all()
+    assert [event.details["reason"] for event in events] == ["invalid_signature"]
+
+
+def test_public_license_error_codes():
+    expected = {
+        "activation_unavailable": 503, "audit_unavailable": 503,
+        "document_too_large": 413, "incompatible_replacement": 409,
+        "invalid_claims": 400, "invalid_format": 400, "invalid_signature": 400,
+        "invalid_stored_license": 503, "license_conflict": 409,
+        "license_not_active": 400, "license_unavailable": 503,
+        "preview_mismatch": 409, "rate_limited": 429, "stale_sequence": 409,
+        "unknown_signing_key": 400, "wrong_deployment": 400,
+    }
+    for code, status in expected.items():
+        error = LicenseError(code)
+        assert str(error) == code
+        response = error_response(error.code)
+        assert response.status_code == status
+        assert json.loads(response.body) == {"detail": "License operation refused", "code": code}

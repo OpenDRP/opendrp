@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from enum import StrEnum
 from typing import Literal, Mapping
 from uuid import UUID
 
@@ -23,8 +24,36 @@ _IDENTIFIER = r"^[A-Za-z0-9_.-]{1,96}$"
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", re.ASCII)
 
 
+class LicenseErrorCode(StrEnum):
+    """The closed set of reasons that may be returned to license clients."""
+
+    ACTIVATION_UNAVAILABLE = "activation_unavailable"
+    AUDIT_UNAVAILABLE = "audit_unavailable"
+    DOCUMENT_TOO_LARGE = "document_too_large"
+    INCOMPATIBLE_REPLACEMENT = "incompatible_replacement"
+    INVALID_CLAIMS = "invalid_claims"
+    INVALID_FORMAT = "invalid_format"
+    INVALID_SIGNATURE = "invalid_signature"
+    INVALID_STORED_LICENSE = "invalid_stored_license"
+    LICENSE_CONFLICT = "license_conflict"
+    LICENSE_NOT_ACTIVE = "license_not_active"
+    LICENSE_UNAVAILABLE = "license_unavailable"
+    PREVIEW_MISMATCH = "preview_mismatch"
+    RATE_LIMITED = "rate_limited"
+    STALE_SEQUENCE = "stale_sequence"
+    UNKNOWN_SIGNING_KEY = "unknown_signing_key"
+    WRONG_DEPLOYMENT = "wrong_deployment"
+
+
 class LicenseError(ValueError):
     """A stable safe rejection reason, never containing document contents."""
+
+    def __init__(self, reason: str) -> None:
+        try:
+            self.code = LicenseErrorCode(reason)
+        except ValueError:
+            self.code = LicenseErrorCode.LICENSE_UNAVAILABLE
+        super().__init__(self.code.value)
 
 
 def _reject_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
