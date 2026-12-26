@@ -57,6 +57,10 @@ import type {
   TakedownKitResponse,
   UrlscanEnrichmentResponse,
   Report,
+  ReportBranding,
+  ReportBrandingInput,
+  ReportCapabilities,
+  ReportSection,
   ReportQueued,
   RuntimeConfiguration,
   SecurityActivity,
@@ -620,6 +624,11 @@ export const endpoints = {
   getBreach: (id: string) => api.get<Breach>(`/breaches/${id}`).then((r) => r.data),
   deleteBreach: (id: string) => api.delete<void>(`/breaches/${id}`).then(() => ({})),
   generateReport: (name?: string) => api.post<ReportQueued>("/reports/generate", { report_name: name ?? null }).then((r) => r.data),
+  generateExecutiveReport: (sections: ReportSection[]) =>
+    api.post<ReportQueued>("/reports/generate", { template: "executive_v1", sections }).then((r) => r.data),
+  getReportCapabilities: () => api.get<ReportCapabilities>("/reports/capabilities").then((r) => r.data),
+  getReportBranding: () => api.get<ReportBranding>("/reports/branding").then((r) => r.data),
+  updateReportBranding: (input: ReportBrandingInput) => api.put<ReportBranding>("/reports/branding", input).then((r) => r.data),
   listReports: (params: QueryParams) =>
     api.get<Paginated<Report>>("/reports", { params }).then((r) => r.data),
   downloadReportBlob: (id: string) =>

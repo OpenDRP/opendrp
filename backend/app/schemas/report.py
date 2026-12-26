@@ -2,11 +2,14 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.common import PaginatedResponse
 
 ReportStatus = Literal["pending", "generating", "completed", "failed"]
+ReportTemplate = Literal["standard", "executive_v1"]
+ReportSection = Literal["assets", "phishing", "breaches", "exposure"]
+EXECUTIVE_SECTIONS: tuple[ReportSection, ...] = ("assets", "phishing", "breaches", "exposure")
 
 
 class ReportBase(BaseModel):
@@ -16,6 +19,32 @@ class ReportBase(BaseModel):
 
 class ReportCreate(BaseModel):
     report_name: str | None = Field(default=None, max_length=255)
+    template: ReportTemplate = "standard"
+    sections: list[ReportSection] | None = Field(default=None, max_length=4)
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_template_options(cls, value):
+        if isinstance(value, dict):
+            if value.get("template", "standard") == "standard" and "sections" in value:
+                raise ValueError("standard reports do not accept sections")
+            if value.get("template") == "executive_v1":
+                if set(value) - {"report_name", "template", "sections"}:
+                    raise ValueError("unexpected executive report option")
+                if "sections" in value and not isinstance(value["sections"], list):
+                    raise ValueError("sections must be an array")
+        return value
+
+    @model_validator(mode="after")
+    def normalize_sections(self):
+        if self.template == "executive_v1":
+            if self.sections is None:
+                self.sections = list(EXECUTIVE_SECTIONS)
+            else:
+                if len(set(self.sections)) != len(self.sections):
+                    raise ValueError("duplicate report section")
+                self.sections = [section for section in EXECUTIVE_SECTIONS if section in self.sections]
+        return self
 
     @field_validator("report_name")
     @classmethod
@@ -28,6 +57,8 @@ class ReportCreate(BaseModel):
 
 class ReportResponse(ReportBase):
     id: uuid.UUID
+    template: ReportTemplate = "standard"
+    sections: list[ReportSection] | None = None
     created_by: uuid.UUID | None = None
     created_by_email: str | None = None
     file_path: str

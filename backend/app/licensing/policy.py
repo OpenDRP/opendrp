@@ -8,8 +8,8 @@ from app.licensing.verifier import LicenseClaims
 Edition = Literal["community", "enterprise", "mssp"]
 LicenseState = Literal["community", "active", "grace", "expired", "invalid", "unavailable"]
 
-# Version one has no shipped commercial business features yet.
-FEATURES: Mapping[str, Edition] = {}
+EXECUTIVE_FEATURE = "reports.executive_brief"
+FEATURES: Mapping[str, Edition] = {EXECUTIVE_FEATURE: "enterprise"}
 _EDITION_RANK = {"community": 0, "enterprise": 1, "mssp": 2}
 
 

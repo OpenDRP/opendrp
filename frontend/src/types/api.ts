@@ -571,9 +571,34 @@ export interface ReportTruncation {
   sections: Record<string, ReportTruncationSection>;
 }
 
+export type ReportSection = "assets" | "phishing" | "breaches" | "exposure";
+
+export interface ReportCapabilities {
+  can_generate_standard: boolean;
+  can_generate_executive: boolean;
+  can_manage_branding: boolean;
+  executive_denial: string | null;
+}
+
+export interface ReportBranding {
+  version: number;
+  display_name: string;
+  accent_color: string;
+  has_logo: boolean;
+}
+
+export interface ReportBrandingInput {
+  expected_version: number;
+  display_name: string;
+  accent_color: string;
+  logo_png_b64?: string | null;
+}
+
 export interface Report {
   id: string;
   report_name: string;
+  template?: "standard" | "executive_v1";
+  sections?: ReportSection[] | null;
   created_by?: string | null;
   created_by_email?: string | null;
   file_path: string;

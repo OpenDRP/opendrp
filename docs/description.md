@@ -572,6 +572,19 @@ report in process: without Celery the job is marked failed and the request answe
 authenticated account in the installation by design — `created_by` records
 provenance, not an authorization boundary — and only administrators delete one.
 
+The Reports page keeps the standard PDF action available without a commercial
+license. When the server reports the Executive Risk Brief capability, an
+operator can choose optional detail sections and review the selection before
+submitting. An entitled administrator can open Report branding to edit the
+installation's display name, accent and optional single-frame PNG, remove the
+logo or restore the neutral cover. The layout preview never decodes the upload.
+The server validates and normalizes the image and rejects stale profile versions;
+reload the saved profile before editing again after a conflict. A new executive
+report pins the saved profile on admission. Each worker attempt checks the
+current entitlement and author again; a render already started may finish
+within its timeout. Previously completed reports remain downloadable under the
+existing report authorization rules, including after license expiry.
+
 The report's breach figures and the dashboard's are one computation
 (`app/services/breach_kpi.py`), because two implementations of "how bad is it"
 already drifted apart once: the KPI counts stored findings at any status, the active

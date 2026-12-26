@@ -1081,15 +1081,15 @@ class TestSignalJobSync:
     async def test_prerun_moves_pending_job_to_running(self, db_session):
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         tid = f"sig-{uuid.uuid4().hex[:12]}"
-        job_id = await _run_sync(_make_job_on_task_engine, tid)
+        job_id = await _run_sync(_make_job_on_task_engine, tid, job_type="system")
         await db_session.commit()  # no open write txn while handlers run
 
         def _fire():
             celery_signals.task_prerun.send(
-                sender=generate_report_task, task_id=tid, args=(), kwargs={}
+                sender=send_weekly_executive_digest, task_id=tid, args=(), kwargs={}
             )
 
         await _run_sync(_fire)
@@ -1101,13 +1101,13 @@ class TestSignalJobSync:
     async def test_prerun_without_task_id_is_noop(self, db_session):
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         await db_session.commit()
 
         def _fire():
             celery_signals.task_prerun.send(
-                sender=generate_report_task, task_id=None, args=(), kwargs={}
+                sender=send_weekly_executive_digest, task_id=None, args=(), kwargs={}
             )
 
         await _run_sync(_fire)  # must not raise
@@ -1118,17 +1118,17 @@ class TestSignalJobSync:
     ):
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         tid = f"sig-{uuid.uuid4().hex[:12]}"
-        job_id = await _run_sync(_make_job_on_task_engine, tid)
+        job_id = await _run_sync(_make_job_on_task_engine, tid, job_type="system")
         await db_session.commit()
 
         retval = {"status": "completed", "nested": {"items": [1, 2, 3]}}
 
         def _fire():
             celery_signals.task_postrun.send(
-                sender=generate_report_task,
+                sender=send_weekly_executive_digest,
                 task_id=tid,
                 args=(),
                 kwargs={},
@@ -1147,15 +1147,15 @@ class TestSignalJobSync:
     async def test_postrun_non_success_leaves_job_untouched(self, db_session):
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         tid = f"sig-{uuid.uuid4().hex[:12]}"
-        job_id = await _run_sync(_make_job_on_task_engine, tid)
+        job_id = await _run_sync(_make_job_on_task_engine, tid, job_type="system")
         await db_session.commit()
 
         def _fire():
             celery_signals.task_postrun.send(
-                sender=generate_report_task,
+                sender=send_weekly_executive_digest,
                 task_id=tid,
                 args=(),
                 kwargs={},
@@ -1171,15 +1171,15 @@ class TestSignalJobSync:
     async def test_failure_signal_marks_job_error_and_audits(self, db_session):
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         tid = f"sig-{uuid.uuid4().hex[:12]}"
-        job_id = await _run_sync(_make_job_on_task_engine, tid)
+        job_id = await _run_sync(_make_job_on_task_engine, tid, job_type="system")
         await db_session.commit()
 
         def _fire():
             celery_signals.task_failure.send(
-                sender=generate_report_task,
+                sender=send_weekly_executive_digest,
                 task_id=tid,
                 args=(),
                 kwargs={},
@@ -1197,6 +1197,27 @@ class TestSignalJobSync:
             _audit_action_rows_on_task_engine, "action = 'task.failed'"
         )
         assert failed, "task.failed audit row must be written"
+
+
+@pytest.mark.asyncio
+async def test_report_signals_do_not_overwrite_domain_job_status(db_session):
+    from celery import signals as celery_signals
+    from app.tasks.report_tasks import generate_report_task
+
+    tid = f"report-signal-{uuid.uuid4().hex[:12]}"
+    jid = await _run_sync(_make_job_on_task_engine, tid, status="error")
+    await db_session.commit()
+
+    def fire():
+        celery_signals.task_prerun.send(sender=generate_report_task, task_id=tid, args=(), kwargs={})
+        celery_signals.task_postrun.send(sender=generate_report_task, task_id=tid, args=(), kwargs={},
+                                        retval={"status":"already_running"}, state="SUCCESS")
+        celery_signals.task_failure.send(sender=generate_report_task, task_id=tid, args=(), kwargs={},
+                                        exception=RuntimeError("synthetic private value"), traceback=None, einfo=None)
+    await _run_sync(fire)
+    assert (await _run_sync(_read_job_on_task_engine,jid))["status"] == "error"
+    audits = await _run_sync(_audit_action_rows_on_task_engine, "action = 'task.failed'")
+    assert all("synthetic private value" not in str(row["details"]) for row in audits)
 
 
 class TestHandlerIsolation:
@@ -1360,15 +1381,15 @@ class TestPostrunRetvalSanitization:
     async def test_deep_nesting_and_set_leaf_are_flattened(self, db_session):
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         tid = f"sig-{uuid.uuid4().hex[:12]}"
-        job_id = await _run_sync(_make_job_on_task_engine, tid)
+        job_id = await _run_sync(_make_job_on_task_engine, tid, job_type="system")
         await db_session.commit()
 
         def _fire():
             celery_signals.task_postrun.send(
-                sender=generate_report_task,
+                sender=send_weekly_executive_digest,
                 task_id=tid,
                 args=(),
                 kwargs={},
@@ -1392,15 +1413,15 @@ class TestPostrunRetvalSanitization:
         """If _safe itself explodes, the retval_str fallback still completes."""
         from celery import signals as celery_signals
 
-        from app.tasks.report_tasks import generate_report_task
+        from app.tasks.report_tasks import send_weekly_executive_digest
 
         tid = f"sig-{uuid.uuid4().hex[:12]}"
-        job_id = await _run_sync(_make_job_on_task_engine, tid)
+        job_id = await _run_sync(_make_job_on_task_engine, tid, job_type="system")
         await db_session.commit()
 
         def _fire():
             celery_signals.task_postrun.send(
-                sender=generate_report_task,
+                sender=send_weekly_executive_digest,
                 task_id=tid,
                 args=(),
                 kwargs={},

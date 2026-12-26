@@ -625,3 +625,30 @@ def test_the_shipped_tree_has_no_index_or_default_difference() -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "index" in result.stdout
+
+
+def test_add_column_server_default_is_reconstructed(tmp_path: Path) -> None:
+    versions = _write_versions(
+        tmp_path,
+        (
+            "0001_baseline", None,
+            'op.create_table("reports", sa.Column("id", sa.Integer()))', _NOOP,
+        ),
+        (
+            "0002_template", "0001_baseline",
+            'op.add_column("reports", sa.Column("template", sa.String(32), '
+            'nullable=False, server_default="standard"))', _NOOP,
+        ),
+    )
+    metadata = MetaData()
+    Table(
+        "reports", metadata, Column("id", Integer, primary_key=True),
+        Column("template", String(32), nullable=False, server_default="standard"),
+    )
+    assert check_schema_drift(metadata, versions) == []
+    path = versions / "0002_template.py"
+    source = path.read_text(encoding="utf8")
+    path.write_text(source.replace(', server_default="standard"', ""), encoding="utf8")
+    problems = check_schema_drift(metadata, versions)
+    assert len(problems) == 1
+    assert "reports.template" in problems[0] and "server default" in problems[0]

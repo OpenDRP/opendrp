@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from datetime import datetime
 import uuid
 
-from sqlalchemy import JSON, Uuid, ForeignKey, Index, String, Boolean, DateTime, Integer, Text, func
+from sqlalchemy import JSON, Uuid, ForeignKey, Index, String, Boolean, DateTime, Integer, Text, func, BigInteger, CheckConstraint
 from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,6 +21,12 @@ class Report(Base, UUIDMixin, TimestampMixin):
         # the baseline: the test schema is built from these models.
         Index("ix_reports_created_at", "created_at"),
         Index("ix_reports_status", "status"),
+        Index("ix_reports_branding_version", "branding_version"),
+        CheckConstraint(
+            "(template = 'standard' AND sections IS NULL AND branding_version IS NULL) OR "
+            "(template = 'executive_v1' AND sections IS NOT NULL AND branding_version IS NOT NULL)",
+            name="ck_reports_template_snapshot",
+        ),
     )
 
     report_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -31,6 +37,13 @@ class Report(Base, UUIDMixin, TimestampMixin):
     )
     file_path: Mapped[str] = mapped_column(String(512), nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
+    template: Mapped[str] = mapped_column(String(32), default="standard", server_default="standard", nullable=False)
+    sections: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    branding_version: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("report_branding_versions.version", name="fk_reports_branding_version", ondelete="RESTRICT"),
+        nullable=True,
+    )
     # Snapshot of the report input bound at generation time. This lets the UI
     # explain a historical truncation even after REPORT_MAX_ROWS changes.
     is_truncated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

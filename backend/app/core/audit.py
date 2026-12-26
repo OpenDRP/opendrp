@@ -164,6 +164,7 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "settings.telegram.validate_failed",
         "alert.test_sent",
         "report.generate",
+        "report.branding.updated",
         "report.generate.failed",
         "report.generate.completed",
         "report.generate.retry",

@@ -13,6 +13,7 @@ from app.models.job import Job, JobStatus, JobType, ScheduleOccurrence
 from app.models.module import Module
 from app.models.phishing import PhishingCandidateSignal, PhishingDomain
 from app.models.report import Report, ReportArtifactCleanup, ReportAuditOutbox, ReportQueueControl
+from app.models.report_branding import ReportBrandingProfile, ReportBrandingVersion
 from app.models.service_token import ServiceApiToken
 from app.models.settings import SystemSettings
 from app.models.source_observation import SourceObservation
@@ -45,6 +46,8 @@ __all__ = [
     "Breach",
     "BreachCatalogue",
     "Report",
+    "ReportBrandingProfile",
+    "ReportBrandingVersion",
     "ReportArtifactCleanup",
     "ReportAuditOutbox",
     "ReportQueueControl",

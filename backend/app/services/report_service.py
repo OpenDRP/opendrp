@@ -1,11 +1,25 @@
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.breach_severity import severity_label, severity_rank_case
+
+if TYPE_CHECKING:
+    from app.services.report_executive import ExecutivePresentation
+
+HIBP_NAME = "Have I Been Pwned"
+HIBP_URL = "https://haveibeenpwned.com/"
+
+
+def hibp_findings_in(report_data: dict) -> bool:
+    return bool(report_data.get("hibp_findings") or any(
+        getattr(row, "source_id", None) == "hibp" for row in report_data.get("breaches", [])
+    ))
 
 #: The rows one rendered document may hold. `REPORT_MAX_ROWS` bounds each of the
 #: five sections, and nothing bounded the file they are appended to: at the
@@ -154,14 +168,49 @@ def _validate_pdf_text_unicode(report_data: dict, generated_by_email: str) -> No
             ) from exc
 
 
+def register_report_fonts(pdf, unicode_font: str | None) -> str:
+    """Register the existing report fonts for both templates."""
+    if unicode_font is None:
+        return "Helvetica"
+    pdf.add_font("DejaVu", fname=unicode_font)
+    bold = unicode_font.replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+    if bold == unicode_font or not os.path.isfile(bold):
+        bold = os.path.join(os.path.dirname(unicode_font), "arialbd.ttf")
+    if os.path.isfile(bold):
+        pdf.add_font("DejaVu", style="B", fname=bold)
+    return "DejaVu"
+
+
+def report_font_style(pdf, family: str, style: str) -> str:
+    if family == "DejaVu":
+        registered = {str(key).lower() for key in pdf.fonts}
+        if family.lower() + style.lower().replace("u", "") not in registered:
+            return "B" if "B" in style and "dejavub" in registered else ""
+    return style
+
+
+def embed_report_font_notice(pdf, unicode_font: str | None) -> None:
+    if unicode_font and Path(unicode_font).name == "DejaVuSans.ttf":
+        pdf.embed_file(
+            file_path=Path(__file__).resolve().parents[1] / "DejaVu-LICENSE.txt",
+            mime_type="text/plain",
+            desc="DejaVu, Bitstream Vera and Arev font notices",
+            compress=False,
+        )
+
+
 class ReportService:
-    def __init__(self, db: AsyncSession, *, snapshot_time: datetime | None = None):
+    def __init__(
+        self, db: AsyncSession, *, snapshot_time: datetime | None = None,
+        publish: Callable[[Path, Path], Awaitable[None]] | None = None,
+    ):
         self._snapshot_time = snapshot_time
+        self._publish = publish
         self.db = db
         self.last_truncation_metadata: dict | None = None
         self.snapshot_at: str | None = None
 
-    async def gather_report_data(self) -> dict:
+    async def gather_report_data(self, *, executive: bool = False) -> dict:
         """Gather a bounded report from one short, consistent DB snapshot.
 
         The session must not contain pending writes: report generation commits
@@ -362,6 +411,26 @@ class ReportService:
                 "dns": dns,
                 "truncation": self.last_truncation_metadata,
             }
+            if executive:
+                # Full counts from the same snapshot; priority does not depend
+                # on which detail rows fit the configured limit.
+                open_breaches = select(func.count(Breach.id)).where(Breach.status.in_(open_statuses))
+                result["executive_summary"] = {
+                    "open_phishing": int((await self.db.execute(select(func.count(DrpPhishingDomain.id)).where(
+                        DrpPhishingDomain.status.in_(open_statuses)
+                    ))).scalar_one()),
+                    "recent_open_phishing": active_phishing,
+                    "open_breaches": int((await self.db.execute(open_breaches)).scalar_one()),
+                    "critical_open_breaches": int((await self.db.execute(
+                        open_breaches.where(Breach.severity == "critical")
+                    )).scalar_one()),
+                    "undated_exposure": int((await self.db.execute(select(func.count(SourceObservation.id)).where(
+                        SourceObservation.module == "exposure", SourceObservation.observed_at.is_(None),
+                    ))).scalar_one()),
+                    "hibp_catalogue": bool((await self.db.execute(select(
+                        select(BreachCatalogue.id).where(BreachCatalogue.source == "hibp").exists()
+                    ))).scalar_one()),
+                }
             # Release both the snapshot and its connection before PDF rendering.
             await self.db.commit()
             return result
@@ -386,23 +455,11 @@ class ReportService:
                 # Font selection and Unicode validation use the same discovered
                 # file, so a supported platform font cannot be detected and then
                 # ignored by the renderer.
-                self.unicode_font = unicode_font
-                if self.unicode_font:
-                    self.add_font("DejaVu", style="", fname=self.unicode_font, uni=True)
-                    bold = self.unicode_font.replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
-                    if not os.path.isfile(bold):
-                        bold = os.path.join(os.path.dirname(self.unicode_font), "arialbd.ttf")
-                    if os.path.isfile(bold):
-                        self.add_font("DejaVu", style="B", fname=bold, uni=True)
-                self._opendrp_font_family = "DejaVu" if self.unicode_font else "Helvetica"
+                self._opendrp_font_family = register_report_fonts(self, unicode_font)
 
             def set_font(self, family, style="", size=0):
                 selected = self._opendrp_font_family if family in {"Helvetica", "DejaVu"} else family
-                if selected == "DejaVu":
-                    registered = {str(key).lower() for key in self.fonts}
-                    if selected.lower() + style.lower().replace("u", "") not in registered:
-                        style = "B" if "B" in style and f"{selected}B".lower() in registered else ""
-                return FPDF.set_font(self, selected, style, size)
+                return FPDF.set_font(self, selected, report_font_style(self, selected, style), size)
 
             def header(self):
                 if self.page_no() == 1:
@@ -427,13 +484,7 @@ class ReportService:
                 self.line(10, self.get_y() + 10, 200, self.get_y() + 10)
 
         pdf = OpenDRPReport()
-        if unicode_font and Path(unicode_font).name == "DejaVuSans.ttf":
-            pdf.embed_file(
-                file_path=Path(__file__).resolve().parents[1] / "DejaVu-LICENSE.txt",
-                mime_type="text/plain",
-                desc="DejaVu, Bitstream Vera and Arev font notices",
-                compress=False,
-            )
+        embed_report_font_notice(pdf, unicode_font)
         pdf.set_auto_page_break(auto=True, margin=25)
         # OpenDRPReport.set_font routes all document text through the chosen
         # Unicode-capable family, including automatic page headers/footers.
@@ -463,12 +514,10 @@ class ReportService:
         pdf.set_font("Helvetica", "B", 12)
         pdf.set_text_color(34, 197, 94)
 
-        hibp_name = "Have I Been Pwned"
-        hibp_url = "https://haveibeenpwned.com/"
+        hibp_name = HIBP_NAME
+        hibp_url = HIBP_URL
         breaches = report_data.get("breaches", [])
-        hibp_findings = report_data.get("hibp_findings") or any(
-            getattr(row, "source_id", None) == "hibp" for row in breaches
-        )
+        hibp_findings = hibp_findings_in(report_data)
         hibp_incidents = report_data.get("hibp_recent_incidents")
 
         def credit_totals(*, cover=False):
@@ -510,7 +559,8 @@ class ReportService:
             pdf.add_page()
             pdf.set_font("Helvetica", "B", 22)
             pdf.set_text_color(17, 24, 39)
-            pdf.cell(0, 14, f"{idx}.  {title}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 12, f"{idx}.  {title}", align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_draw_color(34, 197, 94)
             pdf.set_line_width(1.2)
             pdf.line(10, pdf.get_y() + 2, 200, pdf.get_y() + 2)
@@ -524,7 +574,8 @@ class ReportService:
             suffix = "; TRUNCATED" if info.get("truncated") else ""
             pdf.set_font("Helvetica", "", 9)
             pdf.set_text_color(75, 85, 99)
-            pdf.cell(0, 6, f"{included} included / {total} total; limit {limit}{suffix}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 6, f"{included} included / {total} total; limit {limit}{suffix}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
         section_heading("EXECUTIVE SUMMARY", "1")
         pdf.set_font("Helvetica", "", 11)
@@ -547,9 +598,9 @@ class ReportService:
             ("BREACH FINDINGS", kpi['total_breaches'], "AlertTriangle"),
             ("ACTIVE THREATS (7D)", kpi['active_threats_7d'], "Activity"),
         ]
-        x = 10
+        x = 10.0
         y = pdf.get_y()
-        w = 46
+        w = (pdf.epw - 12) / 4
         box_h = 32
         for i, (label, val, _) in enumerate(boxes):
             pdf.set_xy(x, y)
@@ -559,7 +610,7 @@ class ReportService:
             pdf.set_fill_color(34, 197, 94)
             pdf.rect(x, y, w, 3, "F")
             pdf.set_xy(x + 3, y + 6)
-            pdf.set_font("Helvetica", "", 8)
+            pdf.set_font("Helvetica", "", 7)
             pdf.set_text_color(100, 116, 139)
             pdf.cell(w - 6, 5, label, 0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_xy(x + 3, y + 14)
@@ -593,74 +644,45 @@ class ReportService:
         section_heading("PROTECTED ASSETS INVENTORY", "2")
         assets = report_data.get("assets", [])
         section_counts("assets", assets)
-        headers = ["#", "Asset Value", "Type", "Criticality", "Active"]
-        widths = [8, 82, 35, 28, 17]
-        pdf.set_fill_color(17, 24, 39)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Helvetica", "B", 10)
-        for i, h in enumerate(headers):
-            pdf.cell(widths[i], 10, str(h), border=1, align="C", fill=True)
-        pdf.ln()
-        fill = False
+        pdf.set_fill_color(255)
+        pdf.set_draw_color(148, 163, 184)
+        pdf.set_line_width(0.2)
         pdf.set_font("Helvetica", "", 9)
         pdf.set_text_color(17, 24, 39)
-        for idx, a in enumerate(assets, 1):
-            if pdf.get_y() > 270:
-                pdf.add_page()
-                pdf.set_fill_color(17, 24, 39)
-                pdf.set_text_color(255, 255, 255)
-                pdf.set_font("Helvetica", "B", 10)
-                for i, h in enumerate(headers):
-                    pdf.cell(widths[i], 10, str(h), border=1, align="C", fill=True)
-                pdf.ln()
-                pdf.set_font("Helvetica", "", 9)
-                pdf.set_text_color(17, 24, 39)
-            if fill:
-                pdf.set_fill_color(249, 250, 251)
-            else:
-                pdf.set_fill_color(255, 255, 255)
-            cells = [idx, a.asset_value, a.asset_type, a.criticality.upper(), "YES" if a.is_active else "NO"]
-            for i, c in enumerate(cells):
-                align = "L" if i == 1 else "C"
-                pdf.cell(widths[i], 8, str(c)[:70], border=1, align=align, fill=True)
-            pdf.ln()
-            fill = not fill
+        with pdf.table(
+            width=pdf.epw, col_widths=(10, 85, 38, 26, 22), line_height=5, padding=1,
+            text_align=("C", "L", "L", "C", "C"),
+            headings_style=FontFace(emphasis="B", color=255, fill_color=(17, 24, 39)),
+            cell_fill_color=(245, 247, 250), cell_fill_mode="ROWS",
+        ) as table:
+            table.row(("#", "Asset Value", "Type", "Criticality", "Active"))
+            for idx, asset in enumerate(assets, 1):
+                table.row((
+                    str(idx), str(asset.asset_value)[:70],
+                    str(getattr(asset.asset_type, "value", asset.asset_type))[:70],
+                    asset.criticality.upper(), "YES" if asset.is_active else "NO",
+                ))
 
         section_heading("PHISHING & BRAND IMPERSONATION THREATS", "3")
         phishing = report_data.get("phishing", [])
         section_counts("phishing", phishing)
-        headers = ["#", "Phishing Domain", "IP", "Source", "Status"]
-        widths = [8, 70, 33, 30, 20]
-        pdf.set_fill_color(17, 24, 39)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Helvetica", "B", 10)
-        for i, h in enumerate(headers):
-            pdf.cell(widths[i], 10, str(h), border=1, align="C", fill=True)
-        pdf.ln()
-        fill = False
+        pdf.set_fill_color(255)
+        pdf.set_draw_color(148, 163, 184)
+        pdf.set_line_width(0.2)
         pdf.set_font("Helvetica", "", 9)
         pdf.set_text_color(17, 24, 39)
-        for idx, p in enumerate(phishing, 1):
-            if pdf.get_y() > 270:
-                pdf.add_page()
-                pdf.set_fill_color(17, 24, 39)
-                pdf.set_text_color(255, 255, 255)
-                pdf.set_font("Helvetica", "B", 10)
-                for i, h in enumerate(headers):
-                    pdf.cell(widths[i], 10, str(h), border=1, align="C", fill=True)
-                pdf.ln()
-                pdf.set_font("Helvetica", "", 9)
-                pdf.set_text_color(17, 24, 39)
-            if fill:
-                pdf.set_fill_color(249, 250, 251)
-            else:
-                pdf.set_fill_color(255, 255, 255)
-            cells = [idx, str(p.phishing_domain)[:55], p.ip_address or "-", p.detection_source, p.status]
-            for i, c in enumerate(cells):
-                align = "L" if i in (1, 2) else "C"
-                pdf.cell(widths[i], 8, str(c)[:60], border=1, align=align, fill=True)
-            pdf.ln()
-            fill = not fill
+        with pdf.table(
+            width=pdf.epw, col_widths=(10, 72, 38, 34, 30), line_height=5, padding=1,
+            text_align=("C", "L", "L", "L", "L"),
+            headings_style=FontFace(emphasis="B", color=255, fill_color=(17, 24, 39)),
+            cell_fill_color=(245, 247, 250), cell_fill_mode="ROWS",
+        ) as table:
+            table.row(("#", "Phishing Domain", "IP", "Source", "Status"))
+            for idx, finding in enumerate(phishing, 1):
+                table.row((
+                    str(idx), str(finding.phishing_domain)[:55], str(finding.ip_address or "-")[:60],
+                    str(finding.detection_source)[:60], str(finding.status)[:60],
+                ))
 
         section_heading("BREACH FINDINGS", "4")
         section_counts("breaches", breaches)
@@ -791,7 +813,9 @@ class ReportService:
             log = structlog.get_logger()
             log.warning("pdf_small", size=os.path.getsize(file_path))
 
-    async def generate_and_save(self, *, report_id, user_email: str) -> tuple[str, dict | None]:
+    async def generate_and_save(
+        self, *, report_id, user_email: str, presentation: "ExecutivePresentation | None" = None,
+    ) -> tuple[str, dict | None]:
         """Render the PDF and return the *name* it was stored under.
 
         The name, not the absolute path: the caller persists this string in
@@ -807,7 +831,7 @@ class ReportService:
         generation_started = loop.time()
         try:
             data = await asyncio.wait_for(
-                self.gather_report_data(),
+                self.gather_report_data(executive=True) if presentation else self.gather_report_data(),
                 timeout=settings.REPORT_GENERATION_TIMEOUT_SECONDS,
             )
         except asyncio.TimeoutError as exc:
@@ -830,8 +854,17 @@ class ReportService:
         # approach allowed a late attempt to recreate a file after cleanup, and
         # allowed a retry to collide with the first attempt.
         temporary = target.with_name(f".{uuid.uuid4().hex}.pdf.tmp")
+        renderer = self.generate_pdf_sync
+        if presentation is not None:
+            from functools import partial
+            from app.services.report_executive import generate_executive_pdf_sync
+
+            renderer = partial(generate_executive_pdf_sync, presentation=presentation)
+            for key, info in data["truncation"]["sections"].items():
+                info["selected"] = key in presentation.sections
+                info["rendered"] = info["included"] if info["selected"] else 0
         render_future = loop.run_in_executor(
-            None, self.generate_pdf_sync, str(temporary), data, user_email
+            None, renderer, str(temporary), data, user_email
         )
         timed_out = False
 
@@ -854,7 +887,10 @@ class ReportService:
         remaining_timeout = settings.REPORT_GENERATION_TIMEOUT_SECONDS - (loop.time() - generation_started)
         try:
             await asyncio.wait_for(asyncio.shield(render_future), timeout=remaining_timeout)
-            os.replace(temporary, target)
+            if self._publish is not None:
+                await self._publish(temporary, target)
+            else:
+                os.replace(temporary, target)
         except asyncio.TimeoutError:
             timed_out = True
             # The callback runs when the executor really stops writing. If it
@@ -866,10 +902,12 @@ class ReportService:
             # Do not unlink an active temporary here: that would race with the
             # still-running renderer.
             raise TimeoutError("report generation exceeded its configured time limit")
-        except Exception:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
+        except BaseException:
+            # Cancellation or a soft worker time limit can also interrupt the
+            # await while the renderer thread is still writing. The same late
+            # cleanup owns the unique temporary until that thread finishes.
+            timed_out = True
+            if render_future.done():
+                _cleanup_late_render(render_future)
             raise
         return artifact_filename(report_id), data.get("truncation") or self.last_truncation_metadata

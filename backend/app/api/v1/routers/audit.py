@@ -53,6 +53,7 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "settings.test_email_sent": "Test email sent",
     "settings.test_email_failed": "Test email failed",
     "report.generate": "Report generation started",
+    "report.branding.updated": "Report branding updated",
     "report.generate.failed": "Report generation failed",
     "report.list": "Report list viewed",
     "report.download": "Report downloaded",
