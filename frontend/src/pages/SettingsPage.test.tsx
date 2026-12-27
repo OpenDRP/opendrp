@@ -541,17 +541,45 @@ describe("SettingsPage", () => {
   });
 
   it("preserves disabled schedules on unrelated saves and explicitly enables them", async () => {
-    getSettingsMock.mockResolvedValue({ ...settings, schedule_phishing: null, schedule_breaches: null, schedule_dns_security: null });
+    let stored = {
+      ...settings,
+      schedule_phishing: null,
+      schedule_breaches: null,
+      schedule_dns_security: null,
+    };
+    // The save response and subsequent refetch must agree, including the new version.
+    getSettingsMock.mockImplementation(async () => stored);
+    updateSettingsMock.mockImplementation(async ({ expected_version, ...changes }) => {
+      stored = { ...stored, ...changes, version: expected_version + 1 };
+      return stored;
+    });
+
     const user = userEvent.setup({ delay: null });
     renderPage();
-    await screen.findByDisplayValue("smtp.example.com");
-    expect(screen.getByLabelText("Enable phishing schedule")).not.toBeChecked();
+    const phishing = await screen.findByLabelText("Enable phishing schedule");
+    const save = screen.getByText("Save settings", { selector: "button" });
+    expect(phishing).not.toBeChecked();
+
     await user.click(screen.getByLabelText("Enable email alerts"));
-    await user.click(await screen.findByText("Save settings", { selector: "button" }));
-    await waitFor(() => expect(updateSettingsMock).toHaveBeenCalledWith({ email_alerts_enabled: true, expected_version: 7 }));
-    await user.click(screen.getByLabelText("Enable phishing schedule"));
-    await user.click(await screen.findByText("Save settings", { selector: "button" }));
-    await waitFor(() => expect(updateSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ schedule_phishing: { days: [1, 2, 3, 4, 5], hour: 2, minute: 30 } })));
+    await user.click(save);
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith({ title: "Settings saved" }));
+    expect(updateSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      email_alerts_enabled: true,
+      expected_version: 7,
+    });
+    expect(phishing).not.toBeChecked();
+
+    await user.click(phishing);
+    expect(phishing).toBeChecked();
+    await user.click(save);
+    await waitFor(() => expect(updateSettingsMock).toHaveBeenCalledTimes(2));
+    const second = updateSettingsMock.mock.calls[1][0];
+    expect(second).toMatchObject({
+      expected_version: 8,
+      schedule_phishing: { days: [1, 2, 3, 4, 5], hour: 2, minute: 30 },
+    });
+    expect(second).not.toHaveProperty("schedule_breaches");
+    expect(second).not.toHaveProperty("schedule_dns_security");
   });
 
   it("saves newly entered Telegram settings before sending a test message", async () => {

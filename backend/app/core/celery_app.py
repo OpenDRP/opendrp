@@ -437,7 +437,10 @@ def _on_task_prerun(sender=None, task_id=None, args=None, kwargs=None, **_signal
             # none — a null in ``details`` would be a value someone has to filter out.
             **(_request_id_detail(request_id)),
         )
-    _sync_job_status("start", task_id)
+    # Reports own the Report/Job lifecycle and outbox in one transaction.
+    # Generic signal updates would race a duplicate delivery or erase a safe error.
+    if name != "generate_report":
+        _sync_job_status("start", task_id)
 
 
 @signals.task_postrun.connect
@@ -458,7 +461,7 @@ def _on_task_postrun(sender=None, task_id=None, args=None, kwargs=None, retval=N
     # without this the *next* task — which may carry no headers at all — would
     # inherit this one's identifier and be attributed to it.
     set_request_id(None)
-    if (state or "SUCCESS") == "SUCCESS":
+    if name != "generate_report" and (state or "SUCCESS") == "SUCCESS":
         result_summary = None
         try:
             import json
@@ -484,7 +487,12 @@ def _on_task_postrun(sender=None, task_id=None, args=None, kwargs=None, retval=N
 @signals.task_failure.connect
 def _on_task_failure(sender=None, task_id=None, args=None, kwargs=None, exception=None, traceback=None, einfo=None, **_signal_kwargs):
     name = getattr(sender, "name", None) or str(sender)
-    err_msg = str(exception)[:2000] if exception is not None else "unknown celery task error"
+    if name == "generate_report":
+        # The domain audit already contains the reason. Never copy a PDF
+        # renderer exception (which may include a row value) into task audit.
+        err_msg = type(exception).__name__ if exception is not None else "report_generation_failed"
+    else:
+        err_msg = str(exception)[:2000] if exception is not None else "unknown celery task error"
     _sync_emit(
         action="task.failed",
         task_id=task_id,
@@ -495,4 +503,5 @@ def _on_task_failure(sender=None, task_id=None, args=None, kwargs=None, exceptio
         **_request_id_detail(current_request_id()),
     )
     set_request_id(None)
-    _sync_job_status("fail", task_id, error=err_msg)
+    if name != "generate_report":
+        _sync_job_status("fail", task_id, error=err_msg)

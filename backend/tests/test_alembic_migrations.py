@@ -143,6 +143,8 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             "ingestion_events",
             "source_accounts",
             "installation_license",
+            "report_branding_profile",
+            "report_branding_versions",
         } <= tables
 
         async with engine.connect() as connection:
@@ -929,4 +931,51 @@ async def test_license_migration_and_concurrent_replacement(monkeypatch):
         # Community state for the subsequent PostgreSQL-only suites.
         await asyncio.to_thread(_run_migration, "downgrade", "0002_connector_addon")
         await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_report_branding_migration_preserves_legacy_rows(monkeypatch):
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    report_id, job_id = uuid4(), uuid4()
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", "0003_installation_license")
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO reports(id,report_name,file_path,status) "
+                "VALUES (:id,'Legacy queued report','','pending')"
+            ), {"id": report_id})
+            await conn.execute(text(
+                "INSERT INTO jobs(id,job_type,status,params) "
+                "VALUES (:id,'report.generate','pending',json_build_object('report_id',cast(:rid as text)))"
+            ), {"id": job_id, "rid": str(report_id)})
+            before_report = (await conn.execute(text(
+                "SELECT to_jsonb(r) FROM reports r WHERE id=:id"
+            ), {"id": report_id})).scalar_one()
+            before_job = (await conn.execute(text(
+                "SELECT to_jsonb(j) FROM jobs j WHERE id=:id"
+            ), {"id": job_id})).scalar_one()
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        async with engine.connect() as conn:
+            row = (await conn.execute(text(
+                "SELECT to_jsonb(r)-'template'-'sections'-'branding_version', "
+                "template, sections, branding_version FROM reports r WHERE id=:id"
+            ), {"id": report_id})).one()
+            assert tuple(row) == (before_report, "standard", None, None)
+            assert (await conn.execute(text(
+                "SELECT to_jsonb(j) FROM jobs j WHERE id=:id"
+            ), {"id": job_id})).scalar_one() == before_job
+            assert tuple((await conn.execute(text(
+                "SELECT v.version,v.display_name,v.accent_color,v.logo_png "
+                "FROM report_branding_profile p JOIN report_branding_versions v "
+                "ON p.current_version=v.version WHERE p.id=1"
+            ))).one()) == (1, "OpenDRP", "#16A34A", None)
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM jobs WHERE id=:id"), {"id": job_id})
+            await conn.execute(text("DELETE FROM reports WHERE id=:id"), {"id": report_id})
         await engine.dispose()

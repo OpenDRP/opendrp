@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, FileBarChart, Play, Download, Trash2, Clock, CheckCircle, XCircle, Loader2, Info } from "lucide-react";
 import { describeApiError, endpoints } from "@/lib/api";
@@ -7,7 +7,10 @@ import { formatNumber } from "@/lib/utils";
 import { useModuleJobTypes } from "@/hooks/useModuleJobTypes";
 import { JobsTable } from "@/components/JobsTable";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
-import type { Job, Paginated, Report, ReportStatus } from "@/types/api";
+import type { Job, Paginated, Report, ReportSection, ReportStatus } from "@/types/api";
+import { ExecutiveReportForm } from "./reports/ExecutiveReportForm";
+import { ReportBrandingCard } from "./reports/ReportBrandingCard";
+import { reportActionError, reportErrorMessage } from "./reports/reportErrors";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -30,10 +33,40 @@ const statusTone: Record<ReportStatus, string> = {
 };
 
 export default function ReportsPage() {
-  const { token, user } = useAuthStore();
-  const canGenerate = useIsAuthenticated() && !user?.is_demo_guest;
+  const user = useAuthStore((state) => state.user);
+  const authenticated = useIsAuthenticated();
+  const scope = authenticated && user ? `${user.id}:${user.role}:${!!user.is_demo_guest}:${!!user.is_showcase}` : "signed-out";
+  return <ReportsPanel key={scope} scope={scope} />;
+}
+
+function ReportsPanel({ scope }: { scope: string }) {
+  const user = useAuthStore((state) => state.user);
+  const authenticated = useIsAuthenticated();
   const isAdmin = useIsAdmin();
   const qc = useQueryClient();
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const capabilities = useQuery({
+    queryKey: ["report-capabilities", scope], queryFn: endpoints.getReportCapabilities,
+    enabled: authenticated, gcTime: 0, staleTime: 0, retry: false,
+    refetchOnMount: "always", refetchOnWindowFocus: true, refetchInterval: 30_000,
+  });
+  const known = capabilities.isFetchedAfterMount && !capabilities.isError;
+  // Keep the standard report action usable during a capability lookup failure.
+  // The API still enforces every standard admission and account restriction.
+  const canGenerate = authenticated && user?.is_active === true && !user.is_demo_guest &&
+    (capabilities.isError || (known && capabilities.data?.can_generate_standard === true));
+  const canExecutive = canGenerate && known && capabilities.data?.can_generate_executive === true;
+  const canBrand = canExecutive && isAdmin && capabilities.data?.can_manage_branding === true;
+  const [executiveOpen, setExecutiveOpen] = useState(false);
+  const [brandingOpen, setBrandingOpen] = useState(false);
+  const [executiveError, setExecutiveError] = useState("");
+  const refreshCapabilities = () => { void capabilities.refetch(); };
+  useEffect(() => { if (!canExecutive) setExecutiveOpen(false); }, [canExecutive]);
+  useEffect(() => { if (!canBrand) setBrandingOpen(false); }, [canBrand]);
   // Core-owned job type; the registry contributes nothing for this module, so
   // the built-in default is what the history shows.
   const moduleJobTypes = useModuleJobTypes("reports");
@@ -48,7 +81,7 @@ export default function ReportsPage() {
 
   const generationJobs = useQueries({
     queries: generationJobIds.map((jobId) => ({
-      queryKey: ["report-generation-job", jobId],
+      queryKey: ["report-generation-job", jobId, scope],
       queryFn: () => endpoints.getJob(jobId),
       refetchInterval: 3000,
     })),
@@ -68,13 +101,13 @@ export default function ReportsPage() {
       if (job.status === "success" || job.status === "partial") {
         toast({ title: "Report is ready" });
       } else {
-        toast({ variant: "destructive", title: "Report generation failed", description: job.error_message || "The report job ended without a PDF." });
+        toast({ variant: "destructive", title: "Report generation failed", description: reportErrorMessage(job.error_message) || job.error_message || "The report job ended without a PDF." });
       }
     }
   }, [generationJobs, generationJobIds, qc]);
 
   const { data, isLoading, isPlaceholderData, isError, refetch, isFetching } = useQuery<Paginated<Report>>({
-    queryKey: ["reports", page, size],
+    queryKey: ["reports", page, size, scope],
     queryFn: () => endpoints.listReports({ page, size }),
     staleTime: 2_000,
     placeholderData: { items: [], total: 0, page: 1, size: 50, pages: 0 },
@@ -85,17 +118,27 @@ export default function ReportsPage() {
   });
 
   const genMut = useMutation({
-    mutationFn: () => endpoints.generateReport(),
+    mutationFn: (sections: ReportSection[] | undefined) => sections === undefined
+      ? endpoints.generateReport() : endpoints.generateExecutiveReport(sections),
     onSuccess: (r) => {
+      if (!active.current) return;
+      setExecutiveOpen(false);
+      setExecutiveError("");
       qc.invalidateQueries({ queryKey: ["reports"] });
       if (r.job_id) setGenerationJobIds((current) => current.includes(r.job_id) ? current : [...current, r.job_id]);
       toast({ title: "Report queued", description: `ID ${r.report_id.slice(0, 8)} · status will update automatically` });
     },
-    onError: (e: any) => {
+    onError: (e: any, sections) => {
+      if (!active.current) return;
+      const description = sections === undefined ? describeApiError(e) : reportActionError(e);
+      if (sections !== undefined) {
+        setExecutiveError(description);
+        refreshCapabilities();
+      }
       toast({
         variant: "destructive",
         title: e?.response?.status === 429 ? "Rate limit reached" : "Failed to start report",
-        description: describeApiError(e),
+        description,
       });
     },
   });
@@ -115,6 +158,7 @@ export default function ReportsPage() {
     setDownloadingId(id);
     try {
       const blob = await endpoints.downloadReportBlob(id);
+      if (!active.current) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -154,6 +198,7 @@ export default function ReportsPage() {
           </div>
           <div>
             <div className="font-medium text-sm">{r.report_name}</div>
+            <div className="text-xs text-muted-foreground">{r.template === "executive_v1" ? "Executive Risk Brief" : "Standard PDF"}</div>
             <div className="text-[11px] text-muted-foreground font-mono">{r.id.slice(0, 12)}…</div>
             {r.is_truncated && (
               <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400" title={`Report sections are limited to ${r.truncation_metadata?.limit ?? "the configured row limit"} rows`}>
@@ -255,18 +300,39 @@ export default function ReportsPage() {
           <p className="text-xs text-muted-foreground mt-1">{TIME_ZONE_HINT}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
+          <Button variant="outline" onClick={() => { void refetch(); refreshCapabilities(); }} disabled={isFetching}>
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </Button>
           {canGenerate && (
-            <Button onClick={() => genMut.mutate()} disabled={genMut.isPending}>
+            <Button onClick={() => genMut.mutate(undefined)} disabled={genMut.isPending}>
               <Play className="w-4 h-4 mr-2" />
               {genMut.isPending ? "Starting..." : "Generate report"}
             </Button>
           )}
+          {canExecutive && (
+            <Button variant="outline" aria-expanded={executiveOpen} aria-controls="executive-report-options"
+              disabled={genMut.isPending} onClick={() => { setExecutiveOpen(!executiveOpen); setExecutiveError(""); }}>
+              Executive Risk Brief
+            </Button>
+          )}
+          {canBrand && (
+            <Button variant="outline" aria-expanded={brandingOpen} aria-controls="report-branding"
+              onClick={() => setBrandingOpen(!brandingOpen)}>Report branding</Button>
+          )}
         </div>
       </div>
+      {authenticated && capabilities.isPending && <p className="text-sm text-muted-foreground" role="status">Checking report options...</p>}
+      {authenticated && capabilities.isError && (
+        <p className="text-sm text-muted-foreground" role="alert">Report options could not be checked. <button className="underline" onClick={refreshCapabilities}>Retry options</button></p>
+      )}
+      {canGenerate && known && !canExecutive && capabilities.data?.executive_denial && (
+        <p className="text-xs text-muted-foreground">{reportErrorMessage(capabilities.data.executive_denial) || "Executive reporting is unavailable."}</p>
+      )}
+      {executiveError && <p role="alert" className="text-sm text-destructive">{executiveError}</p>}
+      {canExecutive && executiveOpen && <ExecutiveReportForm busy={genMut.isPending}
+        onGenerate={(sections) => genMut.mutate(sections)} onCancel={() => setExecutiveOpen(false)} />}
+      {canBrand && brandingOpen && <ReportBrandingCard scope={scope} onPermissionCheck={refreshCapabilities} />}
 
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">

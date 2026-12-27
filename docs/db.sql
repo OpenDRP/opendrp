@@ -382,6 +382,33 @@ CREATE SEQUENCE report_queue_control_id_seq
 
 ALTER SEQUENCE report_queue_control_id_seq OWNED BY report_queue_control.id;
 
+CREATE TABLE report_branding_versions (
+    version bigint NOT NULL,
+    display_name character varying(120) NOT NULL,
+    accent_color character varying(7) NOT NULL,
+    logo_png bytea,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_report_branding_version_positive CHECK (version >= 1),
+    CONSTRAINT ck_report_branding_name_length CHECK (length(display_name) BETWEEN 1 AND 120),
+    CONSTRAINT ck_report_branding_color_length CHECK (length(accent_color) = 7),
+    CONSTRAINT ck_report_branding_logo_size CHECK (logo_png IS NULL OR length(logo_png) BETWEEN 1 AND 524288)
+);
+
+CREATE TABLE report_branding_profile (
+    id integer NOT NULL,
+    current_version bigint NOT NULL,
+    CONSTRAINT ck_report_branding_profile_singleton CHECK (id = 1)
+);
+
+ALTER TABLE ONLY report_branding_versions
+    ADD CONSTRAINT report_branding_versions_pkey PRIMARY KEY (version);
+
+ALTER TABLE ONLY report_branding_profile
+    ADD CONSTRAINT report_branding_profile_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY report_branding_profile
+    ADD CONSTRAINT fk_branding_profile_version FOREIGN KEY (current_version) REFERENCES report_branding_versions(version) ON DELETE RESTRICT;
+
 CREATE TABLE reports (
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     report_name character varying(255) NOT NULL,
@@ -392,7 +419,11 @@ CREATE TABLE reports (
     truncation_metadata json,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    generation_started_at timestamp with time zone
+    generation_started_at timestamp with time zone,
+    template character varying(32) DEFAULT 'standard'::character varying NOT NULL,
+    sections json,
+    branding_version bigint,
+    CONSTRAINT ck_reports_template_snapshot CHECK ((template = 'standard' AND sections IS NULL AND branding_version IS NULL) OR (template = 'executive_v1' AND sections IS NOT NULL AND branding_version IS NOT NULL))
 );
 
 CREATE TABLE schedule_occurrences (
@@ -782,6 +813,7 @@ CREATE INDEX ix_report_audit_outbox_report_id ON report_audit_outbox USING btree
 CREATE INDEX ix_reports_created_at ON reports USING btree (created_at);
 
 CREATE INDEX ix_reports_status ON reports USING btree (status);
+CREATE INDEX ix_reports_branding_version ON reports USING btree (branding_version);
 
 CREATE INDEX ix_source_observations_matched_asset ON source_observations USING btree (matched_asset);
 
@@ -824,6 +856,9 @@ ALTER TABLE ONLY jobs
 
 ALTER TABLE ONLY reports
     ADD CONSTRAINT fk_reports_created_by_users FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY reports
+    ADD CONSTRAINT fk_reports_branding_version FOREIGN KEY (branding_version) REFERENCES report_branding_versions(version) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY ingestion_events
     ADD CONSTRAINT ingestion_events_job_id_fkey FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE SET NULL;

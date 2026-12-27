@@ -168,7 +168,10 @@ class RequestContextMiddleware:
                 # someone's bug report findable in the logs.
                 headers = MutableHeaders(scope=message)
                 headers[REQUEST_ID_HEADER] = request_id
-                if str(scope.get("path", "")).rstrip("/") in {"/api/v1/license", "/api/v1/license/preview"}:
+                if str(scope.get("path", "")).rstrip("/") in {
+                    "/api/v1/license", "/api/v1/license/preview",
+                    "/api/v1/reports/capabilities", "/api/v1/reports/branding",
+                }:
                     headers["Cache-Control"] = "no-store"
             await send(message)
 

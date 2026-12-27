@@ -582,6 +582,14 @@ def _secondary_effects(
                             ),
                         )
                     )
+        elif method == "add_column" and table and len(node.args) >= 2:
+            argument = node.args[1]
+            if isinstance(argument, ast.Call) and _call_name(argument) == _COLUMN_CALL and argument.args:
+                column = _literal_string(argument.args[0])
+                default = _keywords(argument).get("server_default")
+                if column is not None and default is not None:
+                    kind = "clear" if _is_null(default) else "set"
+                    defaults.append((argument.lineno, kind, (table, column)))
         elif method == "create_index" and len(node.args) >= 3:
             label = _literal_string(node.args[0])
             indexed_table = _literal_string(node.args[1])

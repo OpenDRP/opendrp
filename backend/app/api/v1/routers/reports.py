@@ -1,11 +1,17 @@
 import asyncio
+import base64
+import binascii
+
+import anyio
 import math
 import os
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import ValidationError
 from sqlalchemy import delete, func, orm, select, true
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -22,14 +28,24 @@ from app.core.artifact_path import (
     describe_rejection,
     resolve_artifact,
 )
-from app.core.audit import AuditLogger
-from app.core.exceptions import NotFoundException
+from app.core.audit import AuditLogger, AuditPersistenceError
+from app.core.exceptions import ForbiddenException, NotFoundException
+from app.core.permissions import Capability
+from app.core.request_rate_limit import RequestRateLimiter
 from app.core.logging_config import get_logger
 from app.core.manual_rate_limit import SCOPE_REPORTS, enforce_manual_rate_limit
 from app.core.request_context import request_id_header
+from app.licensing.verifier import json_object
 from app.models import Report, ReportArtifactCleanup
+from app.models.report_branding import ReportBrandingVersion
+from app.models.user import User
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse
 from app.schemas.report import ReportCreate, ReportListResponse, ReportQueued, ReportResponse
+from app.schemas.report_branding import (
+    MAX_BRANDING_BODY, BrandingInput, BrandingResponse, ReportCapabilities,
+)
+from app.services.report_branding import ReportBrandingService
+from app.services.report_logo import InvalidLogo, normalize_logo
 
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
@@ -52,15 +68,17 @@ async def generate_report(
     u=Depends(require_active_account),
 ):
     from app.api.v1.routers.auth import _forbid_demo_account_mutation
-    from app.core.exceptions import ForbiddenException
-    from app.models import ReportQueueControl
-    from app.models.job import JobType
-    from app.services.job_service import JobService
+    from app.models import Job, ReportQueueControl
+    from app.services.report_submission import create_report_job
     from app.tasks.report_tasks import generate_report_task
 
     if getattr(u, "is_service_token", False):
         raise ForbiddenException("Service API tokens cannot generate reports")
     _forbid_demo_account_mutation(u)
+    if data_in.template == "executive_v1":
+        branding = ReportBrandingService(db)
+        branding.require_actor(u, Capability.VIEW_PLATFORM)
+        await branding.require_feature()
 
     # Every role may generate a report, so the throttle is what keeps a single
     # account from flooding the report queue.
@@ -97,42 +115,43 @@ async def generate_report(
         await db.rollback()
         raise HTTPException(status_code=429, detail="Report queue is full; try again later")
 
-    name = data_in.report_name or f"OpenDRP Report {datetime.now(timezone.utc).strftime('%Y-%m-%d %H%M UTC')}"
-    r = Report(report_name=name, created_by=u.id, file_path="", status="pending")
-    db.add(r)
-    await db.flush()
-    job_service = JobService(db)
-    job = await job_service.create_job(
-        job_type=JobType.report_generate,
-        created_by=u.id,
-        title=f"Generate report: {name}",
-        params={"report_id": str(r.id), "report_name": name},
-    )
-    await db.commit()
-    await db.refresh(r)
+    r, job = await create_report_job(db, data_in, u)
+    name = r.report_name
+    # Bind the delivery to its Job before publishing; a fast worker may run
+    # before apply_async returns. Never overwrite its completion on a broker error.
+    job.task_id = str(uuid.uuid4())
+    task_id = job.task_id
     job_id = job.id
+    await db.commit()
     schedule_ok = True
     schedule_error = None
     try:
-        celery_res = generate_report_task.apply_async(
+        generate_report_task.apply_async(
             args=[str(r.id), str(u.id), u.email, str(job_id)],
-            queue="reports",
+            task_id=task_id, queue="reports",
             # Carries this request's id into the worker, so the task's audit rows
             # and log lines join up with the HTTP request that caused them.
             headers=request_id_header(),
         )
-        task_id = celery_res.id
-        job.task_id = task_id
-        await db.commit()
     except Exception as e:
         # Do not execute report generation inside the API process. A local
         # asyncio task would be lost on restart and would violate the
         # stateless API contract when several replicas are behind a load
         # balancer. Leave an explicit failed job for the operator to retry.
         schedule_ok = False
-        schedule_error = str(e)[:100]
-        r.status = "failed"
-        await job_service.fail_job(job_id, error_message=schedule_error or "celery_unavailable")
+        schedule_error = "celery_unavailable" if data_in.template == "executive_v1" else str(e)[:100]
+        from sqlalchemy import update
+
+        refused = await db.execute(
+            update(Report).where(Report.id == r.id, Report.status == "pending")
+            .values(status="failed", generation_started_at=None)
+            .returning(Report.id)
+        )
+        if refused.scalar_one_or_none() is not None:
+            await db.execute(update(Job).where(Job.id == job_id).values(
+                status="error", finished_at=datetime.now(timezone.utc),
+                error_message=schedule_error or "celery_unavailable",
+            ))
         await db.commit()
 
     await AuditLogger.emit(
@@ -160,6 +179,106 @@ async def generate_report(
         report_id=str(r.id),
         job_id=str(job_id),
     )
+
+
+_branding_inputs = anyio.CapacityLimiter(2)
+
+
+def _branding_response(profile: ReportBrandingVersion) -> BrandingResponse:
+    return BrandingResponse(
+        version=profile.version, display_name=profile.display_name,
+        accent_color=profile.accent_color, has_logo=profile.logo_png is not None,
+    )
+
+
+@router.get("/capabilities", response_model=ReportCapabilities)
+async def report_capabilities(
+    db: AsyncSession = Depends(get_db), user: User = Depends(require_active_account),
+):
+    service = ReportBrandingService(db)
+    standard = service.actor_allowed(user, Capability.VIEW_PLATFORM)
+    denial: str | None = "report_actor_forbidden"
+    manage = False
+    executive = False
+    if standard:
+        try:
+            await service.require_feature()
+        except HTTPException as exc:
+            denial = str(exc.detail)
+        else:
+            denial = None
+            executive = True
+            manage = service.actor_allowed(user, Capability.ADMINISTER)
+    return ReportCapabilities(
+        can_generate_standard=standard, can_generate_executive=executive,
+        can_manage_branding=manage, executive_denial=denial,
+    )
+
+
+@router.get("/branding", response_model=BrandingResponse)
+async def get_branding(
+    db: AsyncSession = Depends(get_db), user: User = Depends(require_admin),
+):
+    service = ReportBrandingService(db)
+    service.require_actor(user, Capability.ADMINISTER)
+    await service.require_feature()
+    return _branding_response(await service.current())
+
+
+async def _read_branding_input(request: Request) -> BrandingInput:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "invalid_branding_input")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BRANDING_BODY:
+            raise HTTPException(413, "branding_body_too_large")
+        body.extend(chunk)
+    try:
+        return BrandingInput.model_validate(json_object(bytes(body)))
+    except (ValueError, ValidationError):
+        raise HTTPException(400, "invalid_branding_input") from None
+
+
+@router.put(
+    "/branding", response_model=BrandingResponse,
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/json": {"schema": BrandingInput.model_json_schema()},
+    }}},
+)
+async def put_branding(
+    request: Request, db: AsyncSession = Depends(get_db), user: User = Depends(require_admin),
+):
+    service = ReportBrandingService(db)
+    service.require_actor(user, Capability.ADMINISTER)
+    await service.require_feature()
+    verdict = await RequestRateLimiter.check(f"report-branding:{user.id}", limit_per_minute=10)
+    if not verdict.allowed:
+        raise HTTPException(429, "branding_rate_limited")
+    try:
+        _branding_inputs.acquire_nowait()
+    except anyio.WouldBlock:
+        raise HTTPException(503, "branding_busy") from None
+    try:
+        data = await _read_branding_input(request)
+        logo = None
+        if data.logo_png_b64 is not None:
+            try:
+                raw = base64.b64decode(data.logo_png_b64, validate=True)
+                logo = await anyio.to_thread.run_sync(normalize_logo, raw)
+            except (ValueError, binascii.Error, InvalidLogo):
+                raise HTTPException(400, "invalid_logo") from None
+        profile = await service.replace(
+            actor=user, expected_version=data.expected_version, display_name=data.display_name,
+            accent_color=data.accent_color, normalized_logo_png=logo,
+            preserve_logo="logo_png_b64" not in data.model_fields_set,
+            ip_address=extract_ip(request),
+        )
+        return _branding_response(profile)
+    except (AuditPersistenceError, SQLAlchemyError):
+        await db.rollback()
+        raise HTTPException(503, "branding_unavailable") from None
+    finally:
+        _branding_inputs.release()
 
 
 @router.get("", response_model=ReportListResponse)
@@ -300,9 +419,18 @@ async def delete_report(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_admin),
 ):
-    from app.models import Report
+    from sqlalchemy import update
+    from app.core.artifact_path import artifact_filename
+    from app.models import Job, Report
 
-    r = (await db.execute(select(Report).where(Report.id == report_id, Report.status != "deleted").with_for_update())).scalar_one_or_none()
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite has no SELECT FOR UPDATE. Take the writer lock before
+        # reading the artifact and lifecycle state used to delete this row.
+        await db.execute(update(Report).where(Report.id == report_id).values(status=Report.status))
+    r = (await db.execute(
+        select(Report).where(Report.id == report_id, Report.status != "deleted")
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
     if not r:
         raise NotFoundException("Report not found")
 
@@ -325,12 +453,36 @@ async def delete_report(
     try:
         if stored and resolved is not None:
             if await db.get(ReportArtifactCleanup, stored) is None:
-                db.add(ReportArtifactCleanup(artifact_name=stored, report_id=report_id))
+                if original_status == "generating":
+                    from datetime import timedelta
+                    db.add(ReportArtifactCleanup(artifact_name=stored, report_id=report_id,
+                        available_at=datetime.now(timezone.utc) + timedelta(
+                            seconds=settings.REPORT_GENERATION_TIMEOUT_SECONDS + 60
+                        )))
+                else:
+                    db.add(ReportArtifactCleanup(artifact_name=stored, report_id=report_id))
         elif stored and reason not in {"missing", "no_name"}:
             details["cleanup_refused"] = reason
         if original_status in {"pending", "generating"}:
             details["cancelled_generation"] = True
+            await db.execute(update(Job).where(
+                Job.job_type == "report.generate",
+                Job.params["report_id"].as_string() == str(report_id),
+                Job.status.in_(("pending", "running")),
+            ).values(status="cancelled", finished_at=datetime.now(timezone.utc),
+                     error_message="report_deleted"))
+            if original_status == "generating":
+                canonical = artifact_filename(report_id)
+                if not (stored == canonical and resolved is not None) and await db.get(ReportArtifactCleanup, canonical) is None:
+                    from datetime import timedelta
+                    db.add(ReportArtifactCleanup(
+                        artifact_name=canonical, report_id=report_id,
+                        available_at=datetime.now(timezone.utc) + timedelta(
+                            seconds=settings.REPORT_GENERATION_TIMEOUT_SECONDS + 60
+                        ),
+                    ))
         r.status = "deleted"
+        r.generation_started_at = None
         r.file_path = ""
         await AuditLogger.emit(
             db,
@@ -339,7 +491,7 @@ async def delete_report(
             user_id=user.id,
             details={
                 **details,
-                "artifact_cleanup_pending": bool(stored and resolved is not None),
+                "artifact_cleanup_pending": original_status == "generating" or bool(stored and resolved is not None),
             },
             require_persistence=True,
             commit=False,

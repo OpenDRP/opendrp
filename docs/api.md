@@ -116,7 +116,10 @@ browser extension would be more likely to keep it.
 | `PATCH` | `/api/v1/modules/{module_id}` | admin — rename, redescribe or enable/disable. Disabling cancels queued jobs and denies new scans; findings already stored stay readable through `/findings` and the dashboard timeline, because a disable stops collection, not the record. The `module.updated` row carries `changes` with both ends of each transition |
 | `GET` | `/api/v1/findings` | viewer+ — findings of declared modules, including modules since disabled |
 | `PATCH` | `/api/v1/findings/{finding_id}` | analyst+ — triage status |
-| `POST` | `/api/v1/reports/generate` | viewer+ |
+| `GET` | `/api/v1/reports/capabilities` | viewer+ — current account's `can_generate_standard`, `can_generate_executive`, `can_manage_branding` and `executive_denial`; personalized, `Cache-Control: no-store` |
+| `GET` | `/api/v1/reports/branding` | admin — active/grace Enterprise or MSSP with the reporting entitlement; returns `version`, `display_name`, `accent_color`, `has_logo` |
+| `PUT` | `/api/v1/reports/branding` | admin — same entitlement; JSON `expected_version`, `display_name`, `accent_color`, optional `logo_png_b64` (omitted preserves the logo; null removes it; a value supplies a bounded PNG). Returns the new profile, `409` for a stale version |
+| `POST` | `/api/v1/reports/generate` | viewer+ — `report_name` optional, `template` defaults to `standard`; `executive_v1` requires the reporting entitlement and accepts optional `sections` from `assets`, `phishing`, `breaches`, `exposure` (omitted selects all, empty selects summary only). Returns `202` with `report_id` and `job_id` |
 | `GET` | `/api/v1/reports` | viewer+ |
 | `GET` | `/api/v1/reports/{report_id}/download` | viewer+ |
 | `DELETE` | `/api/v1/reports/{report_id}` | admin |

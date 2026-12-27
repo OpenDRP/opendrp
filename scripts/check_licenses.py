@@ -43,6 +43,7 @@ REQUIRED = {
         "backend/alembic/versions/0001_initial_schema.py",
         "backend/alembic/versions/0002_connector_addon.py",
         "backend/alembic/versions/0003_installation_license.py",
+        "backend/alembic/versions/0004_report_branding.py",
     },
     "contributor-covenant": {"CODE_OF_CONDUCT.md"},
 }

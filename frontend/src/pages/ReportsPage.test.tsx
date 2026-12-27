@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "@/pages/ReportsPage";
@@ -8,6 +8,10 @@ import { useAuthStore } from "@/store/auth";
 const {
   listReportsMock,
   generateReportMock,
+  generateExecutiveReportMock,
+  capabilitiesMock,
+  brandingMock,
+  updateBrandingMock,
   downloadReportMock,
   deleteReportMock,
   getJobMock,
@@ -15,6 +19,10 @@ const {
 } = vi.hoisted(() => ({
   listReportsMock: vi.fn(),
   generateReportMock: vi.fn(),
+  generateExecutiveReportMock: vi.fn(),
+  capabilitiesMock: vi.fn(),
+  brandingMock: vi.fn(),
+  updateBrandingMock: vi.fn(),
   downloadReportMock: vi.fn(),
   deleteReportMock: vi.fn(),
   getJobMock: vi.fn(),
@@ -25,6 +33,10 @@ vi.mock("@/lib/api", () => ({
   endpoints: {
     listReports: listReportsMock,
     generateReport: generateReportMock,
+    generateExecutiveReport: generateExecutiveReportMock,
+    getReportCapabilities: capabilitiesMock,
+    getReportBranding: brandingMock,
+    updateReportBranding: updateBrandingMock,
     downloadReportBlob: downloadReportMock,
     deleteReport: deleteReportMock,
     getJob: getJobMock,
@@ -62,6 +74,10 @@ vi.mock("@/components/ui/confirm-dialog", () => ({
       </div>
     ) : null,
 }));
+
+const freeCapabilities = { can_generate_standard: true, can_generate_executive: false, can_manage_branding: false, executive_denial: "license_feature_unavailable" };
+const paidCapabilities = { ...freeCapabilities, can_generate_executive: true, can_manage_branding: true, executive_denial: null };
+const savedBrand = { version: 2, display_name: "Example Harbor", accent_color: "#123456", has_logo: true };
 
 const reports = {
   items: [
@@ -121,6 +137,10 @@ describe("ReportsPage", () => {
       report_id: "new-report-12345678",
       job_id: "report-job-1",
     });
+    generateExecutiveReportMock.mockReset().mockResolvedValue({ status: "scheduled", queue_state: "queued", report_id: "executive-report", job_id: "executive-job" });
+    capabilitiesMock.mockReset().mockResolvedValue(freeCapabilities);
+    brandingMock.mockReset().mockResolvedValue(savedBrand);
+    updateBrandingMock.mockReset().mockImplementation(async (input) => ({ version: input.expected_version + 1, display_name: input.display_name, accent_color: input.accent_color, has_logo: input.logo_png_b64 === undefined ? savedBrand.has_logo : input.logo_png_b64 !== null }));
     downloadReportMock.mockReset().mockResolvedValue(new Blob(["pdf"]));
     deleteReportMock.mockReset().mockResolvedValue({});
     getJobMock.mockReset().mockResolvedValue({ id: "job", status: "running" });
@@ -151,6 +171,7 @@ describe("ReportsPage", () => {
     useAuthStore.setState(({ user }) => ({ user: { ...user!, role: "viewer", is_demo_guest: guest } }));
     renderPage();
     await screen.findByText("Weekly exposure report");
+    if (!guest) await screen.findByRole("button", { name: "Generate report" });
     expect(!!screen.queryByRole("button", { name: "Generate report" })).toBe(!guest);
     expect(screen.getAllByRole("button", { name: /Download report/ })[0]).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Delete report" })).toBeNull();
@@ -172,7 +193,7 @@ describe("ReportsPage", () => {
     renderPage();
     await screen.findByText("Weekly exposure report");
 
-    await user.click(screen.getByRole("button", { name: "Generate report" }));
+    await user.click(await screen.findByRole("button", { name: "Generate report" }));
     await waitFor(() => expect(generateReportMock).toHaveBeenCalledTimes(1));
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Report queued", description: expect.stringContaining("status will update automatically") }),
@@ -224,12 +245,12 @@ describe("ReportsPage", () => {
     const { queryClient } = renderPage();
     await screen.findByText("Weekly exposure report");
     getJobMock.mockResolvedValue({ id: "report-job-1", status: "running" });
-    await user.click(screen.getByRole("button", { name: "Generate report" }));
+    await user.click(await screen.findByRole("button", { name: "Generate report" }));
     await waitFor(() => expect(getJobMock).toHaveBeenCalledWith("report-job-1"));
 
     await user.click(screen.getByRole("button", { name: "Next test page" }));
     await waitFor(() => expect(listReportsMock).toHaveBeenCalledWith({ page: 2, size: 50 }));
-    queryClient.setQueryData(["report-generation-job", "report-job-1"], { id: "report-job-1", status: "success" });
+    queryClient.setQueryData(["report-generation-job", "report-job-1", "admin-1:admin:false:false"], { id: "report-job-1", status: "success" });
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith({ title: "Report is ready" }));
   });
 
@@ -286,7 +307,7 @@ describe("ReportsPage", () => {
     renderPage();
     await screen.findByText("Weekly exposure report");
 
-    expect(screen.getByRole("button", { name: "Generate report" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Generate report" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete report" })).not.toBeInTheDocument();
   });
 
@@ -307,11 +328,136 @@ describe("ReportsPage", () => {
     renderPage();
     await screen.findByText("Weekly exposure report");
 
-    await user.click(screen.getByRole("button", { name: "Generate report" }));
+    await user.click(await screen.findByRole("button", { name: "Generate report" }));
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(
         expect.objectContaining({ variant: "destructive", title: "Failed to start report" }),
       ),
     );
+  });
+
+  it("keeps the standard action and hides paid controls for Community", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Generate report" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Executive Risk Brief" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report branding" })).not.toBeInTheDocument();
+    expect(brandingMock).not.toHaveBeenCalled();
+  });
+
+  it("queues chosen executive sections without changing standard admission", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Executive Risk Brief" }));
+    await user.click(screen.getByRole("checkbox", { name: "Phishing" }));
+    await user.click(screen.getByRole("checkbox", { name: "Exposure" }));
+    expect(screen.getByText(/Cover and risk summary · Assets, Breaches/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Generate executive report" }));
+    await waitFor(() => expect(generateExecutiveReportMock).toHaveBeenCalledWith(["assets", "breaches"]));
+    expect(generateReportMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(getJobMock).toHaveBeenCalledWith("executive-job"));
+  });
+
+  it("accepts a summary-only executive report", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Executive Risk Brief" }));
+    for (const checkbox of screen.getAllByRole("checkbox")) await user.click(checkbox);
+    expect(screen.getByText(/No detail sections/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Generate executive report" }));
+    await waitFor(() => expect(generateExecutiveReportMock).toHaveBeenCalledWith([]));
+  });
+
+  it("handles expiry between selecting sections and submitting", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    generateExecutiveReportMock.mockRejectedValueOnce({ response: { status: 403, data: { detail: "license_feature_unavailable" } } });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Executive Risk Brief" }));
+    capabilitiesMock.mockResolvedValue(freeCapabilities);
+    await user.click(screen.getByRole("button", { name: "Generate executive report" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Executive Risk Brief" })).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("requires an active Enterprise or MSSP entitlement");
+    expect(screen.getByRole("button", { name: "Generate report" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Download report Weekly exposure report" })).toBeEnabled();
+    expect(generateReportMock).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse another account's options or profile", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Report branding" }));
+    expect(await screen.findByDisplayValue(savedBrand.display_name)).toBeInTheDocument();
+    let resolveOptions: (value: typeof freeCapabilities) => void = () => {};
+    capabilitiesMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOptions = resolve; }));
+    act(() => useAuthStore.setState(({ user }) => ({ user: { ...user!, id: "viewer-2", role: "viewer" } })));
+    expect(screen.queryByDisplayValue(savedBrand.display_name)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report branding" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Executive Risk Brief" })).not.toBeInTheDocument();
+    await act(async () => resolveOptions(freeCapabilities));
+    expect(await screen.findByRole("button", { name: "Generate report" })).toBeEnabled();
+    expect(brandingMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps free reports usable when capability lookup fails", async () => {
+    capabilitiesMock.mockRejectedValueOnce(new Error("unavailable"));
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Generate report" })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Report options could not be checked");
+    expect(screen.queryByRole("button", { name: "Executive Risk Brief" })).not.toBeInTheDocument();
+  });
+
+  it("edits the display name while retaining the saved logo, then removes it", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Report branding" }));
+    const name = await screen.findByRole("textbox", { name: "Organization display name" });
+    await user.clear(name);
+    await user.type(name, "Sample Bay");
+    await user.click(screen.getByRole("button", { name: "Save branding" }));
+    await waitFor(() => expect(updateBrandingMock).toHaveBeenCalledWith({ expected_version: 2, display_name: "Sample Bay", accent_color: "#123456" }));
+    await screen.findByText("Saved profile version 3");
+    await user.click(screen.getByRole("button", { name: "Remove logo" }));
+    await user.click(screen.getByRole("button", { name: "Save branding" }));
+    await waitFor(() => expect(updateBrandingMock).toHaveBeenLastCalledWith({ expected_version: 3, display_name: "Sample Bay", accent_color: "#123456", logo_png_b64: null }));
+  });
+
+  it("preserves version conflicts until an explicit reload and resets the neutral cover", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    updateBrandingMock.mockRejectedValueOnce({ response: { status: 409, data: { detail: "branding_version_conflict" } } });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Report branding" }));
+    await screen.findByText("Saved profile version 2");
+    await user.click(screen.getByRole("button", { name: "Use neutral cover" }));
+    await user.click(screen.getByRole("button", { name: "Save branding" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another administrator changed the branding");
+    expect(screen.getByRole("button", { name: "Save branding" })).toBeDisabled();
+    brandingMock.mockResolvedValue({ ...savedBrand, version: 4, display_name: "New saved name" });
+    await user.click(screen.getByRole("button", { name: "Reload saved profile" }));
+    expect(await screen.findByDisplayValue("New saved name")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use neutral cover" }));
+    await user.click(screen.getByRole("button", { name: "Save branding" }));
+    await waitFor(() => expect(updateBrandingMock).toHaveBeenLastCalledWith({ expected_version: 4, display_name: "OpenDRP", accent_color: "#16A34A", logo_png_b64: null }));
+  });
+
+  it("checks PNG input before sending and never renders raw uploaded bytes", async () => {
+    capabilitiesMock.mockResolvedValue(paidCapabilities);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Report branding" }));
+    const input = await screen.findByLabelText("Logo (PNG)");
+    await user.upload(input, new File(["not png"], "bad.png", { type: "image/png" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not a PNG");
+    expect(updateBrandingMock).not.toHaveBeenCalled();
+    const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    await user.upload(input, new File([signature], "candidate.png", { type: "image/png" }));
+    expect(await screen.findByText("Replacement logo selected")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save branding" }));
+    await waitFor(() => expect(updateBrandingMock).toHaveBeenCalledWith({ expected_version: 2, display_name: "Example Harbor", accent_color: "#123456", logo_png_b64: "iVBORw0KGgo=" }));
   });
 });
