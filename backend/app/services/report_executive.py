@@ -16,7 +16,7 @@ from app.schemas.report import EXECUTIVE_SECTIONS
 from app.services.breach_severity import severity_label
 from app.services.report_logo import normalize_logo
 from app.services.report_service import (
-    HIBP_NAME, HIBP_URL, _find_unicode_pdf_font, embed_report_font_notice,
+    HIBP_NAME, HIBP_URL, MAX_REPORT_BYTES, _find_unicode_pdf_font, embed_report_font_notice,
     enforce_output_bound, ensure_renderable, hibp_findings_in,
     register_report_fonts, report_font_style,
 )
@@ -217,11 +217,14 @@ def _cover(pdf: ExecutivePDF, data: dict, presentation: ExecutivePresentation, h
         pdf.font(17, "B")
         pdf.cell(width - 7, 9, str(count))
     pdf.set_y(top + 41)
-    pdf.paragraph(
-        f"{kpi['new_breach_incidents_7d']} catalogue incident(s) added by configured sources in the 7-day window. "
-        "Findings concern monitored addresses or domains; catalogue incidents may not concern this organization.",
-        size=9,
-    )
+    if data.get("restricted"):
+        pdf.paragraph("Restricted inventory only. Global catalogue excluded.", size=9)
+    else:
+        pdf.paragraph(
+            f"{kpi['new_breach_incidents_7d']} catalogue incident(s) added by configured sources in the 7-day window. "
+            "Findings concern monitored addresses or domains; catalogue incidents may not concern this organization.",
+            size=9,
+        )
     if hibp:
         pdf.credit()
     pdf.heading("Priority observations and actions")
@@ -243,19 +246,22 @@ def _coverage(pdf: ExecutivePDF, data: dict, presentation: ExecutivePresentation
     kpi = data["kpi"]
     breach = kpi["breach_kpi"]
     summary = data["executive_summary"]
-    pdf.paragraph(
-        f"Catalogue: {breach['catalogue_incidents']} stored incident(s); {breach['undated_incidents']} "
-        "without a source-added date, excluded from the 7-day count. "
-        f"Sources represented: {breach['catalogue_sources']}. "
-        f"Latest catalogue sync: {breach.get('catalogue_synced_at') or 'unknown'}.",
-        size=9,
-    )
-    pdf.paragraph(
-        f"Recent open phishing: {summary['recent_open_phishing']}; "
-        f"recent open breach findings: {breach['active_findings_7d']}. "
-        f"Exposure observations without provider observation time: {summary['undated_exposure']}.",
-        size=9,
-    )
+    if data.get("restricted"):
+        pdf.paragraph("Only records with a verified asset link are included. Provider timestamps and global catalogue statistics are excluded.", size=9)
+    else:
+        pdf.paragraph(
+            f"Catalogue: {breach['catalogue_incidents']} stored incident(s); {breach['undated_incidents']} "
+            "without a source-added date, excluded from the 7-day count. "
+            f"Sources represented: {breach['catalogue_sources']}. "
+            f"Latest catalogue sync: {breach.get('catalogue_synced_at') or 'unknown'}.",
+            size=9,
+        )
+        pdf.paragraph(
+            f"Recent open phishing: {summary['recent_open_phishing']}; "
+            f"recent open breach findings: {breach['active_findings_7d']}. "
+            f"Exposure observations without provider observation time: {summary['undated_exposure']}.",
+            size=9,
+        )
     if hibp:
         pdf.credit()
     pdf.heading("Stored records and detail coverage")
@@ -308,7 +314,7 @@ TABLE_FORMATS = {
 
 
 def generate_executive_pdf_sync(
-    file_path: str, data: dict, user_email: str, *, presentation: ExecutivePresentation,
+    file_path: str | BytesIO, data: dict, user_email: str, *, presentation: ExecutivePresentation,
 ) -> None:
     ensure_renderable(data)
     accent = tuple(int(presentation.accent_color[i:i + 2], 16) for i in (1, 3, 5))
@@ -330,7 +336,14 @@ def generate_executive_pdf_sync(
         pdf.paragraph(f"{info['included']} included / {info['total']} total; limit {info['limit']}"
                       + ("; TRUNCATED" if info["truncated"] else ""), size=9, color=MUTED)
         headings, widths = TABLE_FORMATS[section]
+        if section == "phishing" and data.get("restricted"):
+            headings = ("Matched asset", *headings[1:])
         pdf.data_table(headings, widths, _detail_rows(data, section))
+    if isinstance(file_path, BytesIO):
+        pdf.output(file_path)
+        if file_path.tell() > MAX_REPORT_BYTES:
+            raise ValueError("report_too_large")
+        return
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
     pdf.output(file_path)
     enforce_output_bound(file_path)

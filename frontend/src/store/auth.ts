@@ -8,6 +8,7 @@ type AuthState = {
   token: string | null;
   expiresAt: number | null;
   isHydrated: boolean;
+  sessionVersion: number;
   login: (email: string, password: string, totpCode?: string, recoveryCode?: string) => Promise<User>;
   demoLogin: () => Promise<User>;
   /** Adopt a session the API minted outside the sign-in flow (a password change
@@ -42,6 +43,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   token: null,
   expiresAt: null,
   isHydrated: false,
+  sessionVersion: 0,
 
   login: async (email: string, password: string, totpCode?: string, recoveryCode?: string) => {
     const data = recoveryCode
@@ -50,6 +52,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         ? await endpoints.login(email, password, totpCode)
         : await endpoints.login(email, password);
     set({
+      sessionVersion: get().sessionVersion + 1,
       user: data.user,
       token: data.access_token,
       expiresAt: Date.now() + data.expires_in * 1000 - 60_000,
@@ -60,6 +63,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   demoLogin: async () => {
     const data = await endpoints.demoLogin();
     set({
+      sessionVersion: get().sessionVersion + 1,
       user: data.user,
       token: data.access_token,
       expiresAt: Date.now() + data.expires_in * 1000 - 60_000,
@@ -69,13 +73,14 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   setSession: (data: TokenResponse) => {
     set({
+      sessionVersion: get().sessionVersion + 1,
       user: data.user,
       token: data.access_token,
       expiresAt: Date.now() + data.expires_in * 1000 - 60_000,
     });
   },
 
-  clearAuth: () => set({ user: null, token: null, expiresAt: null }),
+  clearAuth: () => set({ sessionVersion: get().sessionVersion + 1, user: null, token: null, expiresAt: null }),
 
   logout: () => {
     get().clearAuth();
@@ -99,7 +104,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
    * never signed in is not a browser whose session expired.
    */
   restoreSession: async () => {
+    const version = get().sessionVersion;
     const session = await askApiForSession();
+    // A failed boot request may complete after an explicit sign-in or sign-out.
+    if (!session && get().sessionVersion !== version) {
+      set({ isHydrated: true });
+      return;
+    }
     set(
       session
         ? { isHydrated: true }
@@ -122,7 +133,15 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 registerSession({
   token: () => useAuthStore.getState().token,
   present: () => useAuthStore.getState().user !== null,
-  adopt: (data) => useAuthStore.getState().setSession(data),
+  context: () => {
+    const s = useAuthStore.getState();
+    return JSON.stringify([s.sessionVersion, s.user?.id, s.user?.role, !!s.token]);
+  },
+  adopt: (data) => {
+    const s = useAuthStore.getState();
+    if (s.user?.id !== data.user.id || s.user?.role !== data.user.role || !s.token) s.setSession(data);
+    else useAuthStore.setState({ user: data.user, token: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 - 60_000 });
+  },
   clear: () => useAuthStore.getState().clearAuth(),
 });
 

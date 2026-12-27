@@ -291,7 +291,7 @@ async def purge_expired_reports(
             select(Report.id)
             .where(
                 Report.created_at < cutoff,
-                Report.status.notin_(("pending", "generating", "deleted")),
+                Report.status.notin_(("pending", "generating", "deleted", "restricted")),
             )
             .order_by(Report.created_at)
             .limit(batch_size)
@@ -319,7 +319,7 @@ async def purge_expired_reports(
         await db.execute(
             delete(Report).where(
                 Report.id.in_(ids),
-                Report.status.notin_(("pending", "generating", "deleted")),
+                Report.status.notin_(("pending", "generating", "deleted", "restricted")),
             )
         )
         for report_id in ids:

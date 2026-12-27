@@ -33,6 +33,7 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.access import AccessPolicy
 from app.models.user import User, role_name
 
 #: The one key every writer of the active-admin set takes. It is a constant here
@@ -61,7 +62,7 @@ async def count_active_admins(
     db: AsyncSession, exclude_id: uuid.UUID | None = None
 ) -> int:
     stmt = select(func.count(User.id)).where(
-        User.role == "admin", User.is_active.is_(True)
+        User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy"
     )
     if exclude_id is not None:
         stmt = stmt.where(User.id != exclude_id)
@@ -70,15 +71,17 @@ async def count_active_admins(
 
 
 def _is_losing_admin(
-    target: User, *, final_role: str | None, final_active: bool | None
+    target: User, *, final_role: str | None, final_active: bool | None, final_mode: str | None
 ) -> bool:
     role = role_name(target.role)
     resulting_role = final_role if final_role is not None else role
     resulting_active = target.is_active if final_active is None else final_active
+    resulting_mode = target.access_mode if final_mode is None else final_mode
     return bool(
         role == "admin"
         and target.is_active
-        and (resulting_role != "admin" or not resulting_active)
+        and target.access_mode == "legacy"
+        and (resulting_role != "admin" or not resulting_active or resulting_mode != "legacy")
     )
 
 
@@ -88,6 +91,7 @@ async def ensure_active_admin_remains(
     *,
     final_role: str | None = None,
     final_active: bool | None = None,
+    final_mode: str | None = None,
 ) -> None:
     """Refuse a change that would leave the platform without an administrator.
 
@@ -96,11 +100,41 @@ async def ensure_active_admin_remains(
     means "unchanged"). Raises :class:`LastActiveAdminError` when the change
     would empty the set.
     """
-    if not _is_losing_admin(target, final_role=final_role, final_active=final_active):
+    losing = _is_losing_admin(
+        target, final_role=final_role, final_active=final_active, final_mode=final_mode
+    )
+    if not losing and final_mode != "managed":
         return
     await lock_active_admin_set(db)
-    if await count_active_admins(db, exclude_id=target.id) < 1:
+    await ensure_admins_after_removal(db, {target.id}, require_recovery=final_mode == "managed")
+
+
+async def ensure_admins_after_removal(
+    db: AsyncSession, removed: set[uuid.UUID], *, require_recovery: bool = False
+) -> None:
+    """Check the post-change administrator set under the shared writer lock.
+
+    The Community invariant remains unchanged until managed mode or protected
+    enrollment is present. A local recovery credential is never inferred from
+    an old password hash or from an external identity.
+    """
+    await lock_active_admin_set(db)
+    policy = await db.get(AccessPolicy, 1, populate_existing=True)
+    if policy is None:
+        raise LastActiveAdminError("Access policy unavailable")
+    candidates = select(User.id).where(
+        User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy",
+        User.id.not_in(removed),
+    )
+    if (await db.execute(candidates.limit(1))).scalar_one_or_none() is None:
         raise LastActiveAdminError()
+    managed_present = (await db.execute(
+        select(User.id).where(User.access_mode == "managed").limit(1)
+    )).scalar_one_or_none() is not None
+    if require_recovery or policy.protected_enrollment or managed_present:
+        local = candidates.where(User.local_recovery_ready.is_(True))
+        if (await db.execute(local.limit(1))).scalar_one_or_none() is None:
+            raise LastActiveAdminError("Cannot remove the last active local recovery admin")
 
 
 def admin_state_summary(target: Any) -> dict[str, Any]:

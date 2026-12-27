@@ -10,6 +10,7 @@ import { useModules } from "@/hooks/useModules";
 import { declaredModules } from "@/lib/modules";
 import { useAuthStore, useIsAdmin } from "@/store/auth";
 import { ThemeToggle } from "@/components/Theme/ThemeToggle";
+import { useAccess } from "@/components/Access/AccessContext";
 import { APP_NAME, APP_TAGLINE, APP_VERSION } from "@/lib/appMeta";
 import {
   Avatar, AvatarFallback
@@ -58,6 +59,7 @@ function moduleNavItems(modules: ReturnType<typeof declaredModules>) {
 export function AppLayout() {
   const { user, logout } = useAuthStore();
   const isAdmin = useIsAdmin();
+  const access = useAccess();
   const { data: registry } = useModules();
   // Registry-driven entries sit with the collection pages, before the
   // admin-only section, so the sidebar never reorders unexpectedly.
@@ -67,6 +69,7 @@ export function AppLayout() {
     ...navItems.slice(0, adminStart < 0 ? navItems.length : adminStart),
     ...declared,
     ...navItems.slice(adminStart < 0 ? navItems.length : adminStart),
+    ...(access.kind === "ready" && access.profile.administrator && access.profile.mode === "legacy" ? [{ to: "/access-management", label: "Access management", icon: Users, adminOnly: true }] : []),
   ];
   const navigate = useNavigate();
   const location = useLocation();

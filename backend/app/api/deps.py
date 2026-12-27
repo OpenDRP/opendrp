@@ -14,7 +14,9 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.exceptions import ForbiddenException, RateLimitException, UnauthorizedException
 from app.core.mfa_policy import mfa_required_by_policy
-from app.core.permissions import Capability, capability_error, role_holds
+from app.services.access_sessions import binding_from_verified, live_session
+from app.core.access import AccessMode, SubjectKind, Reason, decide_legacy, legacy_subject
+from app.core.permissions import Capability, capability_error
 from app.core.request_rate_limit import RequestRateLimiter
 from app.core.security import decode_token
 from app.models.user import User, role_name
@@ -264,12 +266,24 @@ async def get_current_user(
         raise UnauthorizedException("Invalid token payload")
     if not user_id:
         raise UnauthorizedException("Invalid token payload")
-    result = await db.execute(select(User).where(User.id == user_id))
+    result = await db.execute(select(User).where(User.id == user_id).execution_options(populate_existing=True))
     user = result.scalar_one_or_none()
     if not user:
         raise UnauthorizedException("User not found")
     if not user.is_active:
         raise UnauthorizedException("User is inactive")
+    method = payload.get("method")
+    if isinstance(db, AsyncSession):
+        db.info["sign_in"] = (user.id, method if method in ("password", "oidc") else "session")
+    if getattr(user, "access_mode", None) == AccessMode.MANAGED.value:
+        binding = binding_from_verified(user, payload)
+        if not await live_session(db, user, binding):
+            await _refuse_role(request, db, user, required="active_session", detail="access_session_inactive")
+        request.state.access_session = binding
+    elif getattr(user, "access_mode", None) == AccessMode.LEGACY.value:
+        # Old JWTs have no version. This binding is only valid for a current
+        # global session and cannot authorize a later conversion to managed.
+        request.state.access_session = binding_from_verified(user, {**payload, "access_version": user.access_version})
     await _enforce_request_rate_limit(request, user, db)
     await _enforce_credential_onboarding(request, user, db)
     return user
@@ -512,7 +526,8 @@ async def _refuse_role(
         db,
         user=user,
         required=required,
-        path=str(request.url.path),
+        path=(getattr(request.scope.get("route"), "path", "unclassified")
+              if getattr(user, "access_mode", None) == AccessMode.MANAGED.value else str(request.url.path)),
         method=request.method,
         ip_address=extract_ip(request),
         target_id=_denied_target(request),
@@ -535,43 +550,36 @@ def require_capability(capability: Capability):
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> User:
-        if not role_holds(current_user.role, capability):
+        subject = legacy_subject(current_user)
+        if (
+            capability is Capability.SELF_SERVICE and subject.kind is SubjectKind.HUMAN
+            and subject.mode is AccessMode.MANAGED and getattr(request.state, "access_session", None)
+        ):
+            return current_user
+        decision = decide_legacy(subject, capability)
+        if not decision.allowed:
             await _refuse_role(
                 request,
                 db,
                 current_user,
                 required=capability.value,
-                detail=capability_error(capability),
+                detail=(
+                    "Service API tokens cannot access account self-service endpoints"
+                    if decision.reason is Reason.HUMAN_REQUIRED
+                    else capability_error(capability)
+                ),
             )
         return current_user
 
     _guard.__name__ = f"require_{capability.value}"
     _guard.__capability__ = capability  # type: ignore[attr-defined]
+    _guard.__access_policy__ = "legacy"  # type: ignore[attr-defined]
     return _guard
 
 
 #: Managing your own account (password, second factor, sessions). Every human
 #: role holds it; service API tokens cannot access self-service routes.
-_base_self_service = require_capability(Capability.SELF_SERVICE)
-
-
-async def require_self_service(
-    request: Request,
-    current_user: User = Depends(_base_self_service),
-    db: AsyncSession = Depends(get_db),
-) -> User:
-    if getattr(current_user, "is_service_token", False):
-        await _refuse_role(
-            request,
-            db,
-            current_user,
-            required=Capability.SELF_SERVICE.value,
-            detail="Service API tokens cannot access account self-service endpoints",
-        )
-    return current_user
-
-
-require_self_service.__capability__ = Capability.SELF_SERVICE  # type: ignore[attr-defined]
+require_self_service = require_capability(Capability.SELF_SERVICE)
 #: Reading the platform: every active account, which is what the old
 #: ``require_viewer_plus`` really meant (its name read like a boundary while it
 #: accepted all three roles). The name now says so, and the roles come from the
@@ -604,7 +612,7 @@ async def require_admin(
     differently, a policy that comes to depend on something the gate cannot see —
     the refusal and its trail must not be the thing that quietly went missing.
     """
-    if not role_holds(current_user.role, Capability.ADMINISTER):
+    if not decide_legacy(legacy_subject(current_user), Capability.ADMINISTER).allowed:
         await _refuse_role(
             request,
             db,
@@ -621,3 +629,4 @@ async def require_admin(
 
 #: The route gate reads this marker to map a route to the capability it declares.
 require_admin.__capability__ = Capability.ADMINISTER  # type: ignore[attr-defined]
+require_admin.__access_policy__ = "legacy"  # type: ignore[attr-defined]

@@ -72,7 +72,7 @@ async def authenticate_service_token(
     digests = await asyncio.to_thread(service_token_digests, raw_token.strip())
     token_row = (
         await db.execute(
-            select(ServiceApiToken).where(ServiceApiToken.token_hash.in_(digests))
+            select(ServiceApiToken).where(ServiceApiToken.token_hash.in_(digests)).execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if token_row is None:

@@ -83,6 +83,7 @@ import type {
 } from "@/types/api";
 import {
   sessionAdopt,
+  sessionContext,
   sessionClear,
   sessionPresent,
   sessionToken,
@@ -208,7 +209,10 @@ function newRequestId(): string {
   return `web-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
+type ContextConfig = InternalAxiosRequestConfig & { _sessionContext?: string };
+
 api.interceptors.request.use((config) => {
+  (config as ContextConfig)._sessionContext = sessionContext();
   config.headers = config.headers || {};
   // Set before anything can fail, so the id is available to quote even when the
   // request never reaches the API (a proxy error, a timeout, a dropped network).
@@ -230,7 +234,7 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-let refreshInFlight: Promise<TokenResponse | null> | null = null;
+let refreshInFlight: { context: string; promise: Promise<TokenResponse | null> } | null = null;
 
 /**
  * Ask the API whether this browser still has a session, at most once at a time.
@@ -251,26 +255,32 @@ let refreshInFlight: Promise<TokenResponse | null> | null = null;
  * re-applied, so both callers are looking at one session and not two copies.
  */
 export function restoreSession(): Promise<TokenResponse | null> {
-  if (!refreshInFlight) {
-    refreshInFlight = api
+  const context = sessionContext();
+  if (!refreshInFlight || refreshInFlight.context !== context) {
+    const promise = api
       // The refresh credential is HttpOnly, so this browser sends no body at
       // all; the API's optional body exists for callers that hold a token
       // deliberately (a script or an integration), not for this one.
       .post<TokenResponse>("/auth/refresh", undefined, SESSION_RESTORE)
       .then(({ data }) => {
+        if (sessionContext() !== context) return null;
         sessionAdopt(data);
         return data;
       })
       .catch(() => null)
       .finally(() => {
-        refreshInFlight = null;
+        if (refreshInFlight?.context === context) refreshInFlight = null;
       });
+    refreshInFlight = { context, promise };
   }
-  return refreshInFlight;
+  return refreshInFlight.promise;
 }
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if ((response.config as ContextConfig)._sessionContext !== sessionContext()) throw new axios.CanceledError("Session changed");
+    return response;
+  },
   async (error) => {
     const original = error?.config as
       | (InternalAxiosRequestConfig & {
@@ -279,6 +289,8 @@ api.interceptors.response.use(
           _credentialCheck?: boolean;
         })
       | undefined;
+    const context = (original as ContextConfig | undefined)?._sessionContext;
+    if (context !== undefined && context !== sessionContext()) return Promise.reject(new axios.CanceledError("Session changed"));
     if (error?.response?.status !== 401 || !original || original._authRetry) {
       // Not a session problem, so nothing was cleared: the account is signed in and
       // merely not yet allowed. Announced so the router can offer the page that
@@ -313,13 +325,14 @@ api.interceptors.response.use(
     try {
       const restored = await restoreSession();
       const token = restored?.access_token;
+      if (context !== undefined && context !== sessionContext()) return Promise.reject(new axios.CanceledError("Session changed"));
       if (!token) throw error;
       original._authRetry = true;
       original.headers = original.headers || {};
       original.headers.Authorization = `Bearer ${token}`;
       return api(original);
     } catch {
-      clearAuth();
+      if (context === undefined || context === sessionContext()) clearAuth();
       return Promise.reject(error);
     }
   },

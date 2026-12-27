@@ -6,8 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_admin, require_active_account
+from app.core.access import decide_legacy, legacy_subject
 from app.core.audit import AuditLogger
 from app.core.exceptions import NotFoundException
+from app.core.permissions import Capability
 from app.models.job import Job
 from app.models.user import User
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse
@@ -61,7 +63,7 @@ async def list_jobs(
     current_user: User = Depends(require_active_account),
 ):
     user_id = current_user.id
-    as_admin = current_user.role == "admin"
+    as_admin = decide_legacy(legacy_subject(current_user), Capability.ADMINISTER).allowed
     jobs, total = await JobService(db).list_jobs(
         page=page,
         size=size,
@@ -93,7 +95,8 @@ async def get_job(
     job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
     if job is None:
         raise NotFoundException("Job not found")
-    if current_user.role != "admin" and job.created_by not in {None, current_user.id}:
+    as_admin = decide_legacy(legacy_subject(current_user), Capability.ADMINISTER).allowed
+    if not as_admin and job.created_by not in {None, current_user.id}:
         raise NotFoundException("Job not found")
     return _to_response(job)
 

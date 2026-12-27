@@ -1,3 +1,17 @@
+from app.models.access import (
+    AccessPolicy,
+    AccessRole,
+    AccessUserGroup,
+    AccessAssetGroup,
+    AccessRoleAction,
+    AccessUserGroupMember,
+    AccessAssetGroupMember,
+    AccessAssignment,
+    AccessReportProof,
+    AccessReportFile,
+    AccessReportAsset,
+    AccessReportRecipient,
+)
 from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
 from app.models.ingestion_event import IngestionEvent
 from app.models.installation_license import InstallationLicense
@@ -24,6 +38,18 @@ from app.models.user import User, UserRole
 DrpPhishingDomain = PhishingDomain
 
 __all__ = [
+    "AccessPolicy",
+    "AccessRole",
+    "AccessUserGroup",
+    "AccessAssetGroup",
+    "AccessRoleAction",
+    "AccessUserGroupMember",
+    "AccessAssetGroupMember",
+    "AccessAssignment",
+    "AccessReportProof",
+    "AccessReportFile",
+    "AccessReportAsset",
+    "AccessReportRecipient",
     "AlertDelivery",
     "IngestionEvent",
     "InstallationLicense",

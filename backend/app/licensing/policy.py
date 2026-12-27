@@ -9,7 +9,12 @@ Edition = Literal["community", "enterprise", "mssp"]
 LicenseState = Literal["community", "active", "grace", "expired", "invalid", "unavailable"]
 
 EXECUTIVE_FEATURE = "reports.executive_brief"
-FEATURES: Mapping[str, Edition] = {EXECUTIVE_FEATURE: "enterprise"}
+ACCESS_FEATURES: Mapping[str, Edition] = {
+    "access.custom_roles": "enterprise",
+    "access.user_groups": "enterprise",
+    "access.asset_scopes": "enterprise",
+}
+FEATURES: Mapping[str, Edition] = {EXECUTIVE_FEATURE: "enterprise", **ACCESS_FEATURES}
 _EDITION_RANK = {"community": 0, "enterprise": 1, "mssp": 2}
 
 

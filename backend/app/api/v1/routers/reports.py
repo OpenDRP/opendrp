@@ -36,7 +36,7 @@ from app.core.logging_config import get_logger
 from app.core.manual_rate_limit import SCOPE_REPORTS, enforce_manual_rate_limit
 from app.core.request_context import request_id_header
 from app.licensing.verifier import json_object
-from app.models import Report, ReportArtifactCleanup
+from app.models import AccessReportProof, Report, ReportArtifactCleanup
 from app.models.report_branding import ReportBrandingVersion
 from app.models.user import User
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse
@@ -127,7 +127,7 @@ async def generate_report(
     schedule_error = None
     try:
         generate_report_task.apply_async(
-            args=[str(r.id), str(u.id), u.email, str(job_id)],
+            args=[str(r.id)], kwargs={"job_id": str(job_id)},
             task_id=task_id, queue="reports",
             # Carries this request's id into the worker, so the task's audit rows
             # and log lines join up with the HTTP request that caused them.
@@ -281,6 +281,13 @@ async def put_branding(
         _branding_inputs.release()
 
 
+def _shared_reports():
+    # Neither a missing proof nor a changed status makes a private result public.
+    return Report.status.notin_(("deleted", "restricted")) & ~select(
+        AccessReportProof.report_id
+    ).where(AccessReportProof.report_id == Report.id).exists()
+
+
 @router.get("", response_model=ReportListResponse)
 async def list_reports(
     request: Request,
@@ -290,7 +297,7 @@ async def list_reports(
     user=Depends(require_active_account),
 ):
     skip = (page - 1) * size
-    visible_reports = Report.status != "deleted"
+    visible_reports = _shared_reports()
     page_rows = (
         select(Report.id.label("id"), Report.created_at.label("created_at"))
         .where(visible_reports)
@@ -353,7 +360,7 @@ async def download_report(
     from fastapi.responses import FileResponse
     from app.models import Report
 
-    r = (await db.execute(select(Report).where(Report.id == report_id, Report.status != "deleted"))).scalar_one_or_none()
+    r = (await db.execute(select(Report).where(Report.id == report_id, _shared_reports()))).scalar_one_or_none()
     if not r or r.status != "completed" or not r.file_path:
         raise NotFoundException("Report file not found or not ready")
     resolved, reason = classify_artifact(r.file_path)
@@ -426,9 +433,9 @@ async def delete_report(
     if db.get_bind().dialect.name == "sqlite":
         # SQLite has no SELECT FOR UPDATE. Take the writer lock before
         # reading the artifact and lifecycle state used to delete this row.
-        await db.execute(update(Report).where(Report.id == report_id).values(status=Report.status))
+        await db.execute(update(Report).where(Report.id == report_id, _shared_reports()).values(status=Report.status))
     r = (await db.execute(
-        select(Report).where(Report.id == report_id, Report.status != "deleted")
+        select(Report).where(Report.id == report_id, _shared_reports())
         .with_for_update().execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if not r:

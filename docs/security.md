@@ -202,6 +202,106 @@ is asked to with `--role`, `--ensure-admin` or `--activate`: a password reset
 used to promote the account and reactivate it, which meant a support reset was
 silently a grant of administration.
 
+## Access lifecycle in development
+
+Managed enrollment is disabled. There is no public policy writer or managed
+data route. Existing account roles and the session lifetime described above
+continue to apply to ordinary accounts.
+
+The internal managed boundary binds a signed login to a live session family
+and account version. Conversion revokes prior families in the audited policy
+transaction. A managed sign-in retains its mode across identity provider
+logins. Directory group mappings cannot restore a global role. The local
+second factor and credential setup gates still apply. A managed account
+without a grant, or past paid access and grace, retains account self-service
+and logout. Its stored role grants no installation data. Administrative
+recovery uses a separate local administrator.
+
+Every new protected use reads the account, policy revision, assignments and
+current license. An uncertain decision stops access. A policy writer and a
+protected use serialize at the database transaction boundary. After a
+revocation commits, the next request must use the new state even in an open
+tab. A client may still have bytes delivered earlier. Keep transactions short.
+Long operations must bind the requesting identity, original bounds and revision,
+then recheck on retry and before release. Never release bytes before the
+required audit and transaction commit. No public managed file delivery is enabled.
+
+Service API tokens represent independent automation. The creator is recorded
+for provenance. Changing or removing that account does not revoke automation.
+Review integrations and revoke their credentials explicitly. A service token
+cannot impersonate a managed account. Scheduler maintenance and connector
+processing use their own service authority. That authority does not permit
+delivery of a user's export or reuse of a previous authorization decision.
+
+### Scoped data in development
+
+The internal data service checks active assignments for each action and
+asset in the same transaction as the use audit. Disabling the last grant
+closes the operation. Continuation pages require the previous policy revision.
+After a conflict, discard the page, suggestions and counts and start again.
+A revision is a consistency check. Every request still needs a live session
+and a new decision.
+
+An asset grant names an inventory UUID. Findings store matching strings.
+For a protected projection each required key must resolve to a single
+canonical inventory entry across the installation, of the expected type,
+created before the observation and unchanged since then. A later inventory
+edit can hide an older finding even when the edit only changed criticality.
+This conservative rule also excludes unproven spelling variants and cases
+where one asset was deleted and another was created under the same name.
+Every linked asset must pass. In particular, a breach with a mailbox needs
+both that mailbox and the matching domain, and a DNS value used as a second
+identifier needs its own evidence. Exposure rows linked to a phishing
+candidate and candidates with conflicting source associations are excluded.
+
+Lists, details, history, search, filter choices and charts share the SQL
+selection. The public projections for sorting and matching contain only
+approved labels and categories. A separate permission on every linked asset
+can add validated contact values, selected data classes or a URL origin.
+Raw responses, descriptions, URL credentials, paths and parameters stay out.
+Inline JSON and CSV require export permission in the same scope and fail
+above 1,000 rows. Status changes lock and check the full batch before writing.
+The audit records each affected ID and the status transition in that transaction.
+
+These internal adapters provide no access to alerts, saved reports, job
+metadata, notifications or file delivery. Those channels require a separate
+check of the exact result, its audience and current access at delivery time.
+
+### Restricted reports in development
+
+The internal archive is separate from the shared file store. Registration of
+its worker is explicit and disabled in the application. The legacy report
+list, download, deletion, retention, task and job paths do not distribute
+restricted results. Existing shared PDFs keep their original audience.
+A scheduled digest gathers its own data and never receives a restricted PDF.
+No mail, notification, public link or deferred CSV channel is enabled.
+
+A manual request names one assigned group and an explicit set of recipients.
+The service freezes the installation, verified human session, policy revision,
+asset IDs, hashes of projected source records, field level and presentation.
+The queue carries only the report ID. Retry an uncertain dispatch with that
+same ID. The worker checks the original session and current grants before
+rendering and again at publication. A new grant cannot enlarge the snapshot.
+A change to the source evidence or loss of required access cancels generation.
+A lost broker message can leave an outstanding request for reconciliation.
+The executive template also requires its own feature entitlement.
+
+Only a successful transaction publishes the bytes, their SHA-256, the ready
+state and the audit event together. Files are rendered in memory. The database
+is trusted storage. Checksums detect inconsistent data but do not protect
+against an operator rewriting both content and evidence.
+
+Only the initiator may see a job, subject to the document rules. The author
+must be in the audience to read the result. Each managed reader needs current
+report access to every covered asset and the required disclosure level.
+Missing or changed evidence hides the result. Request a new report against
+the current inventory. A current human administrator of the same installation
+can read a verified ready document even after paid access ends. This exception
+does not authorize generation. An administrator can explicitly remove the
+restricted record and its bytes. Review outstanding requests and archive
+growth separately from shared file retention. Follow the [upgrade and
+recovery instructions](upgrading.md) before restoring access.
+
 ## What the operator must verify after deploying
 
 The repository ships the controls above; it cannot ship the ones that depend on the
@@ -253,6 +353,36 @@ host around it. Check these before considering an installation production-ready.
 | `dnstwist` is a distribution package whose CLI the connector parses (JSON fields, fuzzer vocabulary, resolved-address dictionary). | The package is pinned to an exact Debian version in `connectors/dnstwist/Dockerfile`, and to the same one in `backend/Dockerfile`, so a base image whose archive serves another release fails the build. The connector also checks `dnstwist --version` at startup and exits non-zero — with both versions and the fix in the line — if it is not the release it was written against (`_EXPECTED_DNSTWIST_VERSION`; `backend/tests/test_dnstwist_cli_version.py`). A version change is therefore a deliberate edit in this repository rather than something that arrives silently and shows up as fewer findings. |
 | A send whose acceptance is unknown (a timeout or a lost response after the provider may have accepted it) is sent again when its recipient hold ends. The provider offers no idempotency key that would stop it. | The hold is `ALERT_RECIPIENT_HOLD_SECONDS` (default 900 s), so the second send comes no sooner than the window. Each ambiguous row shows in `/api/v1/alerts/health` and `opendrp_alert_deliveries{status="ambiguous"}`, and an administrator can end the hold early after reconciling it with the recipient's log (`POST /api/v1/alerts/recipients/{key}/release`). |
 | No WAF, no external load balancer, no HA: single PostgreSQL, single Redis, one scheduler, a local report store. | Documented as limitations with dates in [production-readiness.md](production-readiness.md), and the exposed surface is bounded by the terminator, the loopback bindings and the edge limits. An installation that needs HA replaces those components rather than scaling containers. |
+
+## Scoped access in an isolated integration environment
+
+See [Access management](access-management.md) for role prerequisites,
+disclosure levels, revocation and the two-department example.
+
+The ordinary application does not mount the access management router, load
+the closed browser entry point or register the restricted report task.
+The integration composition requires a separate application, broker, database
+and worker for each installation. Use synthetic identities only.
+
+The browser reads the signed-in account's scope and policy revision from its
+access profile. See the isolated application's OpenAPI schema for this operation.
+The server checks the account on every request. Administrative changes require
+a current global administrator, a reviewed server preview and the same policy
+revision at confirmation. On conflict, review the new effect before saving.
+A local recovery administrator must review global accounts, automation and
+delivery channels before enabling protected enrollment. New employees then
+start without data permissions. Existing global accounts keep their roles
+until explicitly converted. Grant removal remains available after expiry.
+
+A restricted report request names its scope and recipients explicitly.
+The broker carries only the report ID. The worker checks the original upper
+bound and current access. A send with uncertain acknowledgement requires
+reconciliation by ID before retry. A reader must still belong to the audience
+and cover every included asset and field, even when reading their own report.
+Human global administrators of this installation may read verified documents
+without acquiring the right to generate a commercial report. Revocation
+cannot recall bytes already received. Do not forward restricted results to
+shared delivery channels.
 
 ## Where the numbers live
 

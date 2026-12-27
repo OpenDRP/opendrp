@@ -77,6 +77,8 @@ Retain the MIT notice for the template and any retained scaffolding. The migrati
 - `backend/alembic/versions/0002_connector_addon.py`
 - `backend/alembic/versions/0003_installation_license.py`
 - `backend/alembic/versions/0004_report_branding.py`
+- `backend/alembic/versions/0005_access_management.py`
+- `backend/alembic/versions/0006_report_archive.py`
 
 ## Contributor Covenant 2.1
 

@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
-from app.models import Connector, SourceAccount, SystemSettings
+from app.models import AccessPolicy, Connector, SourceAccount, SystemSettings
 
 #: The connector whose provider binding predates its account row. Named rather
 #: than inferred: a future provider-backed connector gets its binding from the
@@ -86,6 +86,9 @@ async def _seed() -> None:
     )
 
     async with session_factory() as db:
+        policy = await db.get(AccessPolicy, 1)
+        if policy is None or policy.protected_enrollment:
+            raise RuntimeError("Access management policy missing or enrollment not supported by this stage")
         result = await db.execute(select(SystemSettings).limit(1))
         existing = result.scalar_one_or_none()
         if existing is None:

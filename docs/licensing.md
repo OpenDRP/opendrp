@@ -12,9 +12,13 @@ and explicitly confirm activation. A rejected replacement leaves the previous
 license intact. If a response is interrupted, refresh the status before retrying.
 
 Enterprise and MSSP are supported license editions. MSSP inherits Enterprise
-entitlements. The foundation currently has no shipped commercial-only business
-features or customer isolation. A license does not grant additional user
-permissions or provider data rights. Commercial activation remains unavailable
+entitlements. The policy checks Executive Risk Brief generation separately
+from [access management](access-management.md). Only the closed integration
+connects managed access to a UI, API and restricted report worker. Active
+and grace states can satisfy the edition check. At the signed end of grace,
+commercial grants stop authorizing new work. Stored restrictions still apply.
+Neither edition provides customer isolation. A license does not grant
+additional user permissions or provider data rights. Commercial activation remains unavailable
 until a production public verification key is provisioned.
 
 The offline document uses an Ed25519 signature, an installation ID, a sequence

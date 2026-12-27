@@ -192,3 +192,188 @@ async def test_a_held_advisory_lock_fails_on_lock_timeout_not_on_the_client():
         )
     finally:
         await engine.dispose()
+
+async def test_access_policy_revision_and_required_audit_are_atomic(monkeypatch):
+    import asyncio
+    from sqlalchemy import select, update
+    from sqlalchemy.exc import IntegrityError
+    from app.core.audit import AuditLogger, AuditPersistenceError
+    from app.core.exceptions import ConflictException
+    from app.models.access import AccessPolicy, AccessRole
+    from app.models.audit import AuditLog
+    from app.services.access_policy import policy_change
+
+    engine = _engine()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    marker = uuid.uuid4().hex
+    async with factory() as db:
+        actor = User(email=f"policy-{marker}@example.invalid", password_hash="synthetic", role="admin")
+        db.add(actor)
+        await db.commit()
+        actor_id = actor.id
+        policy = await db.get(AccessPolicy, 1)
+        assert policy is not None
+        revision, updated_at = policy.revision, policy.updated_at
+
+    async def change(suffix):
+        async with factory() as session:
+            try:
+                async with policy_change(session, expected_revision=revision, actor_id=actor_id, operation="test_role"):
+                    name = f"{marker}-{suffix}"
+                    session.add(AccessRole(name=name, name_key=name))
+                return True
+            except ConflictException:
+                return False
+
+    try:
+        results = await asyncio.gather(change("a"), change("b"))
+        assert sorted(results) == [False, True]
+        async with factory() as db:
+            roles = (await db.execute(select(AccessRole).where(AccessRole.name_key.like(marker + "%")))).scalars().all()
+            assert len(roles) == 1
+            duplicate = roles[0].name
+            policy = await db.get(AccessPolicy, 1)
+            assert policy is not None and policy.revision == revision + 1
+            events = (await db.execute(select(AuditLog).where(
+                AuditLog.user_id == actor_id, AuditLog.action == "access.policy.change"
+            ))).scalars().all()
+            assert len(events) == 1
+
+        async with factory() as db:
+            with pytest.raises(IntegrityError):
+                async with policy_change(db, expected_revision=revision + 1, actor_id=actor_id, operation="test_duplicate"):
+                    db.add(AccessRole(name=duplicate, name_key=duplicate))
+        async def fail_audit(*args, **kwargs):
+            raise AuditPersistenceError("synthetic failure")
+        with monkeypatch.context() as patch:
+            patch.setattr(AuditLogger, "emit", fail_audit)
+            async with factory() as db:
+                with pytest.raises(AuditPersistenceError):
+                    async with policy_change(db, expected_revision=revision + 1, actor_id=actor_id, operation="test_failed_audit"):
+                        db.add(AccessRole(name=marker + "-fail", name_key=marker + "-fail"))
+        async with factory() as db:
+            policy = await db.get(AccessPolicy, 1)
+            assert policy is not None and policy.revision == revision + 1
+            assert len((await db.execute(select(AccessRole).where(AccessRole.name_key.like(marker + "%")))).scalars().all()) == 1
+    finally:
+        # Restore only this dedicated test's synthetic rows and revision.
+        async with factory() as db:
+            await db.execute(text("DELETE FROM eam_roles WHERE name_key LIKE :prefix"), {"prefix": marker + "%"})
+            await db.execute(text("DELETE FROM drp_audit_logs WHERE user_id=:id"), {"id": actor_id})
+            await db.execute(text("DELETE FROM users WHERE id=:id"), {"id": actor_id})
+            await db.execute(update(AccessPolicy).where(AccessPolicy.id == 1, AccessPolicy.revision == revision + 1).values(
+                revision=revision, updated_at=updated_at
+            ))
+            await db.commit()
+        await engine.dispose()
+
+
+async def test_concurrent_admin_changes_keep_a_local_recovery_path():
+    import asyncio
+    from sqlalchemy import select
+    from app.services.admin_invariants import LastActiveAdminError, ensure_active_admin_remains, lock_active_admin_set
+
+    engine = _engine()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    marker = uuid.uuid4().hex
+    async with factory() as db:
+        # The integration database is dedicated. Do not alter unrelated users.
+        assert (await db.execute(select(User.id).where(User.local_recovery_ready.is_(True)).limit(1))).scalar_one_or_none() is None
+        actors = [
+            User(email=f"recovery-a-{marker}@example.invalid", password_hash="synthetic", role="admin", local_recovery_ready=True),
+            User(email=f"recovery-b-{marker}@example.invalid", password_hash="synthetic", role="admin", local_recovery_ready=True),
+            User(email=f"oidc-{marker}@example.invalid", password_hash="synthetic", role="admin"),
+            User(email=f"managed-{marker}@example.invalid", password_hash="synthetic", role="viewer", access_mode="managed"),
+        ]
+        db.add_all(actors)
+        await db.commit()
+        ids = [actor.id for actor in actors]
+
+    async def demote(uid):
+        async with factory() as db:
+            target = await db.get(User, uid)
+            assert target is not None
+            try:
+                await ensure_active_admin_remains(db, target, final_role="viewer")
+                target.role = "viewer"
+                await db.commit()
+                return True
+            except LastActiveAdminError:
+                await db.rollback()
+                return False
+
+    try:
+        result = await asyncio.gather(demote(ids[0]), demote(ids[1]))
+        assert sorted(result) == [False, True]
+        async with factory() as db:
+            survivor = (await db.execute(select(User).where(
+                User.id.in_(ids[:2]), User.role == "admin", User.local_recovery_ready.is_(True)
+            ))).scalar_one()
+            with pytest.raises(LastActiveAdminError, match="local recovery"):
+                await ensure_active_admin_remains(db, survivor, final_mode="managed")
+            await db.rollback()
+    finally:
+        async with factory() as db:
+            await lock_active_admin_set(db)
+            await db.execute(text("DELETE FROM users WHERE id=ANY(:ids)"), {"ids": ids})
+            await db.commit()
+        await engine.dispose()
+
+
+async def test_access_management_concurrent_confirmations_on_migrated_schema():
+    import asyncio
+    from sqlalchemy import delete, select, update
+    from app.core.exceptions import ConflictException
+    from app.models.access import AccessPolicy, AccessRole
+    from app.models.audit import AuditLog
+    from app.schemas.access import ApplyRequest, PreviewRequest
+    from app.services.access_management import AccessManagement
+    from app.services.admin_invariants import lock_active_admin_set
+
+    engine = _engine()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    marker = uuid.uuid4().hex
+    role_ids = [uuid.uuid4(), uuid.uuid4()]
+    async with factory() as db:
+        await lock_active_admin_set(db)
+        policy = await db.get(AccessPolicy, 1)
+        revision, updated_at = policy.revision, policy.updated_at
+        actor = User(email=f"eam-confirm-{marker}@example.invalid", password_hash="synthetic", role="admin")
+        db.add(actor)
+        for index, identifier in enumerate(role_ids):
+            name = f"eam-{marker}-{index}"
+            db.add(AccessRole(id=identifier, name=name, name_key=name))
+        await db.commit()
+        actor_id = actor.id
+    async def preview(identifier):
+        async with factory() as db:
+            return await AccessManagement(db).preview(await db.get(User, actor_id), PreviewRequest(
+                revision=revision, change={"kind": "remove", "target": "role", "id": identifier}))
+    async def apply(plan):
+        async with factory() as db:
+            request = ApplyRequest(revision=revision, change=plan["command"], preview_digest=plan["preview_digest"])
+            try:
+                await AccessManagement(db).apply(await db.get(User, actor_id), request)
+                return True
+            except ConflictException:
+                return False
+    try:
+        plans = await asyncio.gather(*(preview(identifier) for identifier in role_ids))
+        assert all(not plan["requires_entitlement"] for plan in plans)
+        assert sorted(await asyncio.gather(*(apply(plan) for plan in plans))) == [False, True]
+        async with factory() as db:
+            assert (await db.get(AccessPolicy, 1)).revision == revision + 1
+            assert len((await db.scalars(select(AccessRole.id).where(AccessRole.id.in_(role_ids)))).all()) == 1
+            event = (await db.scalars(select(AuditLog).where(
+                AuditLog.user_id == actor_id, AuditLog.action == "access.policy.change"))).one()
+            assert event.details["preview_digest"] in {plan["preview_digest"] for plan in plans}
+    finally:
+        async with factory() as db:
+            await lock_active_admin_set(db)
+            await db.execute(delete(AccessRole).where(AccessRole.id.in_(role_ids)))
+            await db.execute(delete(AuditLog).where(AuditLog.user_id == actor_id))
+            await db.execute(delete(User).where(User.id == actor_id))
+            await db.execute(update(AccessPolicy).where(AccessPolicy.id == 1, AccessPolicy.revision == revision + 1)
+                             .values(revision=revision, updated_at=updated_at))
+            await db.commit()
+        await engine.dispose()

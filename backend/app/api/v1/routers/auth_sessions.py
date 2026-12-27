@@ -25,6 +25,7 @@ from app.api.v1.routers.auth_common import (
 from app.core.audit import AuditLogger
 from app.core.exceptions import ConflictException, UnauthorizedException
 from app.core.security import hash_password_async, verify_password_async
+from app.core.access import AccessMode, legacy_subject
 from app.models.audit import AuditLog
 from app.models.token import RefreshTokenFamily
 from app.models.user import User
@@ -274,7 +275,7 @@ async def security_activity(
             timestamp=row.timestamp,
             action=row.action,
             ip_address=row.ip_address,
-            details={
+            details={} if legacy_subject(current_user).mode is AccessMode.MANAGED else {
                 key: value
                 for key, value in (row.details or {}).items()
                 if key

@@ -544,7 +544,12 @@ CREATE TABLE users (
     invitation_token_hash character varying(64),
     invitation_expires_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    access_mode character varying(16) DEFAULT 'legacy'::character varying NOT NULL,
+    access_version bigint DEFAULT '1'::bigint NOT NULL,
+    local_recovery_ready boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_users_access_mode CHECK (((access_mode)::text = ANY ((ARRAY['legacy'::character varying, 'managed'::character varying])::text[]))),
+    CONSTRAINT ck_users_access_version CHECK ((access_version >= 1))
 );
 
 -- ---------------------------------------------------------------------------
@@ -928,3 +933,232 @@ ALTER TABLE ONLY service_api_tokens
 CREATE UNIQUE INDEX ix_service_api_tokens_token_hash ON service_api_tokens USING btree (token_hash);
 CREATE INDEX ix_service_api_tokens_revoked_at ON service_api_tokens USING btree (revoked_at);
 
+-- Enterprise Access Management schema (disabled enrollment by default).
+
+CREATE TABLE eam_asset_group_members (
+    group_id uuid NOT NULL,
+    asset_id uuid NOT NULL
+);
+
+CREATE TABLE eam_asset_groups (
+    id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    name_key character varying(120) NOT NULL,
+    description text,
+    version bigint DEFAULT '1'::bigint NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_eam_asset_groups_name CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND ((name_key)::text = lower(TRIM(BOTH FROM name))))),
+    CONSTRAINT ck_eam_asset_groups_version CHECK ((version >= 1))
+);
+
+CREATE TABLE eam_assignments (
+    id uuid NOT NULL,
+    user_id uuid,
+    user_group_id uuid,
+    role_id uuid NOT NULL,
+    asset_group_id uuid NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_eam_assignments_one_subject CHECK ((((user_id IS NULL) AND (user_group_id IS NOT NULL)) OR ((user_id IS NOT NULL) AND (user_group_id IS NULL))))
+);
+
+CREATE TABLE eam_policy (
+    id integer NOT NULL,
+    revision bigint DEFAULT '1'::bigint NOT NULL,
+    protected_enrollment boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_eam_policy_revision CHECK ((revision >= 1)),
+    CONSTRAINT ck_eam_policy_singleton CHECK ((id = 1))
+);
+
+CREATE TABLE eam_report_assets (
+    report_id uuid NOT NULL,
+    asset_id uuid NOT NULL
+);
+
+CREATE TABLE eam_report_files (
+    report_id uuid NOT NULL,
+    phase character varying(16) NOT NULL,
+    seal character varying(64) NOT NULL,
+    payload bytea,
+    CONSTRAINT ck_eam_report_files_phase CHECK (((phase IN ('queued','cancelled')) AND payload IS NULL) OR (phase = 'ready' AND payload IS NOT NULL AND length(payload) BETWEEN 1 AND 67108864)),
+    CONSTRAINT ck_eam_report_files_seal CHECK (length(seal) = 64)
+);
+
+ALTER TABLE ONLY eam_report_files
+    ADD CONSTRAINT eam_report_files_pkey PRIMARY KEY (report_id);
+
+CREATE TABLE eam_report_proofs (
+    report_id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    actor_id uuid,
+    asset_group_id uuid NOT NULL,
+    policy_revision bigint NOT NULL,
+    format_version integer NOT NULL,
+    action character varying(32) NOT NULL,
+    artifact_sha256 character varying(64) NOT NULL,
+    source_manifest json NOT NULL,
+    sensitive boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_eam_report_proofs_action CHECK (((action)::text = 'reports.generate'::text)),
+    CONSTRAINT ck_eam_report_proofs_digest CHECK ((length((artifact_sha256)::text) = 64)),
+    CONSTRAINT ck_eam_report_proofs_versions CHECK (((policy_revision >= 1) AND (format_version >= 1)))
+);
+
+CREATE TABLE eam_report_recipients (
+    report_id uuid NOT NULL,
+    user_id uuid NOT NULL
+);
+
+CREATE TABLE eam_role_actions (
+    role_id uuid NOT NULL,
+    action character varying(32) NOT NULL,
+    CONSTRAINT ck_eam_role_actions_action CHECK (((action)::text = ANY ((ARRAY['assets.read'::character varying, 'findings.read'::character varying, 'findings.triage'::character varying, 'dashboard.read'::character varying, 'reports.read'::character varying, 'reports.generate'::character varying, 'exports.create'::character varying, 'sensitive.read'::character varying])::text[])))
+);
+
+CREATE TABLE eam_roles (
+    id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    name_key character varying(120) NOT NULL,
+    description text,
+    version bigint DEFAULT '1'::bigint NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_eam_roles_name CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND ((name_key)::text = lower(TRIM(BOTH FROM name))))),
+    CONSTRAINT ck_eam_roles_version CHECK ((version >= 1))
+);
+
+CREATE TABLE eam_user_group_members (
+    group_id uuid NOT NULL,
+    user_id uuid NOT NULL
+);
+
+CREATE TABLE eam_user_groups (
+    id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    name_key character varying(120) NOT NULL,
+    description text,
+    version bigint DEFAULT '1'::bigint NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_eam_user_groups_name CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND ((name_key)::text = lower(TRIM(BOTH FROM name))))),
+    CONSTRAINT ck_eam_user_groups_version CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY eam_asset_group_members
+    ADD CONSTRAINT eam_asset_group_members_pkey PRIMARY KEY (group_id, asset_id);
+
+ALTER TABLE ONLY eam_asset_groups
+    ADD CONSTRAINT eam_asset_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT eam_assignments_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_policy
+    ADD CONSTRAINT eam_policy_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_report_assets
+    ADD CONSTRAINT eam_report_assets_pkey PRIMARY KEY (report_id, asset_id);
+
+ALTER TABLE ONLY eam_report_proofs
+    ADD CONSTRAINT eam_report_proofs_pkey PRIMARY KEY (report_id);
+
+ALTER TABLE ONLY eam_report_recipients
+    ADD CONSTRAINT eam_report_recipients_pkey PRIMARY KEY (report_id, user_id);
+
+ALTER TABLE ONLY eam_role_actions
+    ADD CONSTRAINT eam_role_actions_pkey PRIMARY KEY (role_id, action);
+
+ALTER TABLE ONLY eam_roles
+    ADD CONSTRAINT eam_roles_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_user_group_members
+    ADD CONSTRAINT eam_user_group_members_pkey PRIMARY KEY (group_id, user_id);
+
+ALTER TABLE ONLY eam_user_groups
+    ADD CONSTRAINT eam_user_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_asset_groups
+    ADD CONSTRAINT uq_eam_asset_groups_name UNIQUE (name_key);
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT uq_eam_assignments_group UNIQUE (user_group_id, role_id, asset_group_id);
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT uq_eam_assignments_user UNIQUE (user_id, role_id, asset_group_id);
+
+ALTER TABLE ONLY eam_roles
+    ADD CONSTRAINT uq_eam_roles_name UNIQUE (name_key);
+
+ALTER TABLE ONLY eam_user_groups
+    ADD CONSTRAINT uq_eam_user_groups_name UNIQUE (name_key);
+
+ALTER TABLE ONLY eam_asset_group_members
+    ADD CONSTRAINT fk_eam_asset_group_members_asset_id FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_asset_group_members
+    ADD CONSTRAINT fk_eam_asset_group_members_group_id FOREIGN KEY (group_id) REFERENCES eam_asset_groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT fk_eam_assignments_asset_group_id FOREIGN KEY (asset_group_id) REFERENCES eam_asset_groups(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT fk_eam_assignments_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT fk_eam_assignments_role_id FOREIGN KEY (role_id) REFERENCES eam_roles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT fk_eam_assignments_user_group_id FOREIGN KEY (user_group_id) REFERENCES eam_user_groups(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_assignments
+    ADD CONSTRAINT fk_eam_assignments_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_report_files
+    ADD CONSTRAINT fk_eam_report_files_proof FOREIGN KEY (report_id) REFERENCES eam_report_proofs(report_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_report_assets
+    ADD CONSTRAINT fk_eam_report_assets_report_id FOREIGN KEY (report_id) REFERENCES eam_report_proofs(report_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_report_proofs
+    ADD CONSTRAINT fk_eam_report_proofs_actor_id FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY eam_report_proofs
+    ADD CONSTRAINT fk_eam_report_proofs_report_id FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_report_recipients
+    ADD CONSTRAINT fk_eam_report_recipients_report_id FOREIGN KEY (report_id) REFERENCES eam_report_proofs(report_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_report_recipients
+    ADD CONSTRAINT fk_eam_report_recipients_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_role_actions
+    ADD CONSTRAINT fk_eam_role_actions_role_id FOREIGN KEY (role_id) REFERENCES eam_roles(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_user_group_members
+    ADD CONSTRAINT fk_eam_user_group_members_group_id FOREIGN KEY (group_id) REFERENCES eam_user_groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY eam_user_group_members
+    ADD CONSTRAINT fk_eam_user_group_members_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT;
+
+CREATE INDEX ix_eam_asset_group_members_asset ON eam_asset_group_members USING btree (asset_id);
+
+CREATE INDEX ix_eam_assignments_asset_group ON eam_assignments USING btree (asset_group_id);
+
+CREATE INDEX ix_eam_assignments_creator ON eam_assignments USING btree (created_by);
+
+CREATE INDEX ix_eam_assignments_role ON eam_assignments USING btree (role_id);
+
+CREATE INDEX ix_eam_report_assets_asset ON eam_report_assets USING btree (asset_id);
+
+CREATE INDEX ix_eam_report_proofs_actor ON eam_report_proofs USING btree (actor_id);
+
+CREATE INDEX ix_eam_report_recipients_user ON eam_report_recipients USING btree (user_id);
+
+CREATE INDEX ix_eam_user_group_members_user ON eam_user_group_members USING btree (user_id);

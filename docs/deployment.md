@@ -444,6 +444,11 @@ Use `--force-recreate` when Compose does not detect the changed environment. `do
 
 ## Upgrade and rollback
 
+Standard Compose does not enable protected enrollment. Keep the
+[isolated access workflow](access-management.md) out of live installations.
+For an offline restore, follow [local access recovery](backup-restore.md#local-access-recovery)
+before allowing logins, background work or notifications.
+
 Pin the version before pulling images. A moving `latest` tag can silently
 switch the installed code to [different licence terms](../LICENSING.md).
 Before upgrading v0.11.1, run `make backup` and `make backup-verify` on the

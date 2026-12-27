@@ -149,6 +149,12 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "asset.bulk.criticality",
         "asset.bulk.delete",
         "settings.update",
+        "access.policy.change",
+        "access.denied",
+        "access.use",
+        "access.triage",
+        "access.export",
+        "access.report",
         "license.activated",
         "license.replaced",
         "license.rejected",
@@ -631,7 +637,9 @@ class AuditLogger:
 
         persisted = False
         try:
-            if uid is not None and "actor_email" not in event["details"]:
+            if (uid is not None and not action.startswith("access.")
+                    and not (action == "authz.denied" and "subject_id" in event["details"])
+                    and "actor_email" not in event["details"]):
                 from app.models.user import User
                 actor = await db.get(User, uid)
                 if actor is not None:
@@ -661,7 +669,7 @@ class AuditLogger:
                 pass
             log.error(
                 "audit_db_write_failed",
-                err=sanitize_external_error(str(e), limit=300),
+                err=type(e).__name__ if action.startswith("access.") else sanitize_external_error(str(e), limit=300),
                 audit_degraded=True,
             )
 

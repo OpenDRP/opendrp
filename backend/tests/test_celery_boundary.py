@@ -133,6 +133,12 @@ def _make_report_row_on_task_engine(report_name: str) -> str:
             status="pending",
         )
         async with AsyncSessionLocal() as s:
+            # A manually queued report has an active, persisted human initiator.
+            from app.models.user import User, UserRole
+            actor = User(email=f"{uuid.uuid4()}@example.invalid", password_hash="synthetic", role=UserRole.viewer)
+            s.add(actor)
+            await s.flush()
+            r.created_by = actor.id
             s.add(r)
             await s.commit()
             return str(r.id)

@@ -7,13 +7,20 @@ import secrets
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
 from app.api.deps import extract_ip, get_db
-from app.api.v1.routers.auth_common import _LOCKOUT_DETAIL, _issue_session
+from app.api.v1.routers.auth_common import (
+    _LOCKOUT_DETAIL, _issue_session, _clear_mfa_failures, _decrypted_totp_secret,
+    _mfa_is_locked, _record_mfa_failure,
+)
+from app.core import totp
+from app.core.access import AccessMode, legacy_subject
+from app.services.access_sessions import prepare_new_account
+from app.services.admin_invariants import lock_active_admin_set
 from app.core.audit import AuditLogger
 from app.core.config import settings
 from app.core.exceptions import ForbiddenException, NotFoundException, UnauthorizedException
@@ -40,6 +47,7 @@ class OidcLoginStartResponse(BaseModel):
 class OidcCallbackRequest(BaseModel):
     code: str
     state: str
+    totp_code: SecretStr | None = None
 
 
 def _resolve_oidc_redirect_uri(request: Request) -> str:
@@ -163,8 +171,12 @@ async def oidc_login_callback(
     full_name = str(claims.get("name") or email.split("@")[0]).strip()[:120]
     now = datetime.now(timezone.utc)
 
+    # Role mapping and administrator creation share the administrator writer
+    # lock before reading the target, so role/activity observations stay current.
+    await lock_active_admin_set(db)
+
     user = (
-        await db.execute(select(User).where(func.lower(User.email) == email))
+        await db.execute(select(User).where(func.lower(User.email) == email).with_for_update().execution_options(populate_existing=True))
     ).scalar_one_or_none()
     domain_refusal = validate_oidc_email_domain(email, claims, is_new_user=user is None)
     if domain_refusal is not None:
@@ -181,12 +193,34 @@ async def oidc_login_callback(
             must_enrol_mfa=False,
             totp_enabled_at=None,
         )
+        await prepare_new_account(db, user, oidc=True)
+        if settings.DEMO_MODE and user.access_mode == AccessMode.MANAGED.value:
+            raise ForbiddenException("access_unavailable")
         db.add(user)
         await db.flush()
     else:
         if not user.is_active:
             raise ForbiddenException("User account is inactive")
-        if (settings.OIDC_GROUP_ROLE_MAP or "").strip() and user.role != resolved_role:
+        if legacy_subject(user).mode is AccessMode.MANAGED:
+            if settings.DEMO_MODE:
+                raise ForbiddenException("access_unavailable")
+            if user.totp_enabled_at is not None:
+                if _mfa_is_locked(user, now):
+                    raise HTTPException(429, "Too many MFA attempts. Please try again later.")
+                secret = _decrypted_totp_secret(user)
+                code = body.totp_code.get_secret_value() if body.totp_code else None
+                step = totp.verify(secret, code) if secret and code else None
+                if step is None or (user.totp_last_used_step is not None and step <= user.totp_last_used_step):
+                    if code:
+                        await _record_mfa_failure(user, db)
+                    await AuditLogger.emit(db, action="auth.mfa.failure", user_id=user.id, ip_address=ip,
+                                           details={"method": "oidc"})
+                    raise UnauthorizedException("Second factor required")
+                user.totp_last_used_step = step
+                await _clear_mfa_failures(user, db)
+                await AuditLogger.emit(db, action="auth.mfa.success", user_id=user.id, ip_address=ip,
+                                       details={"method": "oidc"}, require_persistence=True, commit=False)
+        elif (settings.OIDC_GROUP_ROLE_MAP or "").strip() and user.role != resolved_role:
             from app.services.admin_invariants import (
                 LastActiveAdminError,
                 ensure_active_admin_remains,
@@ -201,7 +235,7 @@ async def oidc_login_callback(
                 pass
 
     user.last_login_at = now
-    session, refresh_fid = await _issue_session(response, user, db, now)
+    session, refresh_fid = await _issue_session(response, user, db, now, method="oidc")
     await AuditLogger.emit(
         db,
         action="auth.oidc_login",

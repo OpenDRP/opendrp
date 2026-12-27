@@ -188,7 +188,7 @@ async def test_get_current_user_rejects_missing_and_inactive_users():
 
 
 def _user(role: str, active: bool = True) -> MagicMock:
-    return MagicMock(role=role, is_active=active)
+    return MagicMock(role=role, is_active=active, access_mode="legacy")
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,188 @@
+"""Internal, transaction-scoped authorization. No production data router uses it yet."""
+from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import Select, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.access import (
+    AccessContext, AccessMode, Action, DataFilter, Grant, Subject, SubjectKind, decide_scoped,
+)
+from app.core.audit import AuditLogger
+from app.core.config import settings
+from app.core.exceptions import ConflictException, ForbiddenException, NotFoundException
+from app.core.mfa_policy import mfa_required_by_policy
+from app.licensing.service import LicenseService
+from app.licensing.verifier import LicenseError
+from app.models.access import (
+    AccessAssetGroup, AccessAssetGroupMember, AccessAssignment, AccessPolicy, AccessRole,
+    AccessRoleAction, AccessUserGroup, AccessUserGroupMember,
+)
+from app.models.user import User
+from app.services.access_management import _entitled
+from app.services.access_policy import event_context, record_denial, refusal_reason
+from app.services.access_sessions import SessionBinding, live_session
+from app.services.admin_invariants import ACTIVE_ADMIN_LOCK_KEY
+
+
+@dataclass(frozen=True)
+class AuthorizedUse:
+    revision: int
+    scope: DataFilter
+    triage_ids: frozenset[UUID] = frozenset()
+
+
+def grant_rows(subject_id: UUID) -> Select[str, UUID]:
+    """One source for effective actions and the groups contributing them."""
+    groups = (
+        select(AccessUserGroupMember.group_id)
+        .join(AccessUserGroup, AccessUserGroup.id == AccessUserGroupMember.group_id)
+        .where(AccessUserGroupMember.user_id == subject_id, AccessUserGroup.is_active.is_(True))
+    )
+    return (
+        select(AccessRoleAction.action, AccessAssetGroupMember.asset_id)
+        .select_from(AccessAssignment)
+        .join(AccessRole, AccessRole.id == AccessAssignment.role_id)
+        .join(AccessRoleAction, AccessRoleAction.role_id == AccessRole.id)
+        .join(AccessAssetGroup, AccessAssetGroup.id == AccessAssignment.asset_group_id)
+        .join(AccessAssetGroupMember, AccessAssetGroupMember.group_id == AccessAssetGroup.id)
+        .where(
+            AccessAssignment.is_active.is_(True), AccessRole.is_active.is_(True),
+            AccessAssetGroup.is_active.is_(True),
+            (AccessAssignment.user_id == subject_id) | AccessAssignment.user_group_id.in_(groups),
+        )
+    )
+
+
+async def _grants(db: AsyncSession, subject_id: UUID, context: AccessContext) -> list[Grant]:
+    rows = await db.execute(grant_rows(subject_id))
+    actions: dict[Action, set[UUID]] = defaultdict(set)
+    for action, asset_id in rows:
+        actions[Action(action)].add(asset_id)
+    return [
+        Grant(subject_id, context.installation_id, context.revision, action, frozenset(assets))
+        for action, assets in actions.items()
+    ]
+
+
+@asynccontextmanager
+async def authorized_use(
+    db: AsyncSession, binding: SessionBinding, action: Action, *, target_id: UUID,
+    linked_assets: frozenset[UUID], sensitive: bool = False,
+    expected_revision: int | None = None, additional: frozenset[Action] = frozenset(),
+    license_service: LicenseService | None = None,
+) -> AsyncIterator[AuthorizedUse]:
+    """Authorize a known, nonempty set. Never interpret missing links as a collection."""
+    if not isinstance(linked_assets, frozenset):
+        raise NotFoundException("access_object_not_found")
+    async with _transaction(
+        db, binding, action, target_id=target_id, linked_assets=linked_assets, sensitive=sensitive,
+        expected_revision=expected_revision, additional=additional, license_service=license_service,
+    ) as use:
+        yield use
+
+
+@asynccontextmanager
+async def authorized_collection(
+    db: AsyncSession, binding: SessionBinding, action: Action, *, target_id: UUID,
+    sensitive: bool = False,
+    expected_revision: int | None = None, additional: frozenset[Action] = frozenset(),
+    license_service: LicenseService | None = None,
+) -> AsyncIterator[AuthorizedUse]:
+    """Only for internal SQL adapters applying the returned plan before projection."""
+    async with _transaction(
+        db, binding, action, target_id=target_id, linked_assets=None, sensitive=sensitive,
+        expected_revision=expected_revision, additional=additional, license_service=license_service,
+    ) as use:
+        yield use
+
+
+@asynccontextmanager
+async def _transaction(
+    db: AsyncSession, binding: SessionBinding, action: Action, *, target_id: UUID,
+    linked_assets: frozenset[UUID] | None, sensitive: bool = False,
+    expected_revision: int | None = None, additional: frozenset[Action] = frozenset(),
+    license_service: LicenseService | None = None,
+) -> AsyncIterator[AuthorizedUse]:
+    """Own one short transaction. The caller supplies trusted links, never client scope.
+
+    Do not stream, commit, send a response or perform external work in the body.
+    Long work must enter again at publication with its original revision and bounds.
+    A session is bound to a verified JWT, never constructed from a service token.
+    """
+    if db.dirty or db.new or db.deleted or db.in_nested_transaction():
+        raise RuntimeError("access use requires a clean session")
+    license_service = license_service or LicenseService(db)
+    if license_service.db is not db:
+        raise ValueError("License and policy must share the transaction")
+    if not isinstance(binding, SessionBinding) or not isinstance(action, Action):
+        raise ForbiddenException("access_invalid_context")
+    revision = None
+    try:
+        # Readers can run concurrently. Policy writers hold the matching exclusive
+        # transaction lock. Lock the account and family against session revocation.
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"),
+                             {"key": ACTIVE_ADMIN_LOCK_KEY})
+        policy = await db.get(AccessPolicy, 1, populate_existing=True)
+        if policy is None:
+            raise HTTPException(503, "access_policy_unavailable")
+        revision = policy.revision
+        user = await db.get(User, binding.user_id, populate_existing=True, with_for_update={"read": True})
+        if (
+            settings.DEMO_MODE or user is None or user.must_change_password or user.must_enrol_mfa
+            or mfa_required_by_policy(user.role, user.totp_enabled_at)
+            or not await live_session(db, user, binding, lock=True)
+        ):
+            raise ForbiddenException("access_session_inactive")
+        if expected_revision is not None and expected_revision != revision:
+            raise ConflictException("access_revision_changed")
+
+        row = await license_service.row(lock=True)
+        context = AccessContext(UUID(row.deployment_id), revision, await _entitled(license_service))
+        subject = Subject(user.id, SubjectKind.HUMAN, AccessMode.MANAGED,
+                          installation_id=context.installation_id)
+        if not context.feature_available:
+            raise ForbiddenException("access_entitlement_required")
+        grants = await _grants(db, user.id, context)
+        decision = decide_scoped(subject, context, action, grants, additional=additional)
+        scope = decision.data_filter
+        if not decision.allowed or scope is None:
+            raise ForbiddenException("access_not_granted")
+        if linked_assets is None:
+            sensitive = sensitive and bool(scope.sensitive_asset_ids)
+            bound = DataFilter(scope.asset_ids, scope.sensitive_asset_ids if sensitive else frozenset())
+        else:
+            if not scope.permits(linked_assets) or (sensitive and not linked_assets <= scope.sensitive_asset_ids):
+                raise NotFoundException("access_object_not_found")
+            bound = DataFilter(linked_assets, linked_assets if sensitive else frozenset())
+        triage = decide_scoped(subject, context, Action.FINDINGS_TRIAGE, grants).data_filter
+        yield AuthorizedUse(revision, bound, bound.asset_ids & triage.asset_ids if triage else frozenset())
+        await db.flush()
+        await AuditLogger.emit(
+            db, user_id=binding.user_id, action="access.use", ip_address=None,
+            details={**await event_context(db, binding.user_id), "method": binding.method,
+                     "target_id": str(target_id), "operation": action.value, "sensitive": sensitive,
+                     "revision": revision, "reason": "granted", "result": "allowed"},
+            require_persistence=True, commit=False,
+        )
+        if not await live_session(db, user, binding) or not await _entitled(license_service):
+            raise ForbiddenException("access_no_longer_available")
+        await db.commit()
+    except HTTPException as exc:
+        await db.rollback()
+        if exc.status_code in (403, 404, 409, 503):
+            await record_denial(db, binding.user_id, action.value, target_id,
+                                refusal_reason(exc), method=binding.method, revision=revision)
+        raise
+    except (SQLAlchemyError, LicenseError):
+        await db.rollback()
+        raise HTTPException(503, "access_policy_unavailable") from None
+    except BaseException:
+        await db.rollback()
+        raise

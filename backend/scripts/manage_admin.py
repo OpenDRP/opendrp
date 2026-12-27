@@ -143,6 +143,7 @@ async def cmd_create(email: str, password: str, force: bool = False) -> None:
     password = _validate_password(password)
 
     async with AsyncSessionLocal() as db:
+        await lock_active_admin_set(db)
         existing = await _find_user(db, email)
         if existing is not None:
             if existing.role == "admin":
@@ -155,6 +156,7 @@ async def cmd_create(email: str, password: str, force: bool = False) -> None:
                     sys.exit(0)
                 was_active = existing.is_active
                 existing.password_hash = hash_password(password)
+                existing.local_recovery_ready = True
                 # ``--force`` resets a password. It deliberately does not revive
                 # an account an administrator deactivated: a support action must
                 # not silently change who can sign in.
@@ -196,12 +198,12 @@ async def cmd_create(email: str, password: str, force: bool = False) -> None:
         # insertion and a demotion cannot interleave: the service states that
         # every writer of the set holds it, and this is a writer that has no
         # authenticated caller to serialise against.
-        await lock_active_admin_set(db)
         admin = User(
             email=email,
             password_hash=hash_password(password),
             role="admin",
             is_active=True,
+            local_recovery_ready=True,
             # The password above is in a shell history, a chat message or this
             # documentation. The account is expected to replace it at first
             # sign-in, and app/api/deps.py is what makes that expectation real.
@@ -253,6 +255,7 @@ async def cmd_reset(
     password = _validate_password(password)
 
     async with AsyncSessionLocal() as db:
+        await lock_active_admin_set(db)
         user = await _find_user(db, email)
         if user is None:
             print(f"[ERROR] No user found with email: {email}")
@@ -265,6 +268,9 @@ async def cmd_reset(
         if ensure_admin and target_role is None and role_before != "admin":
             target_role = "admin"
 
+        if user.access_mode == "managed" and target_role not in (None, role_before):
+            print("[ERROR] Managed account changes require access management.")
+            sys.exit(5)
         role_changed = False
         if target_role is not None and target_role != role_before:
             # Demoting the last administrator from the host would leave the
@@ -284,11 +290,15 @@ async def cmd_reset(
             role_changed = True
 
         activated = False
+        if activate and not user.is_active and user.access_mode == "managed":
+            print("[ERROR] Managed account activation requires access management.")
+            sys.exit(5)
         if activate and not user.is_active:
             user.is_active = True
             activated = True
 
         user.password_hash = hash_password(password)
+        user.local_recovery_ready = True
         user.failed_login_attempts = 0
         user.locked_until = None
         # A reset hands the operator a password they chose, so the account must
@@ -341,11 +351,15 @@ async def cmd_unlock(email: str, activate: bool = False) -> None:
     """
     email = _validate_email(email)
     async with AsyncSessionLocal() as db:
+        await lock_active_admin_set(db)
         user = await _find_user(db, email)
         if user is None:
             print(f"[ERROR] No user found with email: {email}")
             sys.exit(4)
         activated = False
+        if activate and not user.is_active and user.access_mode == "managed":
+            print("[ERROR] Managed account activation requires access management.")
+            sys.exit(5)
         if activate and not user.is_active:
             user.is_active = True
             activated = True

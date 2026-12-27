@@ -16,6 +16,8 @@ from app.core.audit import AuditLogger
 from app.core.exceptions import NotFoundException
 from app.models.service_token import ServiceApiToken
 from app.models.user import User
+from app.services.access_policy import require_policy_admin
+from app.services.admin_invariants import lock_active_admin_set
 from app.services.service_token_service import generate_service_token
 
 router = APIRouter(prefix="/api-tokens", tags=["API Tokens"])
@@ -84,6 +86,8 @@ async def create_service_token(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ) -> ServiceTokenCreatedResponse:
+    await lock_active_admin_set(db)
+    await require_policy_admin(db, current_user.id)
     plaintext, prefix, digest = generate_service_token()
     now = datetime.now(timezone.utc)
     expires_at = (

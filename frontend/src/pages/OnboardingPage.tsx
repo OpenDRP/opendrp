@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-react";
 import { api, describeApiError, endpoints } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
+import { useAccess } from "@/components/Access/AccessContext";
 import { MfaEnrolment } from "@/components/Auth/MfaEnrolment";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,8 @@ export default function OnboardingPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const access = useAccess();
+  const legacySetup = access.kind === "inactive" || (access.kind === "ready" && access.profile.mode === "legacy");
   const setUser = useAuthStore((s) => s.setUser);
   const setSession = useAuthStore((s) => s.setSession);
   const logout = useAuthStore((s) => s.logout);
@@ -59,7 +62,7 @@ export default function OnboardingPage() {
   const summaryKey = ["last-quick-setup", user?.id];
   const { data: summary, isError: historyUnavailable, refetch } = useQuery<SetupSummary | null>({
     queryKey: summaryKey,
-    enabled: !!user && (user.role === "admin" || user.role === "analyst") &&
+    enabled: legacySetup && !!user && (user.role === "admin" || user.role === "analyst") &&
       !user.must_change_password && !user.must_enrol_mfa && !user.mfa_required_by_policy,
     queryFn: async () => {
       const history = await endpoints.latestSetup();
@@ -142,6 +145,9 @@ export default function OnboardingPage() {
 
   const skipGuestSetup = user?.is_demo_guest === true && !hasPendingCredentialStep;
   useEffect(() => {
+    if (!legacySetup && me.data && !me.data.must_change_password && !me.data.must_enrol_mfa && !me.data.mfa_required_by_policy) navigate("/dashboard", {replace:true});
+  }, [legacySetup, me.data, navigate]);
+  useEffect(() => {
     if (skipGuestSetup && me.data?.is_demo_guest && !me.data.must_change_password &&
         !me.data.must_enrol_mfa && !me.data.mfa_required_by_policy) {
       navigate("/dashboard", { replace: true });
@@ -178,7 +184,7 @@ export default function OnboardingPage() {
       // deployment requires one and this account has none — the API computes the
       // latter on the user it just returned, so the page does not have to guess.
       if (data.user.must_enrol_mfa !== true && data.user.mfa_required_by_policy !== true) {
-        const canOnboard = data.user.role === "admin" || data.user.role === "analyst";
+        const canOnboard = legacySetup && (data.user.role === "admin" || data.user.role === "analyst");
         if (canOnboard && typeof endpoints.listAssets === "function") {
           Promise.resolve(endpoints.listAssets({ page: 1, size: 1 }))
             .then((res) => {
@@ -260,7 +266,7 @@ export default function OnboardingPage() {
       title: "Account ready",
       description: "Your credentials are in order. Welcome to the platform.",
     });
-    const canOnboard = user?.role === "admin" || user?.role === "analyst";
+    const canOnboard = legacySetup && (user?.role === "admin" || user?.role === "analyst");
     if (canOnboard && typeof endpoints.listAssets === "function") {
       try {
         const res = await endpoints.listAssets({ page: 1, size: 1 });
@@ -406,7 +412,7 @@ export default function OnboardingPage() {
           </Card>
         ) : (
           <div className="space-y-4">
-            {(user.role === "admin" || user.role === "analyst") && (
+            {legacySetup && (user.role === "admin" || user.role === "analyst") && (
               <Card>
                 <CardHeader>
                   <CardTitle as="h2" className="text-lg">

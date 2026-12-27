@@ -399,25 +399,28 @@ async def _cleanup_owned_artifact(db, report_id: uuid.UUID) -> None:
     retry_jitter=True,
 )
 @async_task
-async def generate_report_task(self, report_id: str, user_id: str, user_email: str, job_id: str | None = None):
+async def generate_report_task(
+    self, report_id: str, user_id: str = "", user_email: str = "", job_id: str | None = None,
+):
+    # Old messages can still carry positional identity hints. Never trust them.
     rid = uuid.UUID(report_id)
     try:
         async with _report_execution_lock(rid) as acquired:
             if not acquired:
                 return {"status": "already_running", "report_id": report_id, "job_id": job_id}
-            return await _generate_report(self, rid, user_email, job_id)
+            return await _generate_report(self, rid, job_id)
     except SQLAlchemyError:
         # Includes loss of database connectivity before the claim. An
         # unconfirmed DB outcome is never reported as completed.
         raise ConnectionError("report_state_unavailable") from None
 
 
-async def _generate_report(task, rid: uuid.UUID, user_email: str, job_id: str | None):
+async def _generate_report(task, rid: uuid.UUID, job_id: str | None):
     from fastapi import HTTPException
 
     from app.core.database import AsyncSessionLocal
     from app.core.permissions import Capability
-    from app.models import Job, Report, ReportBrandingVersion, User
+    from app.models import AccessReportProof, Job, Report, ReportBrandingVersion, User
     from app.services.report_branding import ReportBrandingService
     from app.services.report_executive import ExecutivePresentation
     from app.services.report_service import ReportService
@@ -426,7 +429,7 @@ async def _generate_report(task, rid: uuid.UUID, user_email: str, job_id: str | 
     report_id = str(rid)
     async with AsyncSessionLocal() as db:
         r = await db.get(Report, rid)
-        if not r or r.status == "deleted":
+        if not r or r.status in {"deleted", "restricted"} or await db.get(AccessReportProof, rid) is not None:
             return {"error": "not_found", "job_id": job_id}
         existing = _completed_report_result(r, job_id)
         if existing is not None:
@@ -463,7 +466,24 @@ async def _generate_report(task, rid: uuid.UUID, user_email: str, job_id: str | 
         ):
             return {"status": "claim_lost", "report_id": report_id, "job_id": job_id}
 
+        async def current_actor(session, *, lock=False):
+            actor = await session.get(User, created_by, populate_existing=True,
+                                      with_for_update={"read": True} if lock else None) if created_by else None
+            if actor is None or actor.must_enrol_mfa or not ReportBrandingService.actor_allowed(
+                actor, Capability.VIEW_PLATFORM,
+            ):
+                raise ValueError("report_actor_forbidden")
+            if template == "executive_v1":
+                try:
+                    await ReportBrandingService(session).require_feature(lock=lock)
+                except HTTPException as exc:
+                    if exc.status_code == 503:
+                        raise ConnectionError("license_unavailable") from None
+                    raise ValueError(str(exc.detail)) from None
+            return actor
+
         async def publish(temporary, target):
+            await current_actor(db, lock=True)
             # Serialize the final rename with DELETE and retention using a
             # fenced write on the current attempt. Hold its row lock until
             # the Report/Job/outbox completion transaction commits.
@@ -479,21 +499,11 @@ async def _generate_report(task, rid: uuid.UUID, user_email: str, job_id: str | 
         owner = ("generating", started)
         try:
             presentation = None
-            if template == "executive_v1":
-                # The persisted actor and version determine the paid decision.
-                # This separate transaction finishes before the MVCC snapshot.
-                async with AsyncSessionLocal() as authorization_db:
-                    actor = await authorization_db.get(User, created_by) if created_by else None
-                    branding = ReportBrandingService(authorization_db)
-                    if actor is None:
-                        raise ValueError("report_actor_forbidden")
-                    try:
-                        branding.require_actor(actor, Capability.VIEW_PLATFORM)
-                        await branding.require_feature()
-                    except HTTPException as exc:
-                        if exc.status_code == 503:
-                            raise ConnectionError("license_unavailable") from None
-                        raise ValueError(str(exc.detail)) from None
+            # Release this transaction before collecting the MVCC snapshot.
+            async with AsyncSessionLocal() as authorization_db:
+                actor = await current_actor(authorization_db)
+                user_email = actor.email
+                if template == "executive_v1":
                     if branding_version is None or not isinstance(sections, list):
                         raise ValueError("invalid_branding_snapshot")
                     profile = await authorization_db.get(ReportBrandingVersion, branding_version)
@@ -504,9 +514,8 @@ async def _generate_report(task, rid: uuid.UUID, user_email: str, job_id: str | 
                         display_name=profile.display_name, accent_color=profile.accent_color,
                         logo_png=profile.logo_png,
                     )
-                    user_email = actor.email
-            elif template != "standard":
-                raise ValueError("unsupported_report_template")
+                elif template != "standard":
+                    raise ValueError("unsupported_report_template")
             service = ReportService(db, publish=publish)
             if presentation is None:
                 generated = await service.generate_and_save(report_id=report_id, user_email=user_email)

@@ -436,6 +436,31 @@ def check_calls(
     return failures
 
 
+def check_client_routes(calls: Sequence[Call], paths: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Check each browser entry against its actual application, with no public route exemptions."""
+    from fastapi import FastAPI
+    from app.api.v1.routers.access import router
+
+    isolated = FastAPI()
+    isolated.include_router(router)
+    closed = isolated.openapi()["paths"]
+    common_calls = [call for call in calls if call.source != "lib/accessHttp.ts"]
+    access_calls = [call for call in calls if call.source == "lib/accessHttp.ts"]
+    floor = corpus_floor(len(common_calls))
+    failures = [floor] if floor else []
+    failures += check_calls(common_calls, paths)
+    failures += check_calls(access_calls, closed)
+    if set(closed).intersection(paths):
+        failures.append("A closed route is present on the default application")
+    requested = {(call.verb, _shape(API_PREFIX + (call.path or "").split("?", 1)[0])) for call in access_calls}
+    # The browser reads the archive list. Single-entry inspection is API-only.
+    expected = {(verb.upper(), _shape(path)) for path, verbs in closed.items() for verb in verbs
+                if not (verb == "get" and path == "/api/v1/access/reports/{item}")}
+    if requested != expected or any(not call.response for call in access_calls):
+        failures.append("The typed access adapter and isolated route inventory disagree")
+    return failures
+
+
 def _served_routes(
     paths: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, tuple[str, Mapping[str, Any]]]:
@@ -641,7 +666,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     floor = corpus_floor(len(calls))
     failures = [floor] if floor else []
     failures += check_text(api_text=api_text, types_text=types_text, schemas=schemas)
-    failures += check_calls(calls, paths)
+    failures += check_client_routes(calls, paths)
     failures += check_unmodelled(
         calls, paths, schemas, parse_interfaces(types_text), UNMODELLED
     )

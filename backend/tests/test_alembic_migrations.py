@@ -145,6 +145,18 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             "installation_license",
             "report_branding_profile",
             "report_branding_versions",
+            "eam_policy",
+            "eam_roles",
+            "eam_user_groups",
+            "eam_asset_groups",
+            "eam_role_actions",
+            "eam_user_group_members",
+            "eam_asset_group_members",
+            "eam_assignments",
+            "eam_report_proofs",
+            "eam_report_assets",
+            "eam_report_recipients",
+            "eam_report_files",
         } <= tables
 
         async with engine.connect() as connection:
@@ -978,4 +990,131 @@ async def test_report_branding_migration_preserves_legacy_rows(monkeypatch):
         async with engine.begin() as conn:
             await conn.execute(text("DELETE FROM jobs WHERE id=:id"), {"id": job_id})
             await conn.execute(text("DELETE FROM reports WHERE id=:id"), {"id": report_id})
+        await engine.dispose()
+
+@pytest.mark.asyncio
+async def test_access_migration_legacy_data_and_pristine_roundtrip(monkeypatch):
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    ids = [uuid4() for _ in range(3)]
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", "0004_report_branding")
+        async with engine.begin() as conn:
+            for uid, role, active in zip(ids, ["admin", "analyst", "viewer"], [True, True, False]):
+                await conn.execute(text(
+                    "INSERT INTO users(id,email,password_hash,role,is_active) "
+                    "VALUES (:id,:email,'synthetic',CAST(:role AS user_role),:active)"
+                ), {"id": uid, "email": f"{uid}@example.invalid", "role": role, "active": active})
+            before = (await conn.execute(text(
+                "SELECT to_jsonb(u) FROM users u WHERE id=ANY(:ids) ORDER BY id"
+            ), {"ids": ids})).scalars().all()
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        async with engine.connect() as conn:
+            after = (await conn.execute(text(
+                "SELECT to_jsonb(u)-'access_mode'-'access_version'-'local_recovery_ready', "
+                "access_mode,access_version,local_recovery_ready FROM users u WHERE id=ANY(:ids) ORDER BY id"
+            ), {"ids": ids})).all()
+            assert [row[0] for row in after] == before
+            assert all(tuple(row[1:]) == ("legacy", 1, False) for row in after)
+            assert tuple((await conn.execute(text(
+                "SELECT id,revision,protected_enrollment FROM eam_policy"
+            ))).one()) == (1, 1, False)
+        await asyncio.to_thread(_run_migration, "downgrade", "0004_report_branding")
+        async with engine.connect() as conn:
+            restored = (await conn.execute(text(
+                "SELECT to_jsonb(u) FROM users u WHERE id=ANY(:ids) ORDER BY id"
+            ), {"ids": ids})).scalars().all()
+            assert restored == before
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM users WHERE id=ANY(:ids)"), {"ids": ids})
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_access_downgrade_refuses_managed_user_and_policy_history(monkeypatch):
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    uid = uuid4()
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO users(id,email,password_hash,role,access_mode) "
+                "VALUES (:id,:email,'synthetic','viewer','managed')"
+            ), {"id": uid, "email": f"{uid}@example.invalid"})
+        with pytest.raises(RuntimeError, match="user access state"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0004_report_branding")
+        async with engine.begin() as conn:
+            assert (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one() == _head_revision()
+            assert (await conn.execute(text("SELECT access_mode FROM users WHERE id=:id"), {"id": uid})).scalar_one() == "managed"
+            await conn.execute(text("DELETE FROM users WHERE id=:id"), {"id": uid})
+            await conn.execute(text("UPDATE eam_policy SET revision=2 WHERE id=1 AND revision=1"))
+        with pytest.raises(RuntimeError, match="policy state"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0004_report_branding")
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT revision FROM eam_policy WHERE id=1"))).scalar_one() == 2
+    finally:
+        # Dedicated migration test database: remove only synthetic fixture state.
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM users WHERE id=:id"), {"id": uid})
+            await conn.execute(text("UPDATE eam_policy SET revision=1 WHERE id=1 AND revision=2"))
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_access_migration_failure_is_transactional(monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", "0004_report_branding")
+        async with engine.begin() as conn:
+            # A collision after user columns and the first table have been added
+            # proves transactional DDL, without injecting a production failpoint.
+            await conn.execute(text("CREATE TABLE eam_roles(synthetic_marker integer)"))
+        with pytest.raises(SQLAlchemyError):
+            await asyncio.to_thread(_run_migration, "upgrade", "head")
+        tables = await _table_names(engine)
+        assert "eam_roles" in tables and "eam_policy" not in tables
+        assert "access_mode" not in await _column_names(engine, "users")
+        async with engine.begin() as conn:
+            assert (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one() == "0004_report_branding"
+            await conn.execute(text("DROP TABLE eam_roles"))
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_restricted_archive_downgrade_requires_empty_storage(monkeypatch):
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    rid = uuid4()
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO reports(id,report_name,file_path,status,is_truncated) "
+                "VALUES (:id,'Restricted report','','restricted',false)"
+            ), {"id": rid})
+        with pytest.raises(RuntimeError, match="restricted archive"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0005_access_management")
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one() == _head_revision()
+            assert (await conn.execute(text("SELECT status FROM reports WHERE id=:id"), {"id": rid})).scalar_one() == "restricted"
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM reports WHERE id=:id"), {"id": rid})
         await engine.dispose()

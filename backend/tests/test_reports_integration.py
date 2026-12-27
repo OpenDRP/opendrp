@@ -93,6 +93,8 @@ class TestReportsGenerate:
                 headers=auth_headers_admin,
             )
         good.assert_called_once()
+        assert good.call_args.kwargs["args"] == [r.json()["report_id"]]
+        assert good.call_args.kwargs["kwargs"] == {"job_id": r.json()["job_id"]}
         assert r.status_code == 202
         assert r.json()["queue_state"] == "queued"
         assert r.json()["report_id"]
