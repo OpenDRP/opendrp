@@ -10,7 +10,7 @@ restored is a belief, not a plan.
 | Artefact | Where it lives | Included |
 |---|---|---|
 | PostgreSQL (assets, findings, jobs, audit, settings, connectors) | `postgres_data` volume | yes, `pg_dump --format=custom` |
-| Generated PDF reports | report store (`reports_store` volume in production, `./reports_store` in development) | yes, `tar.gz` alongside the dump |
+| Shared PDF reports | report store (`reports_store` volume in production, `./reports_store` in development) | yes, `tar.gz` alongside the dump |
 | Celery Beat schedule file | report store | via the same archive; harmless to lose, beat recreates it |
 | `.env` (secrets) | your host | **no** — deliberately. Back it up out of band: a dump plus an `.env` is a complete copy of the platform's authority, and the two should not travel in the same file |
 | Container images | registry | no — rebuild from the version tag |
@@ -112,6 +112,65 @@ It runs in CI against a freshly seeded database and a one-report store on every
 push, so both halves of the backup path are exercised continuously rather than
 remembered during an incident.
 
+## Local access recovery
+
+Treat a restored database as a snapshot of authority. It may contain a valid
+session, assignment or subscription that somebody revoked after the backup.
+The restore command cannot reconstruct those decisions. For installations
+with [isolated access management](access-management.md), compare the
+assignment sources and effective access for each restored scope.
+
+1. **Isolate the installation.** Close sign-in and outbound delivery. Stop
+   API writers, workers, schedulers, packages and automatic backups. Confirm
+   that no other clients are writing. Record the UTC cut, installation ID,
+   application revision, schema head and policy revision. Keep a verified
+   dump, matching report archive and manifest together. Preserve encryption
+   keys separately. Retain independent evidence of later changes.
+2. **Restore offline.** Use empty isolated storage and matching software.
+   Verify both checksums and run the restore check. Compare the installation,
+   schema, account modes, group membership, assignments, audit history,
+   branding and PDF hashes. Restricted PDFs in the closed integration live
+   in PostgreSQL with their proofs. The file archive holds shared PDFs.
+   A partial set stays offline.
+3. **Contain restored credentials.** Keep the matching encryption keys.
+   Rotate `JWT_SECRET_KEY` on every process and clear
+   `JWT_PREVIOUS_SECRET_KEYS`. Revoke restored refresh families and outstanding
+   invitations. Quarantine service tokens and reissue only for individually
+   approved integrations. Their creators' roles do not determine their access.
+   Record the changes in the recovery log and check that old credentials fail.
+4. **Recover a local administrator.** Verify an existing active local recovery
+   Admin on the isolated installation. If needed, use
+   `python -m scripts.manage_admin reset --help` in the matching backend
+   environment. Target that account only. Complete the required password
+   change and MFA on a private connection. Keep public and federated sign-in
+   closed. Preserve the audit trail and the last recovery account.
+5. **Reconcile the gap.** Compare trusted records after the cut with the
+   restored state. Reapply revocations, disabled accounts, group and asset
+   changes, disclosure limits and document removals. Check effective access
+   and audit each change. Verify the current signed license for this
+   installation, its sequence and grace deadline. Keep managed accounts
+   restricted even when the license is unavailable. If records are missing
+   or disagree, keep affected access and delivery closed pending a decision
+   by the responsible administrator.
+6. **Reconcile work.** Use a fresh dedicated broker and matching workers.
+   Check pending and uncertain jobs by ID before retrying. Recheck the
+   initiator, scope, audience and current access. In the closed integration,
+   reuse the committed report ID after an uncertain dispatch. Verify the
+   proof, bytes and permitted readers at download. Keep unknown results
+   unavailable. Review notification recipients, digests and pending deliveries
+   individually before enabling schedules.
+7. **Reopen in stages.** Check readiness, local recovery, an authorized
+   read, a revoked read and shared and restricted report access. Record the
+   results. Restore sign-in only after reconciliation. Start compatible
+   workers next and enable approved outbound delivery last.
+
+Never run an earlier binary or worker against a newer database. A downgrade
+past the archive or access migrations requires unused state and a successful
+migration guard. Stop on a refusal. Preserve the current data and use a
+matching build. A verified pre-upgrade set also requires reconciliation.
+If the target cannot enforce the restored restrictions or preserve evidence,
+keep access closed and recover forward.
+
 ## Restoring over the live database
 
 Restoring is destructive and the script behaves accordingly: it refuses without
@@ -125,7 +184,8 @@ docker compose -f docker-compose.yml --profile "*" stop backend celery-worker ce
 # 2. Restore. The script asks for CONFIRM_RESTORE=yes.
 CONFIRM_RESTORE=yes make restore FILE=backups/opendrp-20260913T041500Z-v1.dump
 
-# 3. Use a clean broker and reconcile pending work before restarting workers.
+# 3. Complete offline containment and use a clean broker.
+# Keep this API private during the local access recovery checks.
 docker compose -f docker-compose.yml up -d backend
 docker compose -f docker-compose.yml exec -T backend curl -fsS http://localhost:8000/api/v1/ready
 ```
@@ -177,7 +237,9 @@ Time the complete rehearsal, including retrieval of the off-site copy.
 4. `CONFIRM_RESTORE=yes make restore FILE=<the copied dump>` — against the
    throwaway stack. The restore command extracts the paired reports.
    Keep external destinations disabled and use a local mail sink.
-5. Start the API with `docker compose up -d --wait backend`. Check readiness,
+5. Follow [local access recovery](#local-access-recovery). After offline
+   containment, start the isolated API with `docker compose up -d --wait backend`.
+   Check readiness,
    sign in and verify the asset count, recent audit entries, a finding, a
    protected setting and the digest of a known PDF. Check for unfinished
    jobs, reports and deliveries. After reconciliation, start the remaining

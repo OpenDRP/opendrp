@@ -150,11 +150,12 @@ class TestLoginRefusals:
 
     @pytest.mark.anyio
     async def test_a_locked_factor_answers_before_the_code_is_read(
-        self, client, test_admin
+        self, client, test_admin, db_session
     ):
         """The lock is a refusal, not a delay: a correct password still stops here."""
         test_admin.totp_enabled_at = datetime.now(timezone.utc)
         test_admin.mfa_locked_until = datetime.now(timezone.utc) + timedelta(minutes=5)
+        await db_session.commit()
 
         r = await client.post(
             "/api/v1/auth/login",
@@ -320,9 +321,10 @@ class TestRefreshDurability:
 class TestMfaRefusals:
     @pytest.mark.anyio
     async def test_setup_is_refused_while_the_factor_is_locked(
-        self, client, test_admin, auth_headers_admin
+        self, client, test_admin, auth_headers_admin, db_session
     ):
         test_admin.mfa_locked_until = datetime.now(timezone.utc) + timedelta(minutes=5)
+        await db_session.commit()
 
         r = await client.post(
             "/api/v1/auth/mfa/setup",
@@ -334,11 +336,12 @@ class TestMfaRefusals:
 
     @pytest.mark.anyio
     async def test_qr_refuses_a_pending_secret_it_cannot_read(
-        self, client, test_admin, auth_headers_admin
+        self, client, test_admin, auth_headers_admin, db_session
     ):
         test_admin.totp_secret = "ciphertext-from-another-installation"
         test_admin.totp_enabled_at = None
         test_admin.mfa_locked_until = None
+        await db_session.commit()
 
         with patch.object(
             auth_router, "decrypt_value", side_effect=RuntimeError("no key")
@@ -350,10 +353,11 @@ class TestMfaRefusals:
 
     @pytest.mark.anyio
     async def test_enable_is_refused_while_the_factor_is_locked(
-        self, client, test_admin, auth_headers_admin
+        self, client, test_admin, auth_headers_admin, db_session
     ):
         test_admin.totp_secret = "pending"
         test_admin.mfa_locked_until = datetime.now(timezone.utc) + timedelta(minutes=5)
+        await db_session.commit()
 
         r = await client.post(
             "/api/v1/auth/mfa/enable",
@@ -365,10 +369,11 @@ class TestMfaRefusals:
 
     @pytest.mark.anyio
     async def test_disable_is_refused_while_the_factor_is_locked(
-        self, client, test_admin, auth_headers_admin
+        self, client, test_admin, auth_headers_admin, db_session
     ):
         test_admin.totp_enabled_at = datetime.now(timezone.utc)
         test_admin.mfa_locked_until = datetime.now(timezone.utc) + timedelta(minutes=5)
+        await db_session.commit()
 
         r = await client.post(
             "/api/v1/auth/mfa/disable",
@@ -380,11 +385,12 @@ class TestMfaRefusals:
 
     @pytest.mark.anyio
     async def test_disable_asks_for_the_code_after_verifying_the_password(
-        self, client, test_admin, auth_headers_admin
+        self, client, test_admin, auth_headers_admin, db_session
     ):
         """A forgotten field is named, rather than reported as a wrong password."""
         test_admin.totp_enabled_at = datetime.now(timezone.utc)
         test_admin.mfa_locked_until = None
+        await db_session.commit()
 
         r = await client.post(
             "/api/v1/auth/mfa/disable",

@@ -27,6 +27,7 @@ import type { TokenResponse } from "@/types/api";
 export type SessionOwner = {
   /** The access token for the next request, or `null` when there is none. */
   token: () => string | null;
+  context?: () => string;
   /** Whether a session is believed to exist. The refresh token is HttpOnly and
    *  invisible to this code, so this is the client-side signal that a cookie
    *  worth presenting may be there — the API decides whether it still is. */
@@ -49,6 +50,10 @@ export function registerSession(next: SessionOwner): void {
 
 export function sessionToken(): string | null {
   return owner?.token() ?? null;
+}
+
+export function sessionContext(): string {
+  return owner?.context?.() ?? "";
 }
 
 export function sessionPresent(): boolean {

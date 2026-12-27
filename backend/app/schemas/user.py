@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, computed_field, field_validator
@@ -101,6 +101,13 @@ class UserResponse(UserBase):
     # client renders it as "never" rather than an empty cell — an empty cell
     # cannot be told apart from a field the API forgot to send (RWI-14).
     last_login_at: Optional[datetime] = None
+
+    @field_validator("last_login_at")
+    @classmethod
+    def login_instant(cls, value: datetime | None) -> datetime | None:
+        # Sign-in writes UTC. SQLite discards the offset on a fresh database read.
+        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
+
     # When an outstanding invitation expires, or NULL when there is none. The
     # token itself is never part of a payload read back from the database: the
     # administrator receives it once, from the response that created it.

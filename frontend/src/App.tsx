@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router";
+import { Routes, Route, Navigate, Link, Outlet, useLocation, useNavigate } from "react-router";
 import { AppLayout } from "@/components/Layout/AppLayout";
 import { RequireAuth } from "@/components/Auth/RequireAuth";
 import { useAuthStore } from "@/store/auth";
@@ -23,6 +23,10 @@ import SettingsPage from "@/pages/SettingsPage";
 import UsersPage from "@/pages/UsersPage";
 import AuditPage from "@/pages/AuditPage";
 import NotFoundPage from "@/pages/NotFoundPage";
+import AccessManagementPage from "@/pages/AccessManagementPage";
+import { AccessProvider, useAccess } from "@/components/Access/AccessContext";
+import { ManagedWorkspace } from "@/components/Access/ManagedWorkspace";
+import type { AccessClient } from "@/types/access";
 
 /** The `/logout` route: end the session here and at the API, then show the form.
  *
@@ -121,7 +125,30 @@ function OnboardingRedirect() {
   return null;
 }
 
-export default function App() {
+function AccessShell() {
+  const access = useAccess();
+  const { pathname } = useLocation();
+  const user = useAuthStore(s => s.user);
+  const sessionVersion = useAuthStore(s => s.sessionVersion);
+  if (access.kind === "ready" && access.profile.mode === "managed") {
+    return <ManagedWorkspace profile={access.profile} client={access.client} />;
+  }
+  if (access.kind === "loading" || access.kind === "unavailable") {
+    return <main className="max-w-3xl mx-auto p-6 space-y-4">
+      <p role="status">{access.kind === "loading" ? "Checking access…" : "Access policy is temporarily unavailable."}</p>
+      <Link to="/security" className="underline">My security</Link>{" "}
+      <Link to="/logout" className="underline">Logout</Link>
+      {pathname === "/security" && <Outlet />}
+    </main>;
+  }
+  return <AppLayout key={JSON.stringify([user?.id, user?.role, sessionVersion])} />;
+}
+
+export default function App({ accessClient }: {accessClient?: AccessClient} = {}) {
+  return <AccessProvider client={accessClient}><AppRoutes /></AccessProvider>;
+}
+
+function AppRoutes() {
   return (
     <>
       {/* Renders null — listens for auth:unauthorized event from the Axios interceptor
@@ -154,13 +181,15 @@ export default function App() {
         <Route
           element={
             <RequireAuth>
-              <AppLayout />
+              <AccessShell />
             </RequireAuth>
           }
         >
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="assets" element={<AssetsPage />} />
+          <Route path="findings" element={<NotFoundPage />} />
+          <Route path="access-management" element={<RequireAuth allowedRoles={["admin"]}><AccessManagementPage /></RequireAuth>} />
           <Route path="assets/:id" element={<AssetDetailPage />} />
           <Route path="phishing" element={<PhishingPage />} />
           <Route path="dns-security" element={<DNSSecurityPage />} />

@@ -179,7 +179,9 @@ async def test_lifecycle(client, db_session, auth_headers_admin, signer, test_li
                                            "expected_fingerprint": fingerprint(mssp)}, headers=headers)
     assert renewed.status_code == 200
     assert renewed.json()["edition"] == "mssp"
-    assert renewed.json()["features"] == ["reports.executive_brief"]
+    assert renewed.json()["features"] == [
+        "access.asset_scopes", "access.custom_roles", "access.user_groups", "reports.executive_brief",
+    ]
 
 
 async def test_audit_failure(client, auth_headers_admin, signer, test_license_service, monkeypatch):

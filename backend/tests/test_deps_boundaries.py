@@ -170,7 +170,7 @@ class TestPolicyFactorAudit:
     ):
         monkeypatch.setattr(settings, "REQUIRE_MFA_ROLES", "")
         monkeypatch.setattr(settings, "REQUIRE_MFA_FOR_ADMINS", True)
-        user = MagicMock(id=uuid.uuid4(), role="admin", totp_enabled_at=None)
+        user = MagicMock(id=uuid.uuid4(), role="admin", totp_enabled_at=None, access_mode="legacy")
 
         with patch.object(deps.AuditLogger, "emit", new=AsyncMock()) as emit:
             with pytest.raises(ForbiddenException) as exc_info:

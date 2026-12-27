@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from io import BytesIO
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -439,7 +440,7 @@ class ReportService:
             raise
 
     @staticmethod
-    def generate_pdf_sync(file_path: str, report_data: dict, generated_by_email: str) -> None:
+    def generate_pdf_sync(file_path: str | BytesIO, report_data: dict, generated_by_email: str) -> None:
         from fpdf import FPDF, FontFace
         from fpdf.enums import XPos, YPos
 
@@ -545,7 +546,10 @@ class ReportService:
         # The two are not the same number and the report says so where the numbers are
         # printed: findings are about our accounts, incidents are about what the sources
         # added to their catalogues (WI-16).
-        kv(pdf, "New Breach Incidents (7d):", report_data['kpi'].get('new_breach_incidents_7d', 0))
+        if report_data.get("restricted"):
+            kv(pdf, "Scope:", "Restricted inventory only. Global catalogue excluded.")
+        else:
+            kv(pdf, "New Breach Incidents (7d):", report_data['kpi'].get('new_breach_incidents_7d', 0))
         if hibp_findings or hibp_incidents:
             pdf.set_x(35)
             credit_totals(cover=True)
@@ -677,7 +681,8 @@ class ReportService:
             headings_style=FontFace(emphasis="B", color=255, fill_color=(17, 24, 39)),
             cell_fill_color=(245, 247, 250), cell_fill_mode="ROWS",
         ) as table:
-            table.row(("#", "Phishing Domain", "IP", "Source", "Status"))
+            domain_heading = "Matched asset" if report_data.get("restricted") else "Phishing Domain"
+            table.row(("#", domain_heading, "IP", "Source", "Status"))
             for idx, finding in enumerate(phishing, 1):
                 table.row((
                     str(idx), str(finding.phishing_domain)[:55], str(finding.ip_address or "-")[:60],
@@ -763,7 +768,8 @@ class ReportService:
             f"  - {kpi['total_phishing']} phishing findings are stored (all statuses).\n"
             f"  - {kpi['total_breaches']} breach findings are stored (all configured sources).\n"
             f"  - {kpi['active_threats_7d']} phishing and breach findings are active or under investigation and were created in the last 7 days.\n"
-            f"  - {kpi.get('new_breach_incidents_7d', 0)} {_breach_kpi_caption(kpi, 'new_incidents_7d')}.\n"
+            + ("  - Global catalogue excluded from this restricted report.\n" if report_data.get("restricted")
+               else f"  - {kpi.get('new_breach_incidents_7d', 0)} {_breach_kpi_caption(kpi, 'new_incidents_7d')}.\n")
             + undated_note
             + kinds_note
             + ext_note
@@ -805,6 +811,11 @@ class ReportService:
                 pdf.set_x(pdf.l_margin)
                 pdf.multi_cell(pdf.w-pdf.l_margin-pdf.r_margin, 5, details)
                 pdf.ln(2)
+        if isinstance(file_path, BytesIO):
+            pdf.output(file_path)
+            if file_path.tell() > MAX_REPORT_BYTES:
+                raise ValueError("report_too_large")
+            return
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         pdf.output(file_path)
         enforce_output_bound(file_path)

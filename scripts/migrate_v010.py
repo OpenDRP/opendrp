@@ -24,7 +24,21 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0004_report_branding"
+NEW = "0006_report_archive"
+EAM_TABLES = {
+    "eam_policy",
+    "eam_roles",
+    "eam_user_groups",
+    "eam_asset_groups",
+    "eam_role_actions",
+    "eam_user_group_members",
+    "eam_asset_group_members",
+    "eam_assignments",
+    "eam_report_proofs",
+    "eam_report_assets",
+    "eam_report_recipients",
+    "eam_report_files",
+}
 POSTGRES = "postgres:17-alpine"
 LIMIT = 512 * 1024**2
 PDF = re.compile(r"[A-Za-z0-9_][-A-Za-z0-9_.]*\.pdf")
@@ -56,7 +70,7 @@ DIFF = {
     "drp_connectors": RESET + ["status", "addon"],
     "source_accounts": KEYS + ["access_state", "policy"],
     "system_settings": CHANNEL + FLAGS,
-    "users": ["totp_secret"],
+    "users": ["totp_secret", "access_mode", "access_version", "local_recovery_ready"],
     "service_api_tokens": ["revoked_at"],
     "drp_refresh_families": ["revoked", "revoked_at", "revoked_reason"],
     "alert_recipient_state": ["lease_token", "lease_expires_at"],
@@ -348,7 +362,7 @@ def snapshot(cid, full=False):
     for table in tables:
         # New installation state has no counterpart in 0.10.0. Include every
         # new table and column in the exact restoration check (full=True).
-        if not full and table in {"installation_license", "report_branding_profile", "report_branding_versions"}:
+        if not full and table in ({"installation_license", "report_branding_profile", "report_branding_versions"} | EAM_TABLES):
             continue
         require(re.fullmatch("[a-z_]+", table), "Unknown table name")
         omit = [] if full else DIFF.get(table, [])
@@ -515,6 +529,13 @@ def transform(cid, changes):
 
 
 def verify_closed(cid):
+    require(
+        sql(cid, "select count(*) from eam_policy where id=1 and revision=1 and not protected_enrollment") == "1"
+        and sql(cid, "select count(*) from users where access_mode <> 'legacy' or access_version <> 1 or local_recovery_ready") == "0",
+        "Expected disabled access management with legacy accounts",
+    )
+    for table in sorted(EAM_TABLES - {"eam_policy"}):
+        require(sql(cid, f"select count(*) from {table}") == "0", "Unexpected access management data")
     require(
         sql(cid, "select count(*) from installation_license where id=1 and version=1 "
             "and sequence=0 and document is null and fingerprint is null "

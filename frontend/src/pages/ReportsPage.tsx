@@ -1,3 +1,5 @@
+import { useAccess } from "@/components/Access/AccessContext";
+import { RestrictedReports } from "@/components/Access/RestrictedReports";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, FileBarChart, Play, Download, Trash2, Clock, CheckCircle, XCircle, Loader2, Info } from "lucide-react";
@@ -33,6 +35,14 @@ const statusTone: Record<ReportStatus, string> = {
 };
 
 export default function ReportsPage() {
+  const access = useAccess();
+  const [archive, setArchive] = useState<"shared" | "restricted">("shared");
+  const canSeeRestricted = access.kind === "ready" && access.profile.administrator && access.profile.mode === "legacy";
+  if (canSeeRestricted) return <div className="space-y-4"><div className="flex gap-2 flex-wrap"><Button aria-pressed={archive === "shared"} variant={archive === "shared" ? "default" : "outline"} onClick={() => setArchive("shared")}>Shared archive</Button><Button aria-pressed={archive === "restricted"} variant={archive === "restricted" ? "default" : "outline"} onClick={() => setArchive("restricted")}>Restricted archive</Button></div>{archive === "restricted" ? <RestrictedReports client={access.client} profile={access.profile} /> : <SharedReports />}</div>;
+  return <SharedReports />;
+}
+
+function SharedReports() {
   const user = useAuthStore((state) => state.user);
   const authenticated = useIsAuthenticated();
   const scope = authenticated && user ? `${user.id}:${user.role}:${!!user.is_demo_guest}:${!!user.is_showcase}` : "signed-out";

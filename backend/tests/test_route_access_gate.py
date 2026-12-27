@@ -19,9 +19,9 @@ and path.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 
-from app.core.permissions import declared_roles_missing_from_table
+from app.core.permissions import Capability, declared_roles_missing_from_table
 from app.main import app
 from tests.route_table import (
     CONNECTOR_DEPENDENCY,
@@ -119,3 +119,39 @@ def test_the_production_table_is_read_through_the_lazy_routers():
         "the include_in_schema=False alias must be walked too: OpenAPI-based "
         "checks cannot see it"
     )
+
+
+def _unclassified_policy_operations(routes) -> list[str]:
+    """Every capability dependency must declare its decision boundary."""
+    problems = []
+    for path, methods, route in iter_api_routes(routes):
+        stack = [route.dependant]
+        while stack:
+            dependency = stack.pop()
+            call = dependency.call
+            if (
+                isinstance(getattr(call, "__capability__", None), Capability)
+                and getattr(call, "__access_policy__", None) != "legacy"
+            ):
+                problems.extend(f"{method} {path}" for method in methods)
+            stack.extend(dependency.dependencies)
+    return sorted(set(problems))
+
+
+def test_all_capability_routes_use_the_legacy_decision_boundary():
+    assert _unclassified_policy_operations(app.routes) == []
+
+
+def test_a_capability_marker_alone_is_not_a_decision_boundary():
+    scratch = FastAPI()
+
+    async def old_guard():
+        return None
+
+    old_guard.__capability__ = Capability.VIEW_PLATFORM  # type: ignore[attr-defined]
+
+    @scratch.get("/api/v1/scratch")
+    async def _handler(_=Depends(old_guard)):
+        return {}
+
+    assert _unclassified_policy_operations(scratch.routes) == ["GET /api/v1/scratch"]

@@ -20,16 +20,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import extract_ip, get_db, require_admin
+from app.core.access import AccessMode, legacy_subject
 from app.core.audit import AuditLogger
 from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
 from app.core.security import hash_password_async
 from app.models.token import RefreshTokenFamily
 from app.models.user import User, role_name
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse, RevokedSessionsResponse
+from app.services.access_sessions import prepare_new_account
 from app.services.admin_invariants import (
     LastActiveAdminError,
     count_active_admins,
     ensure_active_admin_remains,
+    ensure_admins_after_removal,
     lock_active_admin_set,
 )
 from app.services.refresh_sessions import revoke_refresh_families
@@ -414,10 +417,7 @@ async def create_user(
         must_change_password=True,
     )
     try:
-        if role_name(new_user.role) == "admin":
-            # Entering the active-admin set takes the same lock as leaving it:
-            # otherwise two writers can each count the other as the survivor.
-            await lock_active_admin_set(db)
+        await prepare_new_account(db, new_user)
         db.add(new_user)
         await db.flush()
         await AuditLogger.emit(
@@ -486,8 +486,7 @@ async def invite_user(
         must_change_password=False,
     )
     try:
-        if role_name(new_user.role) == "admin":
-            await lock_active_admin_set(db)
+        await prepare_new_account(db, new_user)
         db.add(new_user)
         await db.flush()
         token, expires_at = issue_invitation(new_user)
@@ -610,6 +609,7 @@ async def bulk_update_users(
             "You cannot change your own activation in a bulk action; use the account menu."
         )
 
+    await lock_active_admin_set(db)
     users = list(
         (
             await db.execute(
@@ -629,23 +629,19 @@ async def bulk_update_users(
 
     deactivating = payload.operation == "deactivate"
     if deactivating:
-        await lock_active_admin_set(db)
-        active_admins = set(
-            (
-                await db.execute(
-                    select(User.id).where(
-                        User.role == "admin", User.is_active.is_(True)
-                    )
-                )
-            ).scalars().all()
-        )
-        remaining = active_admins - {user.id for user in users}
-        if not remaining:
+        try:
+            await ensure_admins_after_removal(db, {user.id for user in users})
+        except LastActiveAdminError as exc:
             raise ConflictException(
-                "This selection would leave no active administrator."
-            )
+                "This selection would leave no active administrator." if str(exc) == "Cannot remove the last active admin" else str(exc)
+            ) from exc
 
     desired_active = not deactivating
+    if desired_active and any(
+        not user.is_active and legacy_subject(user).mode is AccessMode.MANAGED
+        for user in users
+    ):
+        raise ConflictException("Managed account reactivation requires access management")
     changed_users: list[User] = []
     for user in users:
         if user.is_active == desired_active:
@@ -711,11 +707,19 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    await lock_active_admin_set(db)
+    user = (await db.execute(
+        select(User).where(User.id == user_id).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
     if not user:
         raise NotFoundException("User not found")
 
     update_fields = payload.model_dump(exclude_unset=True)
+    if legacy_subject(user).mode is AccessMode.MANAGED:
+        if update_fields.get("role") and role_name(update_fields["role"]) != role_name(user.role):
+            raise ConflictException("Managed account role changes require access management")
+        if not user.is_active and update_fields.get("is_active") is True:
+            raise ConflictException("Managed account reactivation requires access management")
     details: dict = {"target_user_id": str(user_id), "target_email": user.email}
     changed: list[str] = []
     changes: dict[str, dict[str, object]] = {}
@@ -1165,7 +1169,10 @@ async def delete_user(
       that changes activation: the ``toggle-active`` shorthand was removed so one
       operation has one path and one audit shape (RWI-04).
     """
-    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    await lock_active_admin_set(db)
+    user = (await db.execute(
+        select(User).where(User.id == user_id).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
     if not user:
         raise NotFoundException("User not found")
     if str(user_id) == str(current_user.id):

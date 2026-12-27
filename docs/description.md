@@ -619,6 +619,10 @@ recipient. The platform still offers no bulk-delete for that state.
 
 ## 6. Authentication, sessions and authorization
 
+The roles described here are the default for Community and for accounts
+retained on upgrade. The [isolated access management guide](access-management.md)
+covers managed employees, assignment sources and a two-department example.
+
 ### 6.1 Passwords and sign-in
 
 Passwords are bcrypt hashes (`bcrypt` directly). A new password needs at least 12

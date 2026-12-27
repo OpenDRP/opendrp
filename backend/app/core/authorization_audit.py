@@ -31,6 +31,7 @@ refusal would split a SIEM rule in half.
 from __future__ import annotations
 
 import time
+from uuid import UUID
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,7 +118,22 @@ async def audit_denied_authorization(
             "role": str(getattr(user.role, "value", user.role)),
             "required": required,
         }
-        if target_id:
+        if getattr(user, "access_mode", None) == "managed":
+            from sqlalchemy import select
+            from app.models.access import AccessPolicy
+            from app.services.access_policy import event_context
+
+            context = await event_context(db, user.id)
+            details["sign_in"] = context.pop("method")
+            details.update(context)
+            details.update(revision=await db.scalar(select(AccessPolicy.revision).where(AccessPolicy.id == 1)),
+                           result="denied", reason="inactive_session" if required == "active_session"
+                           else "capability_required", subject_id=str(user.id))
+            try:
+                details["target_id"] = str(UUID(target_id)) if target_id else str(user.id)
+            except ValueError:
+                details["target_id"] = None
+        elif target_id:
             details["target_id"] = target_id
         await AuditLogger.emit(
             db,
@@ -127,7 +143,7 @@ async def audit_denied_authorization(
             details=details,
         )
     except Exception as e:  # pragma: no cover - depends on database health
-        log.warning("authorization_audit_write_failed", err=str(e)[:200])
+        log.warning("authorization_audit_write_failed", err=type(e).__name__)
 
 
 __all__ = ["audit_denied_authorization", "reset_local_claims"]

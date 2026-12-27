@@ -137,13 +137,71 @@ def _lines(paths: tuple[str, ...]):
 # ==============================================================================
 # Vocabulary
 # ==============================================================================
+# "legacy" is the persisted name of a current access mode, not an old wire
+# format. Only these reviewed exact lines use the term for that mechanism.
+_EAM_MODE_LINES = frozenset((
+    ('backend/app/api/deps.py', 'elif getattr(user, "access_mode", None) == AccessMode.LEGACY.value:'),
+    ('backend/app/services/access_portal.py', 'elif (user.access_version != binding.version or legacy_subject(user).mode is not AccessMode.LEGACY'),
+    ('backend/app/services/access_portal.py', 'admin = user.access_mode == "legacy" and user.role == UserRole.admin'),
+    ('backend/app/services/access_portal.py', 'if result.mode is AccessMode.LEGACY or not await _entitled(service):'),
+    ('backend/app/services/access_portal.py', '.where(User.access_mode == "legacy", User.is_active.is_(True)).order_by(User.id))'),
+    ('backend/app/services/access_reports.py', 'admin = (legacy_subject(user).mode is AccessMode.LEGACY and user.role == UserRole.admin)'),
+    ('frontend/src/components/Access/AccessExperience.test.tsx', 'const {port}=fixture({...scope,subject:admin.id,mode:"legacy",administrator:true});'),
+    ('frontend/src/components/Access/AccessExperience.test.tsx', 'let current={...scope,subject:admin.id,mode:"legacy" as const,administrator:true};'),
+    ('frontend/src/components/Access/AccessExperience.test.tsx', 'const starting = {...scope,subject:admin.id,mode:"legacy" as const,administrator:true};'),
+    ('frontend/src/components/Access/RestrictedReports.tsx', 'const admin=profile.mode==="legacy" && profile.administrator;'),
+    ('frontend/src/components/Layout/AppLayout.tsx', '...(access.kind === "ready" && access.profile.administrator && access.profile.mode === "legacy" ? [{ to: "/access-management", label: "Access management", icon: Users, adminOnly: true }] : []),'),
+    ('frontend/src/lib/accessHttp.ts', 'if (!["managed", "legacy"].includes(p.mode) || !Number.isSafeInteger(p.revision) ||'),
+    ('frontend/src/pages/AccessManagementPage.tsx', 'if (!access.profile.administrator || access.profile.mode !== "legacy") return <p role="alert">Access denied.</p>;'),
+    ('frontend/src/pages/OnboardingPage.tsx', 'const legacySetup = access.kind === "inactive" || (access.kind === "ready" && access.profile.mode === "legacy");'),
+    ('frontend/src/pages/ReportsPage.tsx', 'const canSeeRestricted = access.kind === "ready" && access.profile.administrator && access.profile.mode === "legacy";'),
+    ('frontend/src/types/access.ts', 'mode: "legacy" | "managed";'),
+    ('backend/app/api/deps.py', '_guard.__access_policy__ = "legacy"  # type: ignore[attr-defined]'),
+    ('backend/app/api/deps.py', 'require_admin.__access_policy__ = "legacy"  # type: ignore[attr-defined]'),
+    ('backend/app/core/access.py', 'LEGACY = "legacy"'),
+    ('backend/app/core/access.py', 'No legacy endpoint accepts a managed or unknown mode. The service marker'),
+    ('backend/app/core/access.py', 'return Subject(principal.id, SubjectKind.SERVICE, AccessMode.LEGACY, role_name(principal.role))'),
+    ('backend/app/core/access.py', '"""Operation gate for legacy handlers, with no managed-mode fallback."""'),
+    ('backend/app/core/access.py', 'if subject.mode is not AccessMode.LEGACY:'),
+    ('backend/app/services/access_mutations.py', 'if not target.is_active or legacy_subject(target).mode is not AccessMode.LEGACY:'),
+    ('backend/app/models/user.py', 'CheckConstraint("access_mode IN (\'legacy\', \'managed\')", name="ck_users_access_mode"),'),
+    ('backend/app/models/user.py', 'access_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="legacy", server_default="legacy")'),
+    ('backend/app/services/admin_invariants.py', 'User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy"'),
+    ('backend/app/services/admin_invariants.py', 'and target.access_mode == "legacy"'),
+    ('backend/app/services/admin_invariants.py', 'and (resulting_role != "admin" or not resulting_active or resulting_mode != "legacy")'),
+    ('backend/app/services/admin_invariants.py', 'User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy",'),
+    ('backend/alembic/versions/0005_access_management.py', 'Existing users retain their original role and legacy access mode. The'),
+    ('backend/alembic/versions/0005_access_management.py', 'op.add_column("users", sa.Column("access_mode", sa.String(16), server_default="legacy", nullable=False))'),
+    ('backend/alembic/versions/0005_access_management.py', 'op.create_check_constraint("ck_users_access_mode", "users", "access_mode IN (\'legacy\', \'managed\')")'),
+    ('backend/alembic/versions/0005_access_management.py', '"SELECT count(*) FROM users WHERE access_mode <> \'legacy\' OR access_version <> 1"'),
+    ('scripts/migrate_v010.py', 'and sql(cid, "select count(*) from users where access_mode <> \'legacy\' or access_version <> 1 or local_recovery_ready") == "0",'),
+    ('scripts/migrate_v010.py', '"Expected disabled access management with legacy accounts",'),
+    ('docs/db.sql', "access_mode character varying(16) DEFAULT 'legacy'::character varying NOT NULL,"),
+    ('docs/db.sql', "CONSTRAINT ck_users_access_mode CHECK (((access_mode)::text = ANY ((ARRAY['legacy'::character varying, 'managed'::character varying])::text[]))),"),
+))
+
+
+def _is_current_eam_mode(pattern: str, path: Path, line: str) -> bool:
+    return pattern == r"\blegacy\b" and (path.relative_to(_ROOT).as_posix(), line.strip()) in _EAM_MODE_LINES
+
+
+def test_current_mode_vocabulary_exception_is_exact():
+    for name, line in _EAM_MODE_LINES:
+        path = _ROOT / name
+        assert line in {value.strip() for value in path.read_text(encoding="utf-8").splitlines()}
+        assert _is_current_eam_mode(r"\blegacy\b", path, line)
+        assert not _is_current_eam_mode(r"\bcompatib", path, line)
+        assert not _is_current_eam_mode(r"\blegacy\b", path, line + " and legacy fallback")
+    assert not _is_current_eam_mode(r"\blegacy\b", _ROOT / "setup.py", "legacy")
+
+
 def test_shipped_code_does_not_explain_itself_as_compatibility() -> None:
     """A "kept for compatibility" comment is how the next branch gets written."""
     offences: list[str] = []
     for pattern, why in _COMPAT_VOCABULARY:
         matcher = re.compile(pattern, re.IGNORECASE)
         for path, number, line in _lines((*_SHIPPED_TREES, *_SHIPPED_FILES)):
-            if matcher.search(line):
+            if matcher.search(line) and not _is_current_eam_mode(pattern, path, line):
                 offences.append(f"{path.relative_to(_ROOT)}:{number}: {why}\n    {line.strip()}")
 
     assert not offences, "compatibility vocabulary in shipped code:\n" + "\n".join(offences)
@@ -155,7 +213,7 @@ def test_documentation_describes_one_version() -> None:
     for pattern, why in _COMPAT_VOCABULARY:
         matcher = re.compile(pattern, re.IGNORECASE)
         for path, number, line in _lines((*_DOC_FILES, *_DOC_TREES)):
-            if matcher.search(line):
+            if matcher.search(line) and not _is_current_eam_mode(pattern, path, line):
                 offences.append(f"{path.relative_to(_ROOT)}:{number}: {why}\n    {line.strip()}")
 
     assert not offences, "compatibility vocabulary in documentation:\n" + "\n".join(offences)
@@ -180,7 +238,11 @@ def test_the_removed_machinery_is_not_back_under_the_same_name() -> None:
 def test_addon_revision_extends_the_published_baseline() -> None:
     versions = _ROOT / "backend" / "alembic" / "versions"
     revisions = sorted(path.stem for path in versions.glob("*.py") if not path.name.startswith("__"))
-    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding"]
+    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive"]
+    archive = (versions / "0006_report_archive.py").read_text(encoding="utf8")
+    assert 'down_revision = "0005_access_management"' in archive
+    access = (versions / "0005_access_management.py").read_text(encoding="utf8")
+    assert 'down_revision = "0004_report_branding"' in access
     branding = (versions / "0004_report_branding.py").read_text(encoding="utf8")
     assert 'down_revision = "0003_installation_license"' in branding
     licensing = (versions / "0003_installation_license.py").read_text(encoding="utf8")

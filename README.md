@@ -937,10 +937,10 @@ issue for a suspected vulnerability.
 Community is available indefinitely without activation. Administrators can open
 Settings → License to view the deployment ID and, when a production signing key
 is provisioned, preview and activate a signed Enterprise or MSSP document.
-The current foundation preserves all existing monitoring features and user
-permissions. Commercial business features and multi-tenant service capabilities
-require separate implementation. See [installation licensing](docs/licensing.md)
-for operation, expiry and recovery.
+Existing roles retain their permissions. See [installation licensing](docs/licensing.md)
+for operation, expiry and recovery. [Enterprise Access Management](docs/access-management.md)
+is limited to an isolated integration environment. The standard deployment
+does not expose its management screens, scoped API or restricted report worker.
 
 ## License
 

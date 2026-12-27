@@ -178,7 +178,9 @@ async def _create_tables_per_function(_patch_app_db_engine_and_session):
         await conn.run_sync(Base.metadata.create_all)
         from datetime import datetime, timezone
         from app.models.installation_license import InstallationLicense
+        from app.models.access import AccessPolicy
 
+        await conn.execute(AccessPolicy.__table__.insert().values(id=1, revision=1, protected_enrollment=False))
         await conn.execute(InstallationLicense.__table__.insert().values(
             id=1, deployment_id=str(uuid.uuid4()), version=1, sequence=0,
             updated_at=datetime.now(timezone.utc),
@@ -310,10 +312,12 @@ async def _patch_app_db_engine_and_session(request) -> AsyncGenerator[None, None
     URI during per-function cleanup.
     """
     from app.core import database as _database_mod
+    from app.api import deps as _api_deps
 
     global app_db_engine
     original_engine = _database_mod.engine
     original_session_factory = _database_mod.AsyncSessionLocal
+    original_http_factory = _api_deps.AsyncSessionLocal
 
     if _test_database_url:
         engine_options = {}
@@ -329,6 +333,10 @@ async def _patch_app_db_engine_and_session(request) -> AsyncGenerator[None, None
         )
         _database_mod.engine = test_engine
         _database_mod.AsyncSessionLocal = test_session_factory
+        # Raw ASGI clients have no dependency override. Their imported factory
+        # must use this test's pool, never an asyncpg connection from a closed
+        # event loop. Each request still gets its own real database session.
+        _api_deps.AsyncSessionLocal = test_session_factory
         app_db_engine = test_engine
     else:
         test_engine = _test_engine
@@ -343,6 +351,7 @@ async def _patch_app_db_engine_and_session(request) -> AsyncGenerator[None, None
         _database_mod.AsyncSessionLocal = original_session_factory
         app_db_engine = original_engine
         if _test_database_url:
+            _api_deps.AsyncSessionLocal = original_http_factory
             await test_engine.dispose()
 
 

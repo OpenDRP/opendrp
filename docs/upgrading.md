@@ -43,7 +43,7 @@ python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PR
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
 ```
 
-3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0004_report_branding` for a checkout with the report presentation schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0006_report_archive` for a checkout with the restricted archive schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
 4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
 5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
 
@@ -76,6 +76,12 @@ building locally. `latest` is a moving target, and "the same version" stops bein
 statement anyone can check. Pin the version.
 
 ## Before you upgrade
+
+Review the [access modes](access-management.md) and record global accounts,
+independent service credentials and a tested local recovery administrator.
+The normal upgrade does not convert accounts or enroll employees. Keep the
+policy revision with the backup inventory and [reconcile later changes](backup-restore.md#local-access-recovery)
+before reopening a restored installation.
 
 Check each package with `python setup.py connectors status <package>`.
 For an interrupted operation, inspect the saved state and run
@@ -180,7 +186,9 @@ on an isolated copy before scheduling production maintenance.
 
 ## Schema revisions
 
-Published v0.12.2 uses `0002_connector_addon` after `0001_initial_schema`. The Licensing Foundation migration `0003_installation_license` adds a fresh installation ID and starts in Community. Back up before upgrading. Restore the database with its encryption keys to preserve an activated license and installation ID. The subsequent `0004_report_branding` revision adds a neutral report presentation profile and marks existing report records as standard. Existing PDFs and queued report identifiers are preserved. The schema does not enable the executive renderer. To return to the previous schema, restore the verified pre-upgrade backup into a separate installation rather than discarding presentation data. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Use the offline conversion above for the v0.10.0 boundary.
+Published v0.12.2 uses `0002_connector_addon` after `0001_initial_schema`. The Licensing Foundation migration `0003_installation_license` adds a fresh installation ID and starts in Community. Back up before upgrading. Restore the database with its encryption keys to preserve an activated license and installation ID. The subsequent `0004_report_branding` revision adds a neutral report presentation profile and marks existing report records as standard. Existing PDFs and queued report identifiers are preserved. The schema does not enable the executive renderer. To return to the previous schema, restore the verified pre-upgrade backup into a separate installation rather than discarding presentation data. The revision alone does not sanitize settings, invalidate sessions or reconcile unfinished work. Development revision `0005_access_management` adds disabled access policy storage. Existing accounts retain their roles and legacy access mode. No emergency local credential is inferred from existing password hashes. Use the existing local administrator CLI to establish a known recovery credential. The new policy row must exist before startup, and no route enables managed enrollment. Report and job data remain unchanged. Where an EAM membership or assignment refers to a user or asset, deletion requires explicit policy revocation first. This keeps the revision and audit transaction responsible for changes to access. Historical report proof IDs survive asset removal. A downgrade is accepted only while the policy is pristine, all accounts are legacy at their initial access version, and the new EAM tables are empty. Local recovery confirmation is intentionally not carried back to the old schema. If any EAM state has been used, keep the newer schema and restore a verified compatible backup in an isolated environment. Do not start an older binary against a database containing managed users or unreconciled policy state. Verify local recovery access, sessions, queued jobs and archived files before reopening ingress. Use the offline conversion above for the v0.10.0 boundary.
+
+Development revision `0006_report_archive` stores restricted bytes inside PostgreSQL. Existing shared files stay on disk. Stop producers and workers, then back up both stores and preserve installation identity. Test recovery in isolation with a fresh broker. Reconcile revocations, recipients and outstanding jobs before any read or retry. Downgrade requires an empty restricted archive, including outstanding and cancelled requests. Otherwise restore a verified pre-change snapshot in isolation. Never point earlier software at this schema.
 
 ### Values worth checking by hand
 

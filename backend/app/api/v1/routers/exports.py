@@ -11,8 +11,10 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_active_account
+from app.core.access import decide_legacy, legacy_subject
 from app.core.audit import AuditLogger
-from app.models.user import User, role_name
+from app.core.permissions import Capability
+from app.models.user import User
 from app.services.export_service import (
     EXPORT_MAX_ROWS,
     build_stix_bundle,
@@ -66,9 +68,8 @@ async def export_dataset(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_active_account),
 ) -> Response:
-    if dataset == "audit_log" and role_name(current_user.role) != "admin":
+    if dataset == "audit_log" and not decide_legacy(legacy_subject(current_user), Capability.ADMINISTER).allowed:
         from app.api.deps import _refuse_role
-        from app.core.permissions import Capability
 
         await _refuse_role(
             request,

@@ -11,6 +11,7 @@ from fastapi import Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
+from app.services.access_sessions import session_data
 from app.core import recovery_codes
 from app.core.config import settings
 from app.core.crypto import decrypt_value
@@ -102,10 +103,10 @@ async def _clear_login_rate_limit(email_key: str, ip: str) -> None:
 
 
 async def _issue_session(
-    response: Response, user: User, db: AsyncSession, now: datetime
+    response: Response, user: User, db: AsyncSession, now: datetime, *, method: str = "password"
 ) -> tuple[TokenResponse, str]:
     """Mint one browser session: access token, refresh cookie, CSRF cookie, family."""
-    data = {"sub": str(user.id), "role": str(user.role)}
+    data = session_data(user, method)
     refresh_token, _, refresh_jti, refresh_fid = create_refresh_token(data)
     access_token, expires_in = create_access_token(
         {**data, "family_id": refresh_fid},

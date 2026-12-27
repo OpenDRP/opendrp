@@ -46,6 +46,8 @@ from app.api.v1.routers.auth_oidc import (
 )
 from app.api.v1.routers.auth_sessions import router as sessions_router
 from app.core import totp
+from app.core.access import AccessMode, legacy_subject
+from app.services.access_sessions import binding_from_verified, session_data
 from app.core.audit import AuditLogger
 from app.core.config import settings
 from app.core.crypto import decrypt_value
@@ -144,7 +146,7 @@ async def login(
             headers={"Retry-After": str(retry_after)},
         )
 
-    result = await db.execute(select(User).where(User.email == email_key))
+    result = await db.execute(select(User).where(User.email == email_key).execution_options(populate_existing=True))
     user: User | None = result.scalar_one_or_none()
 
     if user is None:
@@ -186,6 +188,12 @@ async def login(
     if user is None:  # pragma: no cover - unreachable by construction
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    if legacy_subject(user).mode is AccessMode.MANAGED:
+        # Serialize TOTP consumption with concurrent password and OIDC logins.
+        verified_hash = user.password_hash
+        await db.refresh(user, with_for_update=True)
+        if not user.is_active or user.password_hash != verified_hash or _user_is_db_locked(user, now):
+            raise UnauthorizedException("Invalid email or password")
     if user.totp_enabled_at is not None:
         supplied_code = (
             body.totp_code.get_secret_value()
@@ -334,7 +342,8 @@ async def demo_login(
     user = (
         await db.execute(select(User).where(func.lower(User.email) == demo_email))
     ).scalar_one_or_none()
-    if user is None or not user.is_active or role_name(user.role) != "viewer":
+    if (user is None or not user.is_active or role_name(user.role) != "viewer"
+            or legacy_subject(user).mode is AccessMode.MANAGED):
         raise ForbiddenException("Demo viewer account is not configured")
 
     now = datetime.now(timezone.utc)
@@ -468,7 +477,7 @@ async def refresh_token(
     if not user_id or not family_id_str:
         refuse("Invalid token payload")
 
-    result = await db.execute(select(User).where(User.id == user_id))
+    result = await db.execute(select(User).where(User.id == user_id).execution_options(populate_existing=True))
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
         await AuditLogger.emit(
@@ -551,7 +560,11 @@ async def refresh_token(
         await db.commit()
         refuse("Refresh token reuse detected; family revoked")
 
-    data = {"sub": str(user.id), "role": str(user.role)}
+    if legacy_subject(user).mode is AccessMode.MANAGED:
+        binding = binding_from_verified(user, payload)
+        if binding is None or binding.version != user.access_version:
+            refuse("Session changed; sign in again")
+    data = session_data(user, payload.get("method", "password"))
     access_token, expires_in = create_access_token(
         {**data, "family_id": family_id_str},
         expires_delta=timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES),

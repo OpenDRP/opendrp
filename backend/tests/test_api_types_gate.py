@@ -459,5 +459,11 @@ def test_every_call_in_the_shipped_client_names_a_live_route():
         "lib/findings.ts",
         "lib/modules.ts",
     }
-    assert gate.check_calls(calls, app.openapi()["paths"]) == []
+    public = [c for c in calls if c.source != "lib/accessHttp.ts"]
+    assert len(public) >= gate.MINIMUM_CALLS
+    assert gate.check_calls(public, app.openapi()["paths"]) == []
+    assert gate.check_client_routes(calls, app.openapi()["paths"]) == []
+    assert gate.check_client_routes(public, app.openapi()["paths"])
+    assert gate.check_client_routes([*calls, gate.Call("lib/api.ts", 1, "GET", "/access/me")],
+                                    app.openapi()["paths"])
 

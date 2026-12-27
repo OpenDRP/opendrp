@@ -56,6 +56,16 @@ until an enrolment is pending: the pending `otpauth://` URI is rendered as an SV
 so that it never travels through a JSON response body, where a proxy log or a
 browser extension would be more likely to keep it.
 
+## Scope of this reference
+
+The standard API keeps the existing role and shared archive contracts.
+The separate [access management integration](access-management.md) has its
+own OpenAPI schema. Its profile, preview, policy changes, scoped collections
+and restricted downloads are absent from the standard route table. In that
+integration, refresh a conflicting preview (409) before confirmation. A
+forbidden operation (403), unavailable record (404) or unavailable policy
+(503) does not authorize a fallback to a global operation.
+
 ## Core application routes
 
 | Method | Route | Access |

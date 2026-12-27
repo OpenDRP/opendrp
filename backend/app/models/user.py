@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from datetime import datetime
 from enum import Enum as PyEnum
 
-from sqlalchemy import Boolean, DateTime, Enum, Integer, JSON, String
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Enum, Integer, JSON, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin, UUIDMixin
@@ -33,6 +33,10 @@ def role_name(role: UserRole | str) -> str:
 
 class User(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("access_mode IN ('legacy', 'managed')", name="ck_users_access_mode"),
+        CheckConstraint("access_version >= 1", name="ck_users_access_version"),
+    )
 
     email: Mapped[str] = mapped_column(
         String(255), unique=True, nullable=False, index=True
@@ -43,6 +47,11 @@ class User(Base, UUIDMixin, TimestampMixin):
         default=UserRole.viewer,
         nullable=False,
     )
+    access_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="legacy", server_default="legacy")
+    access_version: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1, server_default="1")
+    # Only an explicit local operator password bootstrap/reset confirms this
+    # recovery path. Existing hashes (including OIDC) prove no such fact.
+    local_recovery_ready: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

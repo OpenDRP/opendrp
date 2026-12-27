@@ -16,7 +16,8 @@ from app.core.audit import AuditLogger
 from app.core.config import settings
 from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException
 from app.core.mfa_policy import mfa_required_by_policy
-from app.core.permissions import Capability, role_holds
+from app.core.access import decide_legacy, legacy_subject
+from app.core.permissions import Capability
 from app.licensing.policy import EXECUTIVE_FEATURE, allows_feature, state_at
 from app.licensing.service import LicenseService
 from app.licensing.verifier import LicenseError
@@ -53,7 +54,7 @@ class ReportBrandingService:
         from app.api.v1.routers.auth_common import _is_demo_locked_user
 
         return bool(
-            actor.is_active and role_holds(actor.role, capability)
+            actor.is_active and decide_legacy(legacy_subject(actor), capability).allowed
             and not getattr(actor, "is_service_token", False)
             and not actor.must_change_password
             and not mfa_required_by_policy(actor.role, actor.totp_enabled_at)
