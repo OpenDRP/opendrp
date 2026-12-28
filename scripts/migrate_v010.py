@@ -24,7 +24,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0008_access_reviews"
+NEW = "0009_external_identity"
 EAM_TABLES = {
     "eam_policy",
     "eam_roles",
@@ -40,6 +40,11 @@ EAM_TABLES = {
     "eam_report_files",
     "eam_reviews",
     "eam_review_decisions",
+    "eam_identity_providers",
+    "eam_identity_links",
+    "eam_identity_mappings",
+    "eam_identity_memberships",
+    "eam_identity_sessions",
 }
 POSTGRES = "postgres:17-alpine"
 LIMIT = 512 * 1024**2

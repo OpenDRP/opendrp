@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { User } from "@/types/api";
 
-const { loginMock, demoStatusMock, demoLoginMock, toastMock } = vi.hoisted(() => ({
+const { loginMock, demoStatusMock, demoLoginMock, toastMock, oidcConfigMock, oidcCallbackMock, oidcMfaMock } = vi.hoisted(() => ({
   loginMock: vi.fn(),
   demoStatusMock: vi.fn(),
   demoLoginMock: vi.fn(),
   toastMock: vi.fn(),
+  oidcConfigMock: vi.fn(), oidcCallbackMock: vi.fn(), oidcMfaMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -16,6 +17,7 @@ vi.mock("@/lib/api", () => ({
     login: loginMock,
     demoStatus: demoStatusMock,
     demoLogin: demoLoginMock,
+    oidcConfig: oidcConfigMock, oidcCallback: oidcCallbackMock, oidcMfa: oidcMfaMock,
   },
   describeApiError: (error: any) => { const d = error?.response?.data?.detail; if (typeof d === "string") return d; if (Array.isArray(d)) return d.map((x: any) => x?.msg ?? String(x)).join("; "); return String(error?.message ?? error ?? ""); },
 }));
@@ -44,9 +46,9 @@ const response = {
   user,
 };
 
-function renderLogin() {
+function renderLogin(path = "/login") {
   return render(
-    <MemoryRouter initialEntries={["/login"]}>
+    <MemoryRouter initialEntries={[path]}>
       <LoginPage />
     </MemoryRouter>,
   );
@@ -59,8 +61,31 @@ describe("LoginPage", () => {
     demoLoginMock.mockReset();
     demoStatusMock.mockResolvedValue({ enabled: false, email: null });
     toastMock.mockReset();
+    oidcConfigMock.mockReset(); oidcConfigMock.mockResolvedValue({enabled:false});
+    oidcCallbackMock.mockReset(); oidcMfaMock.mockReset();
     useAuthStore.getState().clearAuth();
     useAuthStore.setState({ isHydrated: true });
+  });
+
+  it("loads OIDC configuration after session hydration", async () => {
+    useAuthStore.setState({isHydrated:false});
+    oidcConfigMock.mockResolvedValue({enabled:true,provider_name:"Example SSO"});
+    renderLogin();
+    expect(oidcConfigMock).not.toHaveBeenCalled();
+    act(()=>useAuthStore.setState({isHydrated:true}));
+    expect(await screen.findByRole("button",{name:"Sign in with Example SSO"})).toBeVisible();
+  });
+
+  it("continues verified SSO with a one-time local factor challenge", async () => {
+    const events = userEvent.setup();
+    oidcConfigMock.mockResolvedValue({enabled:true,provider_name:"Example"});
+    oidcCallbackMock.mockRejectedValue({response:{status:401,headers:{"x-oidc-challenge":"challenge"}}});
+    oidcMfaMock.mockResolvedValue(response);
+    renderLogin("/login?code=synthetic&state=synthetic");
+    await events.type(await screen.findByLabelText("SSO authenticator code"),"123456");
+    await events.click(screen.getByRole("button",{name:"Complete SSO sign-in"}));
+    await waitFor(()=>expect(oidcMfaMock).toHaveBeenCalledWith("challenge","123456"));
+    expect(oidcCallbackMock).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an empty submission before calling the API", async () => {

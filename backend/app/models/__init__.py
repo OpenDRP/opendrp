@@ -16,6 +16,7 @@ from app.models.access import (
 )
 from app.models.alert_delivery import AlertDelivery, AlertDeliveryStatus
 from app.models.ingestion_event import IngestionEvent
+from app.models.identity import IdentityLink, IdentityMapping, IdentityMembership, IdentityProviderControl, IdentitySession
 from app.models.installation_license import InstallationLicense
 from app.models.source_account import SourceAccount
 from app.models.asset import Asset, AssetType
@@ -56,6 +57,11 @@ __all__ = [
     "AccessReportRecipient",
     "AlertDelivery",
     "IngestionEvent",
+    "IdentityLink",
+    "IdentityMapping",
+    "IdentityMembership",
+    "IdentityProviderControl",
+    "IdentitySession",
     "InstallationLicense",
     "SourceAccount",
     "AlertDeliveryStatus",

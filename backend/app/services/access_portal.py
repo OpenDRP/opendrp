@@ -19,6 +19,8 @@ from app.models.access import (
     AccessUserGroup, AccessUserGroupMember,
 )
 from app.models.asset import Asset
+from app.models.identity import IdentityLink, IdentityMapping, IdentityMembership
+from app.services.identity import active_memberships, oidc_session_active
 from app.models.connector import Connector
 from app.models.report import Report
 from app.models.service_token import ServiceApiToken
@@ -52,6 +54,8 @@ class Profile(BaseModel):
     assigned: bool = False
     may_delegate: bool = False
     next_change: datetime | None = None
+    external_access_until: datetime | None = None
+    external_identity_status: Literal["pending", "verified", "reauthentication_required", "unavailable"] | None = None
     server_time: datetime | None = None
     scopes: list[Choice] = Field(default_factory=list)
     actions: list[Action] = Field(default_factory=list)
@@ -94,6 +98,9 @@ async def validate_family(db: AsyncSession, user: User, binding: SessionBinding)
               RefreshTokenFamily.revoked.is_(False),
           ).with_for_update())):
         raise ForbiddenException("access_session_inactive")
+    if (legacy_subject(user).mode is AccessMode.LEGACY and binding.method == "oidc"
+            and not await oidc_session_active(db, user.id, binding.family_id, lock=True)):
+        raise ForbiddenException("access_session_inactive")
 
 
 async def current_policy(db: AsyncSession) -> AccessPolicy:
@@ -128,7 +135,8 @@ async def profile(db: AsyncSession, user: User, binding: SessionBinding) -> Prof
     context = AccessContext(UUID(result.installation), policy.revision, True)
     subject = Subject(user.id, SubjectKind.HUMAN, result.mode, installation_id=context.installation_id)
     at = edges.now()
-    grants = await _grants(db, user.id, context, at=at)
+    grant_deadlines: set[datetime] = set()
+    grants = await _grants(db, user.id, context, at=at, deadlines=grant_deadlines)
     for action in Action:
         decision = decide_scoped(subject, context, action, grants)
         if decision.allowed:
@@ -139,11 +147,28 @@ async def profile(db: AsyncSession, user: User, binding: SessionBinding) -> Prof
     groups = select(AccessUserGroupMember.group_id).join(
         AccessUserGroup, AccessUserGroup.id == AccessUserGroupMember.group_id,
     ).where(AccessUserGroupMember.user_id == user.id, AccessUserGroup.is_active.is_(True))
+    external_query = active_memberships(at, context.installation_id, user.id)
+    external = external_query.with_only_columns(IdentityMapping.group_id)
+    source_ends = list(await db.scalars(external_query.with_only_columns(IdentityMembership.valid_until)))
+    if source_ends:
+        result.external_identity_status = "verified"
+        result.external_access_until = min(edges.utc(v) for v in source_ends)
+    else:
+        linked = await db.scalars(select(IdentityLink.state).where(
+            IdentityLink.user_id == user.id, IdentityLink.installation_id == context.installation_id))
+        states = set(linked)
+        if "approved" in states:
+            result.external_identity_status = "reauthentication_required"
+        elif "pending" in states:
+            result.external_identity_status = "pending"
+        elif states:
+            result.external_identity_status = "unavailable"
+    all_groups = groups.union(external)
     scopes = select(AccessAssetGroup.id, AccessAssetGroup.name).select_from(AccessAssignment).join(
         AccessAssetGroup, AccessAssignment.asset_group_id == AccessAssetGroup.id,
     ).join(AccessRole, AccessRole.id == AccessAssignment.role_id).where(
         edges.active(at), AccessAssetGroup.is_active.is_(True), AccessRole.is_active.is_(True),
-        (AccessAssignment.user_id == user.id) | AccessAssignment.user_group_id.in_(groups),
+        (AccessAssignment.user_id == user.id) | AccessAssignment.user_group_id.in_(all_groups),
     ).distinct().order_by(AccessAssetGroup.id)
     result.scopes = [Choice(id=i, label=name) for i, name in await db.execute(scopes)]
     labels = {c.id: c.label for c in result.scopes}
@@ -151,10 +176,10 @@ async def profile(db: AsyncSession, user: User, binding: SessionBinding) -> Prof
         labels[limit.scope_id] = name
     result.scopes = [Choice(id=i, label=labels[i]) for i in sorted(labels)]
     result.assigned = bool(result.scopes)
-    deadlines = []
+    deadlines = list(grant_deadlines)
     for starts, ends in await db.execute(select(AccessAssignment.starts_at, AccessAssignment.ends_at).where(
         AccessAssignment.is_active.is_(True), AccessAssignment.starts_at.is_not(None),
-        (AccessAssignment.user_id == user.id) | AccessAssignment.user_group_id.in_(groups))):
+        (AccessAssignment.user_id == user.id) | AccessAssignment.user_group_id.in_(all_groups))):
         deadlines.extend([edges.utc(starts), edges.utc(ends)])
     limits = list(await db.scalars(select(DelegationLimit).where(
         DelegationLimit.delegate_id == user.id, DelegationLimit.installation_id == context.installation_id,

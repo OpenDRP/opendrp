@@ -17,6 +17,7 @@ from tests.route_table import operations, route_capabilities, unprotected_operat
 
 PREFIX = "/api/v1/access"
 ADMIN = {
+    "GET /identity", "POST /identity/preview", "POST /identity/apply",
     "GET /reviews", "GET /reviews/options", "POST /reviews/preview", "POST /reviews/apply",
     "GET /delegation/limits", "POST /delegation/limits/preview", "POST /delegation/limits/apply",
     "GET /choices", "POST /enrollment", "GET /actions", "GET /objects/{kind}",
@@ -43,7 +44,7 @@ def test_only_explicit_isolated_composition(monkeypatch):
     api = target.openapi()["paths"]
     gates = route_capabilities(target)
     assert set(gates) == {f"{method.upper()} {path}" for path, methods in api.items() for method in methods}
-    assert len(gates) == 33
+    assert len(gates) == 36
     assert all(Capability.SELF_SERVICE in values for values in gates.values())
     assert {key.replace(PREFIX, "") for key, values in gates.items() if Capability.ADMINISTER in values} == ADMIN
     for path, method, mime in (("/reports/{item}/pdf", "get", "application/pdf"), ("/export", "post", "text/csv")):

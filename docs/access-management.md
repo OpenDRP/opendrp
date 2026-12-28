@@ -216,3 +216,52 @@ After expiry, administrators can still reduce access through the normal
 assignment and delegation controls. A review from a different license state
 cannot be used as authority to apply a previous decision. A license or
 policy read failure can require restoring the local source first.
+
+
+## External identity in the closed application
+
+OIDC sign-in uses the verified issuer and subject as its identity. Existing
+email-only accounts must be linked by a local recovery administrator after
+independent verification of the external identity. An email match alone
+cannot sign in to an existing account. Community role mapping remains
+available. The configured issuer must match the issuer published in discovery.
+
+The closed access administration interface supports explicit identity
+admission, mappings from external group identifiers to local groups, previews,
+and targeted revocation. A managed account created through protected
+enrollment starts without external group permissions. Admin-approved
+mappings grant only the permissions and asset areas assigned to the local
+group. The source record is independent of manual membership.
+
+External evidence expires at the earlier of fifteen minutes after verification
+and the end of the verified assertion. Local refresh does not renew it.
+A missing or invalid group list cannot create external permissions. A verified
+empty list removes the affected external membership. Local manual assignments
+and unrelated sources retain their own terms. Delegation and recipient
+eligibility use independent manual membership. Expired subscriptions deny
+managed data access; reductions remain available to local global administrators.
+A local global administrator signed in with a password manages external mappings
+and admissions. Binding an existing email-only account and restore quarantine
+require the local recovery administrator.
+
+Identity, mapping, membership and session references must survive database
+backup. Keep sign-in closed when restoring a backup until an administrator
+reconciles changes made after the snapshot, revokes old sessions, and verifies
+the identity and mapping inventory. A claim from a restored snapshot must
+not be used to reopen access. The ordinary application does not mount
+the external access administration routes or the closed access worker.
+
+
+For a legacy OIDC account, an offline operator may use the matching backend
+image and a verified local recovery administrator to bind the existing
+account without enabling the closed HTTP administration interface:
+
+```sh
+python -m scripts.manage_identity --admin-email admin@example.com bind --user-id <local-account-uuid> --issuer <verified-issuer> --independently-verified
+```
+
+The external subject, local password and authenticator code are collected
+interactively. Confirm the exact issuer and opaque subject independently
+before running the command. The command does not merge accounts or grant
+new roles based on email. Stop user ingress during the migration and
+terminate unclassified historical OIDC sessions before reopening sign-in.

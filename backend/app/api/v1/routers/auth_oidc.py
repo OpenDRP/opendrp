@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
+from uuid import UUID
 import secrets
 from urllib.parse import urlsplit
 
@@ -26,9 +28,10 @@ from app.core.config import settings
 from app.core.exceptions import ForbiddenException, NotFoundException, UnauthorizedException
 from app.core.request_rate_limit import RequestRateLimiter
 from app.core.security import hash_password_async
-from app.models.user import User, role_name
+from app.models.user import User, UserRole, role_name
+from app.models.identity import IdentityLink
 from app.schemas.user import TokenResponse
-from app.services import invitations
+from app.services import invitations, identity
 
 router = APIRouter()
 log = structlog.get_logger()
@@ -111,7 +114,7 @@ async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="OIDC identity provider is unavailable or misconfigured",
         ) from exc
-    await store_oidc_state(state, nonce=nonce, code_verifier=code_verifier)
+    await store_oidc_state(state, nonce=nonce, code_verifier=code_verifier, redirect_uri=redirect_uri)
     return OidcLoginStartResponse(authorization_url=auth_url, state=state)
 
 
@@ -126,6 +129,7 @@ async def oidc_login_callback(
         consume_oidc_state,
         exchange_code_and_verify_id_token,
         is_oidc_configured,
+        oidc_context,
         resolve_oidc_role,
         validate_oidc_email_domain,
     )
@@ -142,7 +146,8 @@ async def oidc_login_callback(
             headers={"Retry-After": str(cb_verdict.retry_after or 60)},
         )
     saved = await consume_oidc_state(body.state)
-    if saved is None:
+    redirect_uri = _resolve_oidc_redirect_uri(request)
+    if saved is None or saved.get("context") != oidc_context(redirect_uri):
         raise UnauthorizedException("Invalid or expired OIDC state")
 
     try:
@@ -150,7 +155,7 @@ async def oidc_login_callback(
             code=body.code,
             code_verifier=saved["code_verifier"],
             expected_nonce=saved["nonce"],
-            redirect_uri=_resolve_oidc_redirect_uri(request),
+            redirect_uri=redirect_uri,
         )
     except Exception as exc:
         log.warning("oidc_callback_failed", err=type(exc).__name__, ip=ip)
@@ -175,9 +180,16 @@ async def oidc_login_callback(
     # lock before reading the target, so role/activity observations stay current.
     await lock_active_admin_set(db)
 
-    user = (
-        await db.execute(select(User).where(func.lower(User.email) == email).with_for_update().execution_options(populate_existing=True))
-    ).scalar_one_or_none()
+    proof = identity.verified_proof(claims, now)
+    link = await identity.find_link(db, proof)
+    if link is None:
+        if await db.scalar(select(User.id).where(func.lower(User.email) == email)):
+            raise ForbiddenException("OIDC identity requires administrator verification")
+        user = None
+    else:
+        user = await db.get(User, link.user_id, populate_existing=True, with_for_update=True) if link.user_id else None
+        if user is None:
+            raise UnauthorizedException("OIDC identity is unavailable")
     domain_refusal = validate_oidc_email_domain(email, claims, is_new_user=user is None)
     if domain_refusal is not None:
         raise ForbiddenException(domain_refusal)
@@ -198,51 +210,113 @@ async def oidc_login_callback(
             raise ForbiddenException("access_unavailable")
         db.add(user)
         await db.flush()
+        link = await identity.new_link(db, user, proof)
     else:
         if not user.is_active:
             raise ForbiddenException("User account is inactive")
-        if legacy_subject(user).mode is AccessMode.MANAGED:
-            if settings.DEMO_MODE:
-                raise ForbiddenException("access_unavailable")
-            if user.totp_enabled_at is not None:
-                if _mfa_is_locked(user, now):
-                    raise HTTPException(429, "Too many MFA attempts. Please try again later.")
-                secret = _decrypted_totp_secret(user)
-                code = body.totp_code.get_secret_value() if body.totp_code else None
-                step = totp.verify(secret, code) if secret and code else None
-                if step is None or (user.totp_last_used_step is not None and step <= user.totp_last_used_step):
-                    if code:
-                        await _record_mfa_failure(user, db)
-                    await AuditLogger.emit(db, action="auth.mfa.failure", user_id=user.id, ip_address=ip,
-                                           details={"method": "oidc"})
-                    raise UnauthorizedException("Second factor required")
-                user.totp_last_used_step = step
-                await _clear_mfa_failures(user, db)
-                await AuditLogger.emit(db, action="auth.mfa.success", user_id=user.id, ip_address=ip,
-                                       details={"method": "oidc"}, require_persistence=True, commit=False)
-        elif (settings.OIDC_GROUP_ROLE_MAP or "").strip() and user.role != resolved_role:
-            from app.services.admin_invariants import (
-                LastActiveAdminError,
-                ensure_active_admin_remains,
-            )
+        if settings.DEMO_MODE and legacy_subject(user).mode is AccessMode.MANAGED:
+            raise ForbiddenException("access_unavailable")
 
-            try:
-                await ensure_active_admin_remains(
-                    db, user, final_role=role_name(resolved_role)
-                )
-                user.role = resolved_role
-            except LastActiveAdminError:
-                pass
+    if link is None:
+        raise UnauthorizedException("OIDC identity is unavailable")
+    if user.totp_enabled_at is not None:
+        code = body.totp_code.get_secret_value() if body.totp_code else None
+        if code is None:
+            from app.services.oidc_service import store_oidc_challenge
 
+            challenge = secrets.token_urlsafe(32)
+            await store_oidc_challenge(challenge, {
+                "link": str(link.id), "version": str(link.version), "user_version": str(user.access_version),
+                "iat": proof.issued_at.isoformat(), "verified_at": proof.verified_at.isoformat(),
+                "valid_until": proof.valid_until.isoformat(),
+                "groups": json.dumps(sorted(proof.groups) if proof.groups is not None else None),
+                "role": role_name(resolved_role), "context": oidc_context(redirect_uri),
+            })
+            raise HTTPException(401, "Second factor required", headers={"X-OIDC-Challenge": challenge})
+        await _verify_factor(db, user, code, ip)
+    return await _finish_oidc(db, response, user, link, proof, resolved_role, ip)
+
+
+async def _verify_factor(db: AsyncSession, user: User, code: str, ip: str) -> None:
+    now = datetime.now(timezone.utc)
+    if _mfa_is_locked(user, now):
+        raise HTTPException(429, "Too many MFA attempts. Please try again later.")
+    secret = _decrypted_totp_secret(user)
+    step = totp.verify(secret, code) if secret else None
+    if step is None or (user.totp_last_used_step is not None and step <= user.totp_last_used_step):
+        await _record_mfa_failure(user, db)
+        await AuditLogger.emit(db, action="auth.mfa.failure", user_id=user.id, ip_address=ip,
+                               details={"method": "oidc"})
+        raise UnauthorizedException("Second factor required")
+    user.totp_last_used_step = step
+    await _clear_mfa_failures(user, db)
+    await AuditLogger.emit(db, action="auth.mfa.success", user_id=user.id, ip_address=ip,
+                           details={"method": "oidc"}, require_persistence=True, commit=False)
+
+
+class OidcMfaRequest(BaseModel):
+    challenge: SecretStr
+    totp_code: SecretStr
+
+
+@router.post("/oidc/mfa", response_model=TokenResponse)
+async def oidc_mfa(body: OidcMfaRequest, request: Request, response: Response,
+                   db: AsyncSession = Depends(get_db)) -> TokenResponse:
+    from app.services.oidc_service import consume_oidc_challenge, oidc_context
+
+    ip = extract_ip(request)
+    verdict = await RequestRateLimiter.check(f"public-oidc-cb:{ip}", limit_per_minute=30)
+    if not verdict.allowed:
+        raise HTTPException(429, _LOCKOUT_DETAIL, headers={"Retry-After": str(verdict.retry_after or 60)})
+    saved = await consume_oidc_challenge(body.challenge.get_secret_value())
+    if saved is None or saved.get("context") != oidc_context(_resolve_oidc_redirect_uri(request)):
+        raise UnauthorizedException("OIDC sign-in challenge expired")
+    await lock_active_admin_set(db)
+    link = await db.get(IdentityLink, UUID(saved["link"]), populate_existing=True, with_for_update=True)
+    if (link is None or link.state not in ("pending", "approved") or link.version != int(saved["version"])
+            or link.provider_key != identity.configured_provider()
+            or link.installation_id != UUID((await identity.installation(db)).deployment_id)):
+        raise UnauthorizedException("OIDC sign-in challenge expired")
+    user = await db.get(User, link.user_id, populate_existing=True, with_for_update=True) if link.user_id else None
+    if (user is None or not user.is_active or user.totp_enabled_at is None
+            or user.access_version != int(saved["user_version"])
+            or settings.DEMO_MODE and user.access_mode == AccessMode.MANAGED.value):
+        raise UnauthorizedException("OIDC sign-in challenge expired")
+    proof = identity.VerifiedProof(link.issuer, link.subject, link.provider_key,
+        datetime.fromisoformat(saved["iat"]), datetime.fromisoformat(saved["verified_at"]),
+        datetime.fromisoformat(saved["valid_until"]), identity.group_claim(json.loads(saved["groups"])))
+    if proof.valid_until <= datetime.now(timezone.utc):
+        raise UnauthorizedException("OIDC sign-in challenge expired")
+    await _verify_factor(db, user, body.totp_code.get_secret_value(), ip)
+    return await _finish_oidc(db, response, user, link, proof, UserRole(saved["role"]), ip)
+
+
+async def _finish_oidc(db: AsyncSession, response: Response, user: User, link: IdentityLink,
+                       proof: identity.VerifiedProof, resolved_role: UserRole, ip: str) -> TokenResponse:
+    now = datetime.now(timezone.utc)
+    if proof.valid_until <= now or link.provider_key != identity.configured_provider():
+        raise UnauthorizedException("OIDC authentication expired")
+    if (legacy_subject(user).mode is AccessMode.LEGACY and (settings.OIDC_GROUP_ROLE_MAP or "").strip()
+            and user.role != resolved_role):
+        from app.services.admin_invariants import LastActiveAdminError, ensure_active_admin_remains
+
+        try:
+            await ensure_active_admin_remains(db, user, final_role=role_name(resolved_role))
+            user.role = resolved_role
+        except LastActiveAdminError:
+            pass
+    if user.access_mode == AccessMode.MANAGED.value:
+        await identity.sync_memberships(db, link, proof)
     user.last_login_at = now
     session, refresh_fid = await _issue_session(response, user, db, now, method="oidc")
+    await identity.attach_session(db, link, UUID(refresh_fid))
     await AuditLogger.emit(
         db,
         action="auth.oidc_login",
         ip_address=ip,
         user_id=user.id,
         details={
-            "email": email,
+            "identity_link_id": str(link.id),
             "role": role_name(user.role),
             "provider": settings.OIDC_PROVIDER_NAME,
             "refresh_family_id": refresh_fid,

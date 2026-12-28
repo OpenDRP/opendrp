@@ -56,6 +56,10 @@ async def live_session(
         or legacy_subject(user).mode is not AccessMode.MANAGED
     ):
         return False
+    if binding.method == "oidc":
+        from app.services.identity import oidc_session_active
+
+        return await oidc_session_active(db, user.id, binding.family_id, lock=lock)
     query = select(RefreshTokenFamily.id).where(
         RefreshTokenFamily.family_id == binding.family_id,
         RefreshTokenFamily.user_id == user.id,

@@ -560,6 +560,11 @@ async def refresh_token(
         await db.commit()
         refuse("Refresh token reuse detected; family revoked")
 
+    if payload.get("method") == "oidc":
+        from app.services.identity import oidc_session_active
+
+        if not await oidc_session_active(db, user.id, family_uuid):
+            refuse("OIDC session requires sign-in")
     if legacy_subject(user).mode is AccessMode.MANAGED:
         binding = binding_from_verified(user, payload)
         if binding is None or binding.version != user.access_version:

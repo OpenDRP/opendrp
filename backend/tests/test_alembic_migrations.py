@@ -154,6 +154,7 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             "eam_asset_group_members",
             "eam_assignments", "eam_limits", "eam_candidates", "eam_paths", "eam_delegated", "eam_receipts",
             "eam_reviews", "eam_review_decisions",
+            "eam_identity_providers", "eam_identity_links", "eam_identity_mappings", "eam_identity_memberships", "eam_identity_sessions",
             "eam_report_proofs",
             "eam_report_assets",
             "eam_report_recipients",
@@ -1118,4 +1119,37 @@ async def test_restricted_archive_downgrade_requires_empty_storage(monkeypatch):
     finally:
         async with engine.begin() as conn:
             await conn.execute(text("DELETE FROM reports WHERE id=:id"), {"id": rid})
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_external_identity_upgrade_and_downgrade_guard(monkeypatch):
+    from uuid import uuid4
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    try:
+        await asyncio.to_thread(_run_migration, "downgrade", "base")
+        await asyncio.to_thread(_run_migration, "upgrade", "0008_access_reviews")
+        previous = await _table_names(engine)
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        added = {"eam_identity_providers", "eam_identity_links", "eam_identity_mappings",
+                 "eam_identity_memberships", "eam_identity_sessions"}
+        assert (await _table_names(engine)) - previous == added
+        async with engine.begin() as connection:
+            await connection.execute(text("""
+                INSERT INTO eam_identity_links (id, installation_id, issuer, subject, provider_key,
+                    state, version, created_at)
+                VALUES (:id, :installation, 'https://synthetic.example', 'subject',
+                    :provider, 'revoked', 1, now())
+            """), {"id": uuid4(), "installation": uuid4(), "provider": "a" * 64})
+        with pytest.raises(RuntimeError, match="External identity history"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0008_access_reviews")
+        assert added <= await _table_names(engine)
+        # Only the synthetic fixture in this dedicated database is removed.
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM eam_identity_links"))
+        await asyncio.to_thread(_run_migration, "downgrade", "0008_access_reviews")
+        assert await _table_names(engine) == previous
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
         await engine.dispose()

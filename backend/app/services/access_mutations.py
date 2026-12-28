@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import AccessMode, legacy_subject
@@ -13,6 +13,7 @@ from app.models.access import (
     AccessRoleAction, AccessUserGroup, AccessUserGroupMember,
 )
 from app.models.asset import Asset
+from app.models.identity import IdentityMapping, IdentityMembership
 from app.models.user import User, UserRole
 from app.schemas.access import AssignmentChange, GroupChange, ModeChange, RemoveChange, RoleChange
 from app.services import delegation_sources
@@ -126,6 +127,12 @@ async def _group(db, cmd: GroupChange, actor_id):
             raise NotFoundException("access_object_not_found")
     expansion = row is None or bool(added) or reenabled
     await _name(db, model, cmd, row)
+    if model is AccessUserGroup and not cmd.is_active:
+        mappings = select(IdentityMapping.id).where(IdentityMapping.group_id == cmd.id, IdentityMapping.enabled.is_(True))
+        await db.execute(update(IdentityMembership).where(IdentityMembership.mapping_id.in_(mappings),
+            IdentityMembership.state != "retired").values(state="retired", version=IdentityMembership.version + 1))
+        await db.execute(update(IdentityMapping).where(IdentityMapping.group_id == cmd.id, IdentityMapping.enabled.is_(True))
+                         .values(enabled=False, version=IdentityMapping.version + 1))
     if old - desired:
         await db.execute(delete(membership).where(membership.group_id == cmd.id, column.in_(old - desired)))
     db.add_all(membership(group_id=cmd.id, **{member_key: identifier}) for identifier in added)
@@ -188,8 +195,10 @@ async def removal_dependencies(db: AsyncSession, cmd: RemoveChange) -> list[str]
     await _get(db, model, cmd.id)
     if reference is None:
         return []
-    return sorted(str(identifier) for identifier in await db.scalars(
-        select(AccessAssignment.id).where(reference == cmd.id)))
+    depends = list(await db.scalars(select(AccessAssignment.id).where(reference == cmd.id)))
+    if model is AccessUserGroup:
+        depends.extend(await db.scalars(select(IdentityMapping.id).where(IdentityMapping.group_id == cmd.id)))
+    return sorted(str(identifier) for identifier in depends)
 
 
 async def _remove(db, cmd):

@@ -212,11 +212,15 @@ async def test_enrollment_oidc_mapping_reentry_and_totp(db_session, client, monk
     for name, value in {
         "OIDC_ISSUER_URL": "https://sso.example.invalid", "OIDC_CLIENT_ID": "synthetic",
         "OIDC_CLIENT_SECRET": "synthetic", "OIDC_DEFAULT_ROLE": "analyst",
+        "OIDC_REDIRECT_URI": "https://app.example.invalid/login",
         "OIDC_GROUP_ROLE_MAP": "admins:admin",
     }.items():
         monkeypatch.setattr(settings, name, value)
     email = "enrolled@example.com"
-    claims = {"email": email, "email_verified": True, "groups": groups}
+    claims = {"email": email, "email_verified": True, "groups": groups,
+              "iss": settings.OIDC_ISSUER_URL, "sub": "enrolled-subject", "aud": settings.OIDC_CLIENT_ID,
+              "iat": int(datetime.now(timezone.utc).timestamp()),
+              "exp": int((datetime.now(timezone.utc) + timedelta(minutes=5)).timestamp())}
     monkeypatch.setattr(oidc_service, "exchange_code_and_verify_id_token", AsyncMock(return_value=claims))
     policy = await db_session.get(AccessPolicy, 1)
     policy.protected_enrollment = True
@@ -224,7 +228,8 @@ async def test_enrollment_oidc_mapping_reentry_and_totp(db_session, client, monk
 
     async def callback(**data):
         state = uuid4().hex
-        await oidc_service.store_oidc_state(state, nonce="synthetic", code_verifier="synthetic")
+        await oidc_service.store_oidc_state(state, nonce="synthetic", code_verifier="synthetic",
+                                           redirect_uri=settings.OIDC_REDIRECT_URI)
         return await client.post("/api/v1/auth/oidc/callback", json={"code": "test", "state": state, **data})
 
     result = await callback()

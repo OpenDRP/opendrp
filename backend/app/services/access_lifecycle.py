@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, text
+from sqlalchemy import DateTime, Select, literal, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,9 @@ from app.core.exceptions import ConflictException, ForbiddenException, NotFoundE
 from app.core.mfa_policy import mfa_required_by_policy
 from app.licensing.service import LicenseService
 from app.licensing.verifier import LicenseError
-from app.models.access import AccessAssignment, AccessPolicy
+from app.models.access import AccessAssignment, AccessPolicy, AccessRole, AccessRoleAction, AccessAssetGroup, AccessAssetGroupMember
+from app.models.identity import IdentityMapping, IdentityMembership
+from app.services.identity import active_memberships, configured_provider
 from app.services import delegation_sources as sources
 from app.models.user import User
 from app.services.access_management import _entitled
@@ -35,23 +37,42 @@ class AuthorizedUse:
     triage_ids: frozenset[UUID] = frozenset()
 
 
-def grant_rows(subject_id: UUID) -> Select[str, UUID]:
-    """One source for effective actions and the groups contributing them."""
-    return sources.base_rows(subject_id, sources.now())
+def grant_rows(subject_id: UUID, installation_id: UUID) -> Select[str, UUID]:
+    """Report scopes include live external memberships without changing delegation proofs."""
+    at = sources.now()
+    if configured_provider() is None:
+        return sources.base_rows(subject_id, at)
+    external = active_memberships(at, installation_id, subject_id).with_only_columns(IdentityMapping.group_id)
+    return sources.base_rows(subject_id, at, extra_groups=external)
 
 
 async def _grants(db: AsyncSession, subject_id: UUID, context: AccessContext, *, deadlines=None, at=None) -> list[Grant]:
     if deadlines is None:
         deadlines = db.info.get("access_deadlines")
     at = at or sources.now()
-    rows = await db.execute(sources.base_rows(subject_id, at).add_columns(AccessAssignment.ends_at))
+    external = active_memberships(at, context.installation_id, subject_id).with_only_columns(
+        IdentityMapping.group_id, IdentityMembership.valid_until
+    ).subquery()
+    direct = sources.base_rows(subject_id, at).add_columns(AccessAssignment.ends_at, literal(None, type_=DateTime(timezone=True)))
+    inherited = (select(AccessRoleAction.action, AccessAssetGroupMember.asset_id,
+                        AccessAssignment.ends_at, external.c.valid_until)
+        .select_from(AccessAssignment)
+        .join(external, external.c.group_id == AccessAssignment.user_group_id)
+        .join(AccessRole, AccessRole.id == AccessAssignment.role_id)
+        .join(AccessRoleAction, AccessRoleAction.role_id == AccessRole.id)
+        .join(AccessAssetGroup, AccessAssetGroup.id == AccessAssignment.asset_group_id)
+        .join(AccessAssetGroupMember, AccessAssetGroupMember.group_id == AccessAssetGroup.id)
+        .where(sources.active(at), AccessRole.is_active.is_(True), AccessAssetGroup.is_active.is_(True)))
+    rows = await db.execute(direct.union_all(inherited) if configured_provider() is not None else direct)
     actions: dict[Action, set[UUID]] = defaultdict(set)
-    for action, asset_id, end in rows:
+    for action, asset_id, end, external_end in rows:
         if not isinstance(asset_id, UUID):
             raise HTTPException(503, "access_policy_unavailable")
         actions[Action(action)].add(asset_id)
-        if end and deadlines is not None:
-            deadlines.add(sources.utc(end))
+        if deadlines is not None:
+            for boundary in (end, external_end):
+                if boundary:
+                    deadlines.add(sources.utc(boundary))
     result = [Grant(subject_id, context.installation_id, context.revision, action, frozenset(assets))
               for action, assets in actions.items()]
     for issue, limit, _, paths in await sources.resolved(db, context.installation_id, at, subject_id):

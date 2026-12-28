@@ -13,7 +13,7 @@ function Sources({people}:{people:ReviewFacts["subjects"]}) {
     <p className="font-medium">Account {uid}</p>
     <p>{Object.keys(user.actions).join(", ") || "No effective permissions"}</p>
     {Object.entries(user.sources).map(([id, s]) => <p key={id} className="text-muted-foreground">
-      {s.delegated ? "Delegated" : s.group ? "Group" : "Direct"} · {id} · v{s.version} · {s.state} ·
+      {s.delegated ? "Delegated" : s.origin === "external" ? "External membership" : s.group ? "Group" : "Direct"} · {id} · v{s.version} · {s.state} ·
       {s.ends_at ? " until " + formatDateTime(s.ends_at) : " no end date"}
       {s.paths && " · " + s.paths.length + " paths"}
     </p>)}

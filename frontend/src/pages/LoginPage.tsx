@@ -26,6 +26,8 @@ export default function LoginPage() {
   const [demoInfo, setDemoInfo] = useState<DemoStatus | null>(null);
   const [oidcConfig, setOidcConfig] = useState<{ enabled: boolean; provider_name: string } | null>(null);
   const [oidcLoading, setOidcLoading] = useState(false);
+  const [oidcChallenge, setOidcChallenge] = useState("");
+  const [oidcMfaCode, setOidcMfaCode] = useState("");
   // The second factor is requested only after the API has verified the password
   // and said a code is required. Asking up front would tell anyone who types an
   // address whether that account uses MFA.
@@ -38,6 +40,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     document.title = `Sign in · ${APP_NAME}`;
+    if (!isHydrated) return;
     let active = true;
     endpoints
       .demoStatus?.()
@@ -70,6 +73,14 @@ export default function LoginPage() {
         })
         .catch((err) => {
           if (!active) return;
+          const challenge = err?.response?.headers?.["x-oidc-challenge"];
+          if (err?.response?.status === 401 && typeof challenge === "string" && challenge) {
+            setOidcChallenge(challenge);
+            setOidcMfaCode("");
+            setOidcLoading(false);
+            navigate("/login", { replace: true });
+            return;
+          }
           toast({
             variant: "destructive",
             title: "SSO sign-in failed",
@@ -83,9 +94,11 @@ export default function LoginPage() {
     return () => {
       active = false;
     };
-  }, [location.search, navigate]);
+  }, [isHydrated, location.search, navigate]);
 
   const handleOidcLogin = async () => {
+    setOidcChallenge("");
+    setOidcMfaCode("");
     setOidcLoading(true);
     try {
       const data = await endpoints.oidcLogin?.();
@@ -98,6 +111,25 @@ export default function LoginPage() {
         title: "SSO unavailable",
         description: describeApiError(err, "Could not start SSO sign-in."),
       });
+      setOidcLoading(false);
+    }
+  };
+
+  const handleOidcMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!oidcChallenge || !/^\d{6}$/.test(oidcMfaCode)) return;
+    const challenge = oidcChallenge;
+    setOidcChallenge("");
+    setOidcMfaCode("");
+    setOidcLoading(true);
+    try {
+      const session = await endpoints.oidcMfa(challenge, oidcMfaCode);
+      useAuthStore.getState().setSession(session);
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      toast({variant:"destructive",title:"SSO verification failed",
+        description:describeApiError(err,"Restart SSO sign-in to try again.")});
+    } finally {
       setOidcLoading(false);
     }
   };
@@ -320,6 +352,13 @@ export default function LoginPage() {
               </Button>
 
             </form>
+            {oidcChallenge && <form className="mt-4 pt-4 border-t border-border/60 space-y-2" onSubmit={handleOidcMfa}>
+              <Label htmlFor="oidc-mfa-code">SSO authenticator code</Label>
+              <Input id="oidc-mfa-code" value={oidcMfaCode} inputMode="numeric" autoComplete="one-time-code"
+                maxLength={6} onChange={e=>setOidcMfaCode(e.target.value.replace(/\D/g,""))} autoFocus/>
+              <Button type="submit" className="w-full" disabled={oidcLoading || oidcMfaCode.length !== 6}>Complete SSO sign-in</Button>
+              <Button type="button" variant="outline" onClick={()=>{setOidcChallenge("");setOidcMfaCode("");}}>Cancel SSO sign-in</Button>
+            </form>}
             {oidcConfig?.enabled && (
               <div className="mt-4 pt-4 border-t border-border/60">
                 <Button

@@ -18,6 +18,7 @@ from app.models.user import User
 from app.schemas import delegation as dto
 from app.services.delegation import Delegation
 from app.services.access_reviews import Reviews
+from app.services.identity_admin import IdentityAdministration, IdentityApply, IdentityPreview
 from app.schemas.access_reviews import ReviewApply, ReviewPreview
 from app.schemas.access import ApplyRequest, PreviewRequest
 from app.services import access_portal as portal
@@ -261,3 +262,18 @@ async def review_preview(db: DB, binding: Binding, actor: Admin, body: ReviewPre
 @router.post("/reviews/apply")
 async def review_apply(db: DB, binding: Binding, actor: Admin, body: ReviewApply) -> dict:
     return await Reviews(db, binding).decide(body)
+
+
+@router.get("/identity")
+async def external_identity(db: DB, binding: Binding, actor: Admin) -> dict:
+    return await IdentityAdministration(db, binding).listing()
+
+
+@router.post("/identity/preview")
+async def external_identity_preview(db: DB, binding: Binding, actor: Admin, body: IdentityPreview) -> dict:
+    return await IdentityAdministration(db, binding).preview(body)
+
+
+@router.post("/identity/apply")
+async def external_identity_apply(db: DB, binding: Binding, actor: Admin, body: IdentityApply) -> dict:
+    return await IdentityAdministration(db, binding).apply(body)

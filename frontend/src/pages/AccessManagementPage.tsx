@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { IdentityPanel } from "@/components/Access/IdentityPanel";
 import { ReviewsPanel } from "@/components/Access/ReviewsPanel";
 import { DelegationPanel, PeriodFields } from "@/components/Access/DelegationPanel";
 import { toast } from "@/components/ui/use-toast";
@@ -131,6 +132,7 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
     {error && <div className="rounded-md border border-destructive/40 p-3 text-sm" role="alert">{error} <Button size="sm" variant="outline" onClick={() => { setPreview(undefined); setEffective(undefined); setError(""); setReload(n => n + 1); refresh(); }}>Refresh</Button></div>}
     {message && <p role="status">{message}</p>}
     {!lists || !choices ? <p role="status">Loading access policy…</p> : <>
+      {choices.may_enroll && choices.remaining?.oidc && <IdentityPanel revision={revision} users={Array.from(new Map([...choices.users,...choices.convertible,...choices.remaining.accounts].map(x=>[x.id,x])).values())} groups={lists.user_group.filter((x):x is NamedObject=>"name" in x).map(x=>({id:x.id,label:x.name}))} entitled={entitled} refresh={refresh}/>}
       {choices.may_enroll && <ReviewsPanel revision={revision} refresh={refresh}/>}
       {choices.may_enroll && <DelegationPanel revision={revision} admin={{lists, choices, entitled}}/>}
       {choices.remaining && <Enrollment key={revision} revision={revision} choices={choices} client={client} refresh={refresh} entitled={entitled}/>}
@@ -248,7 +250,7 @@ function ActionRows({actions}: {actions: ActionsByAsset}) {
   return rows.length ? <ul className="list-disc pl-5 text-sm break-all">{rows.map(([action, ids]) => <li key={action}>{action}: {ids.join(", ") || "Empty scope"}</li>)}</ul> : <p className="text-sm text-muted-foreground">None</p>;
 }
 function SourceRows({account}: {account: Configured}) {
-  return <ul className="text-sm space-y-1 break-all">{Object.entries(account.sources).map(([id, source]) => <li key={id}>Assignment {id} · {source.delegated ? "Delegated" : "Independent"} {source.state} {source.ends_at} · {source.group ? "Group " + source.group : "Direct"} · Scope {source.scope}<ActionRows actions={source.actions}/></li>)}</ul>;
+  return <ul className="text-sm space-y-1 break-all">{Object.entries(account.sources).map(([id, source]) => <li key={id}>Assignment {id} · {source.delegated ? "Delegated" : source.origin === "external" ? "External membership" : "Independent"} {source.state} {source.ends_at} · {source.group ? "Group " + source.group : "Direct"} · Scope {source.scope}<ActionRows actions={source.actions}/></li>)}</ul>;
 }
 
 function CreateForm({kind, choices, lists, catalog, onPreview, busy, existing}: {existing?: NamedObject | Assignment; kind: ObjectKind; choices: AccessChoices; lists: Lists; catalog: {action: AccessAction; requires: AccessAction[]}[]; onPreview: (change: AccessChange) => Promise<void>; busy: boolean}) {

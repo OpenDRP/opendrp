@@ -183,7 +183,8 @@ class Archive:
                                      profile.accent_color, profile.logo_png)
 
     async def _require_generation_group(self, uid: UUID, group: UUID) -> None:
-        _require(await self.db.scalar(grant_rows(uid).where(
+        installation = UUID((await self.license.row()).deployment_id)
+        _require(await self.db.scalar(grant_rows(uid, installation).where(
             AccessAssignment.asset_group_id == group,
             AccessRoleAction.action == Action.REPORTS_GENERATE.value,
         ).limit(1)) is not None)
@@ -200,7 +201,8 @@ class Archive:
         async with authorized_collection(
             self.db, binding, Action.REPORTS_READ, target_id=binding.user_id, license_service=self.license,
         ) as use:
-            groups = grant_rows(binding.user_id).with_only_columns(
+            installation = UUID((await self.license.row()).deployment_id)
+            groups = grant_rows(binding.user_id, installation).with_only_columns(
                 AccessRoleAction.action, AccessAssignment.asset_group_id,
             ).distinct().where(
                 AccessRoleAction.action.in_((Action.REPORTS_READ.value, Action.REPORTS_GENERATE.value))
@@ -406,11 +408,16 @@ class Archive:
                 raise NotFoundException("access_object_not_found")
             admin = (legacy_subject(user).mode is AccessMode.LEGACY and user.role == UserRole.admin)
             if admin:
-                family = await db.scalar(select(RefreshTokenFamily.id).where(
-                    RefreshTokenFamily.family_id == binding.family_id, RefreshTokenFamily.user_id == user.id,
-                    RefreshTokenFamily.revoked.is_(False),
-                ).with_for_update())
-                _require(family is not None)
+                if binding.method == "oidc":
+                    from app.services.identity import oidc_session_active
+
+                    _require(await oidc_session_active(db, user.id, binding.family_id, lock=True))
+                else:
+                    family = await db.scalar(select(RefreshTokenFamily.id).where(
+                        RefreshTokenFamily.family_id == binding.family_id, RefreshTokenFamily.user_id == user.id,
+                        RefreshTokenFamily.revoked.is_(False),
+                    ).with_for_update())
+                    _require(family is not None)
             else:
                 _require(await live_session(db, user, binding, lock=True))
             row = await self.license.row(lock=True)

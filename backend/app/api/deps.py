@@ -275,6 +275,15 @@ async def get_current_user(
     method = payload.get("method")
     if isinstance(db, AsyncSession):
         db.info["sign_in"] = (user.id, method if method in ("password", "oidc") else "session")
+    if method == "oidc" and getattr(user, "access_mode", None) != AccessMode.MANAGED.value:
+        from app.services.identity import oidc_session_active
+
+        try:
+            oidc_family = uuid.UUID(str(payload.get("family_id")))
+        except (ValueError, TypeError):
+            raise UnauthorizedException("OIDC session requires sign-in") from None
+        if not await oidc_session_active(db, user.id, oidc_family):
+            raise UnauthorizedException("OIDC session requires sign-in")
     if getattr(user, "access_mode", None) == AccessMode.MANAGED.value:
         binding = binding_from_verified(user, payload)
         if not await live_session(db, user, binding):

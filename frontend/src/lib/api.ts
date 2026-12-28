@@ -434,7 +434,9 @@ export const endpoints = {
   oidcConfig: () => api.get<{ enabled: boolean; provider_name: string }>("/auth/oidc/config").then((r) => r.data),
   oidcLogin: () => api.get<{ authorization_url: string; state: string }>("/auth/oidc/login").then((r) => r.data),
   oidcCallback: (code: string, state: string) =>
-    api.post<TokenResponse>("/auth/oidc/callback", { code, state }).then((r) => r.data),
+    api.post<TokenResponse>("/auth/oidc/callback", { code, state }, CREDENTIAL_CHECK).then((r) => r.data),
+  oidcMfa: (challenge: string, totpCode: string) =>
+    api.post<TokenResponse>("/auth/oidc/mfa", { challenge, totp_code: totpCode }, CREDENTIAL_CHECK).then((r) => r.data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api
       .post<TokenResponse>(
