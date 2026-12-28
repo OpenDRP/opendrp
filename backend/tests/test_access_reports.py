@@ -411,3 +411,59 @@ async def test_expansion_cannot_name_another_group_or_grant_generation(archive):
     assert not cap.generate and not cap.executive and not cap.sensitive
     with pytest.raises(HTTPException):
         await a.svc.submit(a.actor, a.request)
+
+
+async def test_delegated_read_cannot_replace_report_rights(archive, monkeypatch):
+    from app.services import delegation_sources as src
+    from tests.test_delegation import change, hour, issue
+
+    a = archive
+    db, actor = a.db, a.actor
+    w = SimpleNamespace(db=db, h=a.h, ids={"U": actor.user_id}, b={"admin": a.admin})
+    clock = hour(7)
+    monkeypatch.setattr(src, "now", lambda: clock)
+    delegate_id = uuid4()
+    binding = SessionBinding(delegate_id, uuid4(), 1, "password", 4102444800)
+    w.b["D"] = binding
+    db.add(User(id=delegate_id, role="viewer", email="lead@shift.example",
+                access_mode="managed", password_hash="synthetic"))
+    await db.flush()
+    db.add(RefreshTokenFamily(user_id=delegate_id, family_id=binding.family_id))
+    await db.commit()
+    basic = role(name="Shift", actions=["assets.read", "findings.read"])
+    await a.h.change(basic)
+    await a.h.change(assignment(basic["id"], a.world.north["id"], user_id=delegate_id))
+    limit = await change(w, "admin", dict(
+        kind="approve", delegate_id=delegate_id, people_id=a.world.team["id"], role_id=basic["id"],
+        scope_id=a.world.north["id"], starts_at=hour(8), ends_at=hour(17), max_seconds=14400, basis="Cover",
+    ))
+    clock = hour(8)
+    await change(w, "D", issue(w, limit["target_id"]))
+    clock = hour(9)
+    rid = await complete(a)
+    original = await a.svc.download(actor, rid)
+    await hidden(a, binding, rid)
+    pending = await a.svc.submit(actor, a.request)
+    await a.h.change(dict(kind="remove", target="assignment", id=a.grant["id"]))
+    await a.svc.execute(pending)
+    assert (await db.get(AccessReportFile, pending)).phase == "cancelled"
+    await hidden(a, actor, rid)
+    assert await a.svc.download(a.admin, rid) == original
+    with pytest.raises(HTTPException):
+        await a.svc.submit(actor, a.request)
+    await a.h.change(assignment(a.writer["id"], a.world.north["id"], user_id=actor.user_id,
+                                starts_at=hour(10), ends_at=hour(11), basis="One hour"))
+    clock = hour(10)
+    assert await a.svc.download(actor, rid) == original
+    audit = a.svc._audit
+
+    async def delayed(*args, **kwargs):
+        nonlocal clock
+        await audit(*args, **kwargs)
+        clock = hour(11)
+
+    monkeypatch.setattr(a.svc, "_audit", delayed)
+    with pytest.raises(HTTPException):
+        await a.svc.download(actor, rid)
+    await hidden(a, actor, rid)
+    assert await a.svc.download(a.admin, rid) == original

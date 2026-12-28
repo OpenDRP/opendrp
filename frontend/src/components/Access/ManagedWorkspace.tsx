@@ -1,3 +1,4 @@
+import { formatDateTime, localEquivalent, TIME_ZONE_HINT } from "@/lib/datetime";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -5,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { APP_NAME } from "@/lib/appMeta";
 import { useAuthStore } from "@/store/auth";
 import { accessMessage, saveAccessFile, useAccessOperation, useAccess } from "./AccessContext";
+import { DelegationPanel } from "./DelegationPanel";
 import { RestrictedReports } from "./RestrictedReports";
 import type { AccessClient, AccessQuery, Dataset, OwnAccess, ScopedDashboard, ScopedPage, ScopedRow } from "@/types/access";
 
@@ -44,6 +46,8 @@ export function ManagedWorkspace({client,profile}: {client: AccessClient; profil
           {profile.license === "grace" && <p role="status" className="text-sm">Your subscription is in its grace period.{profile.grace_end && <> Access ends <time dateTime={profile.grace_end}>{profile.grace_end}</time>.</>}</p>}
           {enabled && <p className="text-sm text-muted-foreground break-words">Your scopes: {profile.scopes.map(s=>s.label).join(", ") || "No available scopes"}</p>}
         </div>
+        {profile.next_change && <p className="mb-3 text-sm">Next access check <time dateTime={profile.next_change}>{formatDateTime(profile.next_change)} UTC</time> · Local equivalent <time title={TIME_ZONE_HINT}>{localEquivalent(profile.next_change)}</time></p>}
+        {enabled && profile.may_delegate && <DelegationPanel revision={profile.revision}/>}
         {content}
       </main>
     </div>

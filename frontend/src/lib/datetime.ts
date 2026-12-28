@@ -41,3 +41,9 @@ export function formatDateTimeOrNever(value?: string | number | Date | null): st
   if (value === null || value === undefined || value === "") return "never";
   return formatDateTime(value);
 }
+
+/** Optional conversion aid beside a confirmed UTC deadline. Never used as input. */
+export function localEquivalent(value: string): string {
+  const instant = dayjs.utc(value);
+  return instant.isValid() ? instant.local().format("YYYY-MM-DD HH:mm:ss [UTC]Z") : "—";
+}

@@ -15,6 +15,7 @@ from app.models.access import (
 from app.models.asset import Asset
 from app.models.user import User, UserRole
 from app.schemas.access import AssignmentChange, GroupChange, ModeChange, RemoveChange, RoleChange
+from app.services import delegation_sources
 from app.services.admin_invariants import LastActiveAdminError, ensure_active_admin_remains
 
 
@@ -134,10 +135,14 @@ async def _group(db, cmd: GroupChange, actor_id):
 async def _assignment(db, cmd: AssignmentChange, actor_id):
     row = await _target(db, AccessAssignment, cmd)
     wanted = (cmd.user_id, cmd.user_group_id, cmd.role_id, cmd.asset_group_id)
+    if cmd.starts_at and cmd.starts_at <= delegation_sources.now():
+        raise ConflictException("access_start_elapsed")
     previous = (row.user_id, row.user_group_id, row.role_id, row.asset_group_id) if row else None
     # Moving a relation is structurally a new grant, even if its current scope
     # is empty or the relation is inactive.
     expansion = row is None or wanted != previous or (cmd.is_active and not row.is_active)
+    if row and row.starts_at and (row.revoked_at or wanted != previous):
+        raise ConflictException("access_new_assignment_required")
     if expansion:
         role = await _get(db, AccessRole, cmd.role_id)
         scope = await _get(db, AccessAssetGroup, cmd.asset_group_id)
@@ -159,10 +164,19 @@ async def _assignment(db, cmd: AssignmentChange, actor_id):
     if duplicate is not None:
         raise ConflictException("access_duplicate_assignment")
     if row is None:
-        db.add(AccessAssignment(id=cmd.id, created_by=actor_id, user_id=cmd.user_id,
+        db.add(AccessAssignment(id=cmd.id, created_by=actor_id, author_id=actor_id,
+                                starts_at=cmd.starts_at, ends_at=cmd.ends_at, basis=cmd.basis, user_id=cmd.user_id,
                                 user_group_id=cmd.user_group_id, role_id=cmd.role_id,
                                 asset_group_id=cmd.asset_group_id, is_active=cmd.is_active))
     else:
+        if row.is_active and not cmd.is_active:
+            row.revoked_by, row.revoked_at = actor_id, delegation_sources.now()
+        if wanted != previous or cmd.is_active != row.is_active:
+            row.version += 1
+            row.author_id = actor_id
+            if cmd.is_active:
+                # A fresh version of an indefinite Admin assignment. Lost paths stay detached.
+                row.revoked_by = row.revoked_at = None
         row.user_id, row.user_group_id, row.role_id, row.asset_group_id = wanted
         row.is_active = cmd.is_active
         row.updated_at = datetime.now(timezone.utc)

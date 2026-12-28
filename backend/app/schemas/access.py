@@ -1,4 +1,5 @@
 """Validated internal commands for versioned access management."""
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -64,8 +65,17 @@ class AssignmentChange(Command):
     asset_group_id: UUID
     is_active: StrictBool = True
 
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    basis: str | None = Field(default=None, min_length=1, max_length=240)
+
     @model_validator(mode="after")
     def validate_subject(self):
+        if self.starts_at is not None or self.ends_at is not None or self.basis is not None:
+            if (not self.create or not self.starts_at or not self.ends_at or not self.basis
+                    or not self.basis.strip() or not self.basis.isprintable() or self.starts_at.utcoffset() != timedelta(0)
+                    or self.ends_at.utcoffset() != timedelta(0) or self.starts_at >= self.ends_at):
+                raise ValueError("A new temporary assignment needs UTC boundaries and a reason")
         if (self.user_id is None) == (self.user_group_id is None):
             raise ValueError("Exactly one assignment subject is required")
         return self

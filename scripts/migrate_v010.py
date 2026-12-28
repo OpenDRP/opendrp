@@ -24,7 +24,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0006_report_archive"
+NEW = "0008_access_reviews"
 EAM_TABLES = {
     "eam_policy",
     "eam_roles",
@@ -33,11 +33,13 @@ EAM_TABLES = {
     "eam_role_actions",
     "eam_user_group_members",
     "eam_asset_group_members",
-    "eam_assignments",
+    "eam_assignments", "eam_limits", "eam_candidates", "eam_paths", "eam_delegated", "eam_receipts",
     "eam_report_proofs",
     "eam_report_assets",
     "eam_report_recipients",
     "eam_report_files",
+    "eam_reviews",
+    "eam_review_decisions",
 }
 POSTGRES = "postgres:17-alpine"
 LIMIT = 512 * 1024**2

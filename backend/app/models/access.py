@@ -122,6 +122,11 @@ class AccessAssignment(Base):
         Index("ix_eam_assignments_role", "role_id"),
         Index("ix_eam_assignments_asset_group", "asset_group_id"),
         Index("ix_eam_assignments_creator", "created_by"),
+        Index("ix_eam_assignments_end", "ends_at"),
+        CheckConstraint("version >= 1 AND ((starts_at IS NULL AND ends_at IS NULL) OR "
+                        "(starts_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at > starts_at "
+                        "AND basis IS NOT NULL))", name="ck_eam_assignment_period"),
+        CheckConstraint("revoked_at IS NULL OR NOT is_active", name="ck_eam_assignment_revoked"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -130,6 +135,13 @@ class AccessAssignment(Base):
     role_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("eam_roles.id", name="fk_eam_assignments_role_id", ondelete="RESTRICT"), nullable=False)
     asset_group_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("eam_asset_groups.id", name="fk_eam_assignments_asset_group_id", ondelete="RESTRICT"), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"), default=True)
+    version: Mapped[int] = mapped_column(BigInteger, default=1, server_default="1")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    basis: Mapped[str | None] = mapped_column(String(240))
+    author_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", name="fk_eam_assignments_created_by", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -197,3 +209,161 @@ class AccessReportRecipient(Base):
 
     report_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("eam_report_proofs.report_id", name="fk_eam_report_recipients_report_id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", name="fk_eam_report_recipients_user_id", ondelete="CASCADE"), primary_key=True)
+
+
+class DelegationLimit(Base):
+    """One approved tuple per independent limit. Keep closed decisions for audit."""
+    __tablename__ = "eam_limits"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at AND max_seconds > 0 AND version > 0", name="ck_eam_limit_period"),
+        Index("ix_eam_limit_actor", "delegate_id", "ends_at"),
+        Index("ix_eam_limit_role", "role_id"),
+        Index("ix_eam_limit_people", "people_id"),
+        Index("ix_eam_limit_scope", "scope_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    installation_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    delegate_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    author_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    role_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    people_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    scope_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    version: Mapped[int] = mapped_column(BigInteger)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_seconds: Mapped[int] = mapped_column(BigInteger)
+    basis: Mapped[str] = mapped_column(String(240))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    excluded: Mapped[list] = mapped_column(JSON, default=list)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    reason: Mapped[str | None] = mapped_column(String(48))
+
+
+class DelegationCandidate(Base):
+    """Active references only. Removing a row never alters the approved snapshot."""
+    __tablename__ = "eam_candidates"
+    __table_args__ = (
+        Index("ix_eam_candidate_user", "user_id"),
+        Index("ix_eam_candidate_delegate", "delegate_id"),
+        Index("ix_eam_candidate_role", "role_id"),
+        Index("ix_eam_candidate_people", "people_id"),
+        Index("ix_eam_candidate_scope", "scope_id"),
+        CheckConstraint("user_id <> delegate_id", name="ck_eam_candidate_other"),
+    )
+
+    limit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_limits.id", ondelete="RESTRICT"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    delegate_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    role_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_roles.id", ondelete="RESTRICT"))
+    people_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_user_groups.id", ondelete="RESTRICT"))
+    scope_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_asset_groups.id", ondelete="RESTRICT"))
+
+
+class DelegationPath(Base):
+    """Only an independent assignment may back a path. Detach before deletion."""
+    __tablename__ = "eam_paths"
+    __table_args__ = (
+        UniqueConstraint("limit_id", "source_id", "asset_id", "action", name="uq_eam_path"),
+        CheckConstraint("action IN ('assets.read','findings.read','findings.triage','dashboard.read')",
+                        name="ck_eam_path_action"),
+        CheckConstraint("(lost_at IS NOT NULL AND live_id IS NULL AND live_asset IS NULL) OR "
+                        "(lost_at IS NULL AND live_id IS NOT NULL AND live_asset IS NOT NULL "
+                        "AND live_id = source_id AND live_asset = asset_id)", name="ck_eam_path_live"),
+        Index("ix_eam_path_assignment", "live_id"),
+        Index("ix_eam_path_asset", "live_asset"),
+        Index("ix_eam_path_group", "member_group"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    limit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_limits.id", ondelete="RESTRICT"))
+    source_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    source_version: Mapped[int] = mapped_column(BigInteger)
+    member_group: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    action: Mapped[str] = mapped_column(String(32))
+    live_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("eam_assignments.id", ondelete="RESTRICT"))
+    live_asset: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    lost_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DelegatedGrant(Base):
+    __tablename__ = "eam_delegated"
+    __table_args__ = (
+        CheckConstraint("starts_at < ends_at AND recipient_id <> delegate_id AND version >= 1",
+                        name="ck_eam_delegated_period"),
+        Index("ix_eam_delegated_recipient", "recipient_id", "ends_at"),
+        Index("ix_eam_delegated_actor", "delegate_id", "ends_at"),
+        UniqueConstraint("limit_id", "recipient_id", "starts_at", "version", name="uq_eam_delegated"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    limit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_limits.id", ondelete="RESTRICT"))
+    limit_version: Mapped[int] = mapped_column(BigInteger)
+    version: Mapped[int] = mapped_column(BigInteger)
+    delegate_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    recipient_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    path_ids: Mapped[list] = mapped_column(JSON)
+    basis: Mapped[str] = mapped_column(String(240))
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    reason: Mapped[str | None] = mapped_column(String(48))
+
+
+class DelegationReceipt(Base):
+    __tablename__ = "eam_receipts"
+    installation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    actor_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    operation: Mapped[str] = mapped_column(String(32), primary_key=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    revision: Mapped[int] = mapped_column(BigInteger)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    evidence: Mapped[dict] = mapped_column(JSON)
+
+
+class AccessReview(Base):
+    """An immutable assignment snapshot. Historical identities survive removal."""
+    __tablename__ = "eam_reviews"
+    __table_args__ = (
+        CheckConstraint("kind IN ('assignment','limit','grant')", name="ck_eam_review_kind"),
+        CheckConstraint("revision > 0 AND version > 0 AND due_at > created_at", name="ck_eam_review_period"),
+        Index("ix_eam_review_queue", "installation_id", "reviewer_id", "due_at"),
+        Index("ix_eam_review_subject", "installation_id", "kind", "target_id", "version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    installation_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    reviewer_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    requested_by: Mapped[uuid.UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(String(16))
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    version: Mapped[int] = mapped_column(BigInteger)
+    revision: Mapped[int] = mapped_column(BigInteger)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    checksum: Mapped[str] = mapped_column(String(64))
+
+
+class AccessDecision(Base):
+    """Exactly one outcome per review. A batch shares a decision receipt."""
+    __tablename__ = "eam_review_decisions"
+    __table_args__ = (
+        CheckConstraint("decision IN ('keep','revoke') AND revision > 0", name="ck_eam_review_decision"),
+        Index("ix_eam_review_request", "request_id"),
+    )
+
+    review_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eam_reviews.id", ondelete="RESTRICT"), primary_key=True)
+    actor_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    request_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    decision: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(32))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revision: Mapped[int] = mapped_column(BigInteger)
+    evidence: Mapped[dict] = mapped_column(JSON)

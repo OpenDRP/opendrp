@@ -25,6 +25,8 @@ from app.models.service_token import ServiceApiToken
 from app.models.settings import SystemSettings
 from app.models.token import RefreshTokenFamily
 from app.models.user import User, UserRole, role_name
+from app.models.access import DelegatedGrant, DelegationLimit
+from app.services import delegation_sources as edges
 from app.services.access_lifecycle import _grants
 from app.services.access_management import _digest, _entitled
 from app.services.access_policy import policy_change, require_policy_admin
@@ -48,6 +50,9 @@ class Profile(BaseModel):
     license: Literal["active", "grace", "expired", "community", "unavailable"]
     grace_end: datetime | None = None
     assigned: bool = False
+    may_delegate: bool = False
+    next_change: datetime | None = None
+    server_time: datetime | None = None
     scopes: list[Choice] = Field(default_factory=list)
     actions: list[Action] = Field(default_factory=list)
 
@@ -122,7 +127,8 @@ async def profile(db: AsyncSession, user: User, binding: SessionBinding) -> Prof
         return result
     context = AccessContext(UUID(result.installation), policy.revision, True)
     subject = Subject(user.id, SubjectKind.HUMAN, result.mode, installation_id=context.installation_id)
-    grants = await _grants(db, user.id, context)
+    at = edges.now()
+    grants = await _grants(db, user.id, context, at=at)
     for action in Action:
         decision = decide_scoped(subject, context, action, grants)
         if decision.allowed:
@@ -136,11 +142,34 @@ async def profile(db: AsyncSession, user: User, binding: SessionBinding) -> Prof
     scopes = select(AccessAssetGroup.id, AccessAssetGroup.name).select_from(AccessAssignment).join(
         AccessAssetGroup, AccessAssignment.asset_group_id == AccessAssetGroup.id,
     ).join(AccessRole, AccessRole.id == AccessAssignment.role_id).where(
-        AccessAssignment.is_active.is_(True), AccessAssetGroup.is_active.is_(True), AccessRole.is_active.is_(True),
+        edges.active(at), AccessAssetGroup.is_active.is_(True), AccessRole.is_active.is_(True),
         (AccessAssignment.user_id == user.id) | AccessAssignment.user_group_id.in_(groups),
     ).distinct().order_by(AccessAssetGroup.id)
     result.scopes = [Choice(id=i, label=name) for i, name in await db.execute(scopes)]
+    labels = {c.id: c.label for c in result.scopes}
+    for _, limit, name, _ in await edges.resolved(db, context.installation_id, at, user.id):
+        labels[limit.scope_id] = name
+    result.scopes = [Choice(id=i, label=labels[i]) for i in sorted(labels)]
     result.assigned = bool(result.scopes)
+    deadlines = []
+    for starts, ends in await db.execute(select(AccessAssignment.starts_at, AccessAssignment.ends_at).where(
+        AccessAssignment.is_active.is_(True), AccessAssignment.starts_at.is_not(None),
+        (AccessAssignment.user_id == user.id) | AccessAssignment.user_group_id.in_(groups))):
+        deadlines.extend([edges.utc(starts), edges.utc(ends)])
+    limits = list(await db.scalars(select(DelegationLimit).where(
+        DelegationLimit.delegate_id == user.id, DelegationLimit.installation_id == context.installation_id,
+        DelegationLimit.closed_at.is_(None), DelegationLimit.ends_at > at)))
+    result.may_delegate = bool(await edges.available_paths(db, limits, at))
+    for limit in limits:
+        deadlines.extend([edges.utc(limit.starts_at), edges.utc(limit.ends_at)])
+    for starts, ends in await db.execute(select(DelegatedGrant.starts_at, DelegatedGrant.ends_at).where(
+        (DelegatedGrant.recipient_id == user.id) | (DelegatedGrant.delegate_id == user.id),
+        DelegatedGrant.closed_at.is_(None), DelegatedGrant.ends_at > at)):
+        deadlines.extend([edges.utc(starts), edges.utc(ends)])
+    result.server_time = edges.now()
+    result.next_change = min((v for v in deadlines if v > at), default=None)
+    if result.next_change and result.next_change <= result.server_time:
+        raise ConflictException("access_period_changed")
     return result
 
 

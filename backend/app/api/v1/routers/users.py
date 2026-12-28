@@ -28,6 +28,7 @@ from app.models.token import RefreshTokenFamily
 from app.models.user import User, role_name
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse, RevokedSessionsResponse
 from app.services.access_sessions import prepare_new_account
+from app.services.delegation_sources import disable_dependencies
 from app.services.admin_invariants import (
     LastActiveAdminError,
     count_active_admins,
@@ -660,6 +661,7 @@ async def bulk_update_users(
 
     revoked = 0
     if deactivating and changed_users:
+        await disable_dependencies(db, current_user.id, changed_users)
         for user in changed_users:
             revoked += await revoke_refresh_families(
                 db, user.id, reason="bulk_deactivate"
@@ -810,6 +812,7 @@ async def update_user(
         if password_reset:
             revoked_families = await revoke_refresh_families(db, user.id, reason="password_reset")
         if active_changed and not user.is_active:
+            await disable_dependencies(db, current_user.id, [user])
             revoked_families += await revoke_refresh_families(db, user.id, reason="user_deactivated")
 
         audit_events: list[tuple[str, dict]] = []
@@ -1187,6 +1190,7 @@ async def delete_user(
 
     target_email = user.email
     try:
+        await disable_dependencies(db, current_user.id, [user])
         await db.execute(sa_delete(RefreshTokenFamily).where(RefreshTokenFamily.user_id == user.id))
         await db.execute(sa_delete(User).where(User.id == user.id))
         await AuditLogger.emit(

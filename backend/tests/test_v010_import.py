@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import re
 import tarfile
 from pathlib import Path
 
@@ -26,7 +27,7 @@ def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
     out = tmp_path / "converted"
     m.publish(out, b"PGDMPfixture", {}, {})
     path = next(out.glob("*.manifest"))
-    assert m.read_bundle(path, version, "0006_report_archive")[0] == b"PGDMPfixture"
+    assert m.read_bundle(path, version, "0008_access_reviews")[0] == b"PGDMPfixture"
     with pytest.raises(m.Refused):
         m.read_bundle(path)
 
@@ -163,3 +164,52 @@ def test_completed_pdf_set_exact(monkeypatch):
     for files in ({"one.pdf": b""}, {"one.pdf": b"", "other.pdf": b""}):
         with pytest.raises(m.Refused):
             m.validate_pdfs("unused", files)
+
+def test_offline_import_classifies_all_access_management_tables():
+    from app.models.access import AccessReview
+
+    tables = {name for name in AccessReview.metadata.tables if name.startswith("eam_")}
+    assert {"eam_reviews", "eam_review_decisions"} <= tables
+    assert m.EAM_TABLES == tables
+
+
+def test_snapshot_of_legacy_data_excludes_only_new_access_state(monkeypatch):
+    # Model the table inventory before and after a legacy import. A full
+    # snapshot still includes the new tables and changes to their contents.
+    counts = {"reports": 1, "users": 1}
+
+    def sql(_cid, statement):
+        if "from pg_tables" in statement:
+            return "\n".join(sorted(counts))
+        tables = re.findall(r"SELECT '([a-z_]+)',count", statement)
+        return "\n".join(f"{table}|{counts[table]}|digest-{counts[table]}" for table in tables)
+
+    monkeypatch.setattr(m, "sql", sql)
+    before = m.snapshot("scratch")
+    counts.update({"eam_reviews": 0, "eam_review_decisions": 0})
+    assert m.snapshot("scratch") == before
+    full = m.snapshot("scratch", full=True)
+    assert set(full) == set(counts)
+    counts.update({"eam_reviews": 1, "eam_review_decisions": 1})
+    assert m.snapshot("scratch") == before
+    assert m.snapshot("scratch", full=True) != full
+    counts["reports"] = 2
+    assert m.snapshot("scratch") != before
+
+
+@pytest.mark.parametrize("nonempty", ["eam_reviews", "eam_review_decisions"])
+def test_verify_closed_refuses_review_history_in_legacy_import(monkeypatch, nonempty):
+    def sql(_cid, statement):
+        if statement == f"select count(*) from {nonempty}":
+            return "1"
+        if " where id=1" in statement or statement in (
+            "select count(*) from report_branding_versions",
+            "select count(*) from report_branding_versions where version=1 "
+            "and display_name='OpenDRP' and accent_color='#16A34A' and logo_png is null",
+        ):
+            return "1"
+        return "\n".join("0" for _ in statement.split(";"))
+
+    monkeypatch.setattr(m, "sql", sql)
+    with pytest.raises(m.Refused, match="Unexpected access management data"):
+        m.verify_closed("scratch")

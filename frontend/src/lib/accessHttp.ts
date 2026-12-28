@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { AccessClient, OwnAccess } from "@/types/access";
+import type { AccessClient, OwnAccess, Review } from "@/types/access";
 
 type Reply<K extends keyof AccessClient> = Awaited<ReturnType<NonNullable<AccessClient[K]>>>;
 const pathId = (id: string) => {
@@ -64,4 +64,57 @@ export const accessHttp: AccessClient = {
   async remove(id, signal) {
     await api.delete<void>(`/access/reports/${pathId(id)}`, { signal });
   },
+};
+
+
+type DecisionPage<T> = {revision:number;items:T[];has_more:boolean};
+type Receipt = {revision:number;target_id:string};
+export const delegationHttp = {
+  async list<T>(path:string,offset:number,signal:AbortSignal) {
+    const params = {offset};
+    if(path==="history")return (await api.get<DecisionPage<T>>("/access/delegation/limits",{signal,params:{offset,history:true}})).data;
+    if(path==="limits")return (await api.get<DecisionPage<T>>("/access/delegation/limits",{signal,params})).data;
+    if(path==="me")return (await api.get<DecisionPage<T>>("/access/delegation/me",{signal,params})).data;
+    if(path==="issued")return (await api.get<DecisionPage<T>>("/access/delegation/issued",{signal,params})).data;
+    const limit_id = pathId(path.split("=")[1]??"");
+    return (await api.get<DecisionPage<T>>("/access/delegation/candidates",{signal,params:{offset,limit_id}})).data;
+  },
+  async preview(local:boolean,body:unknown,signal:AbortSignal){
+    return local ? (await api.post<Review>("/access/delegation/limits/preview",body,{signal})).data
+      : (await api.post<Review>("/access/delegation/grants/preview",body,{signal})).data;
+  },
+  async apply(local:boolean,body:unknown,signal:AbortSignal){
+    return local ? (await api.post<Receipt>("/access/delegation/limits/apply",body,{signal})).data
+      : (await api.post<Receipt>("/access/delegation/grants/apply",body,{signal})).data;
+  }
+};
+
+export type TargetKind = "assignment" | "grant" | "limit";
+export type ReviewCommand =
+  | {kind:"open"; target:TargetKind; target_id:string; reviewer_id:string; due_at:string}
+  | {kind:"keep" | "revoke"; reviews:string[]; reason:"required" | "no_longer_required"};
+type SubjectRights = {actions:Record<string,string[]>; sources:Record<string,{
+  version:number; state:string; group?:string; delegated?:boolean; ends_at?:string; paths?:string[]}>};
+export type ReviewFacts = {catalogs:Record<string,{name:string;version:number}>; actions:string[];
+  starts_at?:string; ends_at?:string; assets:string[]; subjects:Record<string,SubjectRights>};
+export type ReviewEntry = {id:string; kind:TargetKind; version:number; revision:number; due_at:string;
+  state:"pending"|"completed"|"stale"|"overdue"; overdue:boolean; can_keep:boolean; can_revoke:boolean;
+  target_id:string; created_at:string; snapshot:{facts:ReviewFacts}; changes:string[];
+  current?:{facts?:ReviewFacts}; result?:{decision:string;at:string;revision:number;reason:string;effect:ReviewEffect}};
+type ReviewEffect = {targets?:string[]; terminated?:string[];
+  affected?:Record<string,{lost:Record<string,string[]>;before:SubjectRights;after:SubjectRights}>};
+export type ReviewPlan = {revision:number; change:ReviewCommand; valid_until:string; preview_digest:string;
+  effect:ReviewEffect};
+export type ReviewOption = {id:string;label:string;version:number;reviewers:{id:string;label:string}[]};
+export const reviewHttp = {
+  list: async (offset:number,signal:AbortSignal) =>
+    (await api.get<DecisionPage<ReviewEntry>>("/access/reviews",{params:{offset},signal})).data,
+  options: async (kind:TargetKind,offset:number,signal:AbortSignal) =>
+    (await api.get<DecisionPage<ReviewOption> & {enabled:boolean}>("/access/reviews/options",{params:{kind,offset},signal})).data,
+  preview: async (revision:number,change:ReviewCommand,signal:AbortSignal) =>
+    (await api.post<ReviewPlan>("/access/reviews/preview",{revision,change},{signal})).data,
+  apply: async (plan:ReviewPlan,request_id:string,signal:AbortSignal) => {
+    const {revision,change,valid_until,preview_digest}=plan;
+    return (await api.post<Receipt>("/access/reviews/apply",{revision,change,valid_until,preview_digest,request_id},{signal})).data;
+  }
 };
