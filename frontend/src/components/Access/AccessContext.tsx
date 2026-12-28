@@ -95,7 +95,7 @@ function BoundProvider({ client, subject, children }: { client: AccessClient; su
   if (suspended) return null;
   const value: State = profile ? { kind: "ready", profile, client, refresh } : { kind: failed ? "unavailable" : "loading" };
   const key = profile ? JSON.stringify([profile.subject, profile.installation, profile.revision, profile.mode,
-    profile.administrator, profile.license, profile.grace_end, profile.next_change, profile.may_delegate, profile.assigned, profile.actions, profile.scopes]) : value.kind;
+    profile.administrator, profile.license, profile.grace_end, profile.next_change, profile.external_access_until, profile.external_identity_status, profile.may_delegate, profile.assigned, profile.actions, profile.scopes]) : value.kind;
   return <AccessContext.Provider value={value}><ContextContent key={key}>{children}</ContextContent></AccessContext.Provider>;
 }
 

@@ -21,6 +21,8 @@ export interface OwnAccess {
   assigned: boolean;
   may_delegate?: boolean;
   next_change?: string | null;
+  external_access_until?: string | null;
+  external_identity_status?: "pending" | "verified" | "reauthentication_required" | "unavailable" | null;
   server_time?: string | null;
   scopes: { id: string; label: string }[];
 }
@@ -48,7 +50,7 @@ export interface Configured {
   active: boolean;
   credential_ready: boolean;
   global_capabilities: string[];
-  sources: Record<string, { delegated?: boolean; state?: string; ends_at?: string | null; group: string | null; role: string; scope: string; actions: ActionsByAsset }>;
+  sources: Record<string, { origin?: "external"; delegated?: boolean; state?: string; ends_at?: string | null; group: string | null; role: string; scope: string; actions: ActionsByAsset }>;
   actions: ActionsByAsset;
 }
 export type Impact = { session_families: number; pending_or_running_jobs: number; created_reports: number; report_recipients: number };

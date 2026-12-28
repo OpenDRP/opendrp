@@ -34,7 +34,8 @@ the answer rather than from a short page that looks like the end of the list.
 | `POST` | `/api/v1/auth/demo-login` | Public (when `DEMO_MODE=true`) — issues a read-only viewer session for `DEMO_VIEWER_EMAIL` |
 | `GET` | `/api/v1/auth/oidc/config` | Public — returns whether Generic OIDC / SSO is configured and its provider label |
 | `GET` | `/api/v1/auth/oidc/login` | Public (when OIDC configured) — starts Authorization Code + PKCE (`S256`) flow and returns IdP URL |
-| `POST` | `/api/v1/auth/oidc/callback` | Public (when OIDC configured) — verifies single-use `state`, PKCE verifier, ID token signature + `nonce`, and issues a session |
+| `POST` | `/api/v1/auth/oidc/callback` | Public (when OIDC configured) — verifies single-use `state`, PKCE verifier, ID token signature, issuer, subject, audience and nonce; issues a session or returns an MFA challenge in `X-OIDC-Challenge` |
+| `POST` | `/api/v1/auth/oidc/mfa` | Public (when OIDC configured) — completes a verified OIDC sign-in using a single-use `challenge` and `totp_code` before issuing a session |
 | `POST` | `/api/v1/auth/accept-invitation` | Public — spends a single-use invitation token and sets the owner's password; unknown and expired tokens answer the same way |
 | `GET` | `/api/v1/auth/me` | Authenticated |
 | `POST` | `/api/v1/auth/password` | Authenticated — replace your own password (the only way an account holder sets one) |

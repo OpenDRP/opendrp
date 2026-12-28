@@ -91,6 +91,13 @@ const cases: Case[] = [
     call: () => endpoints.oidcCallback("code-1", "state-1"),
   },
   {
+    name: "oidcMfa",
+    method: "post",
+    url: "/auth/oidc/mfa",
+    body: { challenge: "challenge-1", totp_code: "123456" },
+    call: () => endpoints.oidcMfa("challenge-1", "123456"),
+  },
+  {
     name: "changePassword",
     method: "post",
     url: "/auth/password",

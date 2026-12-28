@@ -27,7 +27,7 @@ def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
     out = tmp_path / "converted"
     m.publish(out, b"PGDMPfixture", {}, {})
     path = next(out.glob("*.manifest"))
-    assert m.read_bundle(path, version, "0008_access_reviews")[0] == b"PGDMPfixture"
+    assert m.read_bundle(path, version, "0009_external_identity")[0] == b"PGDMPfixture"
     with pytest.raises(m.Refused):
         m.read_bundle(path)
 
@@ -169,7 +169,8 @@ def test_offline_import_classifies_all_access_management_tables():
     from app.models.access import AccessReview
 
     tables = {name for name in AccessReview.metadata.tables if name.startswith("eam_")}
-    assert {"eam_reviews", "eam_review_decisions"} <= tables
+    assert {"eam_reviews", "eam_review_decisions", "eam_identity_providers", "eam_identity_links",
+            "eam_identity_mappings", "eam_identity_memberships", "eam_identity_sessions"} <= tables
     assert m.EAM_TABLES == tables
 
 
@@ -197,7 +198,9 @@ def test_snapshot_of_legacy_data_excludes_only_new_access_state(monkeypatch):
     assert m.snapshot("scratch") != before
 
 
-@pytest.mark.parametrize("nonempty", ["eam_reviews", "eam_review_decisions"])
+@pytest.mark.parametrize("nonempty", ["eam_reviews", "eam_review_decisions", "eam_identity_providers",
+                                       "eam_identity_links", "eam_identity_mappings",
+                                       "eam_identity_memberships", "eam_identity_sessions"])
 def test_verify_closed_refuses_review_history_in_legacy_import(monkeypatch, nonempty):
     def sql(_cid, statement):
         if statement == f"select count(*) from {nonempty}":

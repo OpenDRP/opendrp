@@ -467,3 +467,51 @@ async def test_delegated_read_cannot_replace_report_rights(archive, monkeypatch)
         await a.svc.download(actor, rid)
     await hidden(a, actor, rid)
     assert await a.svc.download(a.admin, rid) == original
+
+
+async def test_external_membership_controls_report_delivery(archive, monkeypatch):
+    from datetime import datetime, timezone
+    from app.core.config import settings
+    from app.models.identity import IdentityMapping, IdentityMembership
+    from app.models.installation_license import InstallationLicense
+    from app.services import identity
+    from app.services.identity_admin import IdentityAdministration, IdentityApply, IdentityPreview
+    from app.models.access import AccessPolicy
+    from tests.test_access_management import group
+
+    a = archive
+    monkeypatch.setattr(settings, "OIDC_ISSUER_URL", "https://idp.example.invalid")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_ID", "synthetic")
+    monkeypatch.setattr(settings, "OIDC_CLIENT_SECRET", "synthetic")
+    external = group("user_group", [], "Report group")
+    await a.h.change(external)
+    await a.h.change({"kind": "remove", "target": "assignment", "id": a.grant["id"]})
+    await a.h.change(assignment(a.writer["id"], a.world.north["id"], user_group_id=external["id"]))
+    at = datetime.now(timezone.utc)
+    user = await a.db.get(User, a.actor.user_id)
+    iid = UUID((await a.db.get(InstallationLicense, 1)).deployment_id)
+    proof = identity.verified_proof({"iss": settings.OIDC_ISSUER_URL, "sub": "recipient",
+        "iat": int(at.timestamp()), "exp": int((at + timedelta(minutes=10)).timestamp()),
+        "groups": ["Reports"]}, at)
+    link = await identity.new_link(a.db, user, proof)
+    link.state = "approved"
+    a.db.add(IdentityMapping(installation_id=iid, provider_key=proof.provider, external_group="Reports",
+        group_id=external["id"], created_by=a.admin.user_id, created_at=at))
+    await a.db.commit()
+    await identity.sync_memberships(a.db, link, proof, license_service=a.h.license)
+    await a.db.commit()
+    ready = await complete(a)
+    data_before = await a.svc.download(a.actor, ready)
+    assert data_before.startswith(b"%PDF-")
+    queued = await a.svc.submit(a.actor, a.request)
+    source = await a.db.scalar(select(IdentityMembership))
+    source_id = source.id
+    admin = IdentityAdministration(a.db, a.admin, a.h.license)
+    revision = await a.db.scalar(select(AccessPolicy.revision))
+    command = {"kind": "retire_source", "id": source_id}
+    review = await admin.preview(IdentityPreview(revision=revision, change=command))
+    await admin.apply(IdentityApply(revision=revision, change=command, preview_digest=review["preview_digest"]))
+    await a.svc.execute(queued)
+    assert (await a.db.get(AccessReportFile, queued)).phase == "cancelled"
+    await hidden(a, a.actor, ready)
+    assert await a.svc.download(a.admin, ready) == data_before

@@ -283,3 +283,25 @@ reviews against current authorization and time. Reapply verified reductions
 through a fresh preview, including dependent grants. A backup alone cannot
 prove which decisions occurred later. If evidence is missing, keep access
 restricted until a responsible local administrator resolves the gap.
+
+
+### External identity recovery
+
+After restoring a database with the external identity schema, keep all
+user ingress, worker processes and external deliveries stopped. Use the
+matching backend image and the trusted local recovery account to quarantine
+the restored identity state:
+
+```sh
+python -m scripts.manage_identity --admin-email admin@example.com quarantine --installation <verified-installation-uuid> --confirm-closed-ingress
+```
+
+The command prompts for the local password and authenticator code, and
+records a mandatory policy audit event. It suspends external identity
+links, revokes their sessions, disables mappings and retires restored
+membership sources. Reconcile verified changes after the backup date
+before authorizing the provider, each identity, each mapping and each
+source again. A fresh verified login is required for a new lease. Where
+later evidence is incomplete, retain the quarantine. Manual permissions
+also require the existing independent recovery checks. Never restore
+external group evidence directly into manual membership.

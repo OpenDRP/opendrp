@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import delegation_sources as edges
 from app.models.installation_license import InstallationLicense
+from app.services.identity import active_memberships, configured_provider
 from app.core.access import DELEGABLE, AccessMode, Action, Subject, SubjectKind, action_requirements, decide_legacy
 from app.core.config import settings
 from app.core.exceptions import ConflictException, ForbiddenException, NotFoundException
@@ -110,6 +111,11 @@ async def _snapshot(db):
     role_actions = await _membership(db, AccessRoleAction.role_id, AccessRoleAction.action)
     group_users = await _membership(db, AccessUserGroupMember.group_id, AccessUserGroupMember.user_id)
     scope_assets = await _membership(db, AccessAssetGroupMember.group_id, AccessAssetGroupMember.asset_id)
+    installation = await db.scalar(select(InstallationLicense.deployment_id).where(InstallationLicense.id == 1))
+    external = defaultdict(list)
+    if installation and configured_provider() is not None:
+        for source, mapping, link in await db.execute(active_memberships(at, UUID(installation))):
+            external[mapping.group_id].append((source, mapping, link))
     for grant in await db.scalars(select(AccessAssignment).where(AccessAssignment.is_active.is_(True))):
         if grant.role_id not in roles or grant.asset_group_id not in scopes:
             continue
@@ -120,6 +126,27 @@ async def _snapshot(db):
         else:
             continue
         assets = _ids(scope_assets[grant.asset_group_id])
+        for source, mapping, link in external.get(grant.user_group_id, ()):
+            account = users.get(link.user_id)
+            if (account is None or not account["active"] or account["mode"] != AccessMode.MANAGED.value
+                    or account["role"] == UserRole.admin.value):
+                continue
+            end = edges.utc(source.valid_until)
+            if grant.ends_at:
+                end = min(end, edges.utc(grant.ends_at))
+            account["sources"][f"{grant.id}:{source.id}"] = {
+                "version": grant.version, "origin": "external",
+                "source_id": str(source.id), "source_version": source.version,
+                "link_id": str(link.id), "link_version": link.version,
+                "mapping_id": str(mapping.id), "mapping_version": mapping.version,
+                "verified_at": edges.utc(source.verified_at).isoformat(),
+                "starts_at": edges.utc(grant.starts_at).isoformat() if grant.starts_at else None,
+                "ends_at": end.isoformat(),
+                "state": ("pending" if grant.starts_at and edges.utc(grant.starts_at) > at else
+                          "expired" if end <= at else "active"),
+                "group": str(mapping.group_id), "role": str(grant.role_id), "scope": str(grant.asset_group_id),
+                "actions": {action: assets for action in sorted(role_actions[grant.role_id])},
+            }
         for subject in subjects:
             account = users.get(subject)
             if (account is None or not account["active"] or account["mode"] != AccessMode.MANAGED.value
@@ -135,7 +162,6 @@ async def _snapshot(db):
                 "role": str(grant.role_id), "scope": str(grant.asset_group_id),
                 "actions": {action: assets for action in sorted(role_actions[grant.role_id])},
             }
-    installation = await db.scalar(select(InstallationLicense.deployment_id).where(InstallationLicense.id == 1))
     if installation:
         for issue, limit, _, paths in await edges.resolved(db, UUID(installation), at, scheduled=True):
             target = users[issue.recipient_id]

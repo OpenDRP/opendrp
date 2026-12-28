@@ -43,7 +43,7 @@ python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PR
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
 ```
 
-3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0008_access_reviews` for a checkout with the access review schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0009_external_identity` for a checkout with the external identity schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
 4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
 5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
 
@@ -616,3 +616,11 @@ sources and periods. Keep older processes stopped and verify the current
 head before startup. A downgrade to the previous revision requires both
 review tables to be empty. Never delete history to satisfy this check.
 See [access reviews](access-management.md#access-reviews-in-the-closed-application).
+
+### External identity schema
+
+Development revision `0009_external_identity` follows `0008_access_reviews`.
+It adds independent identity, mapping, membership and session tables. Existing
+accounts and manual grants are preserved. Stop older binaries and rehearse
+backup restoration with sign-in closed. Downgrade is refused when identity
+history exists. See [external identity](access-management.md#external-identity-in-the-closed-application).

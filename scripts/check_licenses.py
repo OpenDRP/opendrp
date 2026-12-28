@@ -48,6 +48,7 @@ REQUIRED = {
         "backend/alembic/versions/0006_report_archive.py",
         "backend/alembic/versions/0007_delegation.py",
         "backend/alembic/versions/0008_access_reviews.py",
+        "backend/alembic/versions/0009_external_identity.py",
     },
     "contributor-covenant": {"CODE_OF_CONDUCT.md"},
 }

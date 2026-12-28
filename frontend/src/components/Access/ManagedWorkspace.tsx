@@ -46,6 +46,10 @@ export function ManagedWorkspace({client,profile}: {client: AccessClient; profil
           {profile.license === "grace" && <p role="status" className="text-sm">Your subscription is in its grace period.{profile.grace_end && <> Access ends <time dateTime={profile.grace_end}>{profile.grace_end}</time>.</>}</p>}
           {enabled && <p className="text-sm text-muted-foreground break-words">Your scopes: {profile.scopes.map(s=>s.label).join(", ") || "No available scopes"}</p>}
         </div>
+        {profile.external_identity_status === "verified" && profile.external_access_until && <p className="text-sm">External membership is verified until <time dateTime={profile.external_access_until}>{formatDateTime(profile.external_access_until)} UTC</time>.</p>}
+        {profile.external_identity_status === "reauthentication_required" && <p role="status" className="text-sm">No current external membership is verified. Sign in with SSO again if your administrator has approved external access.</p>}
+        {profile.external_identity_status === "pending" && <p role="status" className="text-sm">External access is awaiting administrator approval.</p>}
+        {profile.external_identity_status === "unavailable" && <p role="status" className="text-sm">External identity is unavailable. Contact your administrator.</p>}
         {profile.next_change && <p className="mb-3 text-sm">Next access check <time dateTime={profile.next_change}>{formatDateTime(profile.next_change)} UTC</time> · Local equivalent <time title={TIME_ZONE_HINT}>{localEquivalent(profile.next_change)}</time></p>}
         {enabled && profile.may_delegate && <DelegationPanel revision={profile.revision}/>}
         {content}

@@ -1,6 +1,6 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0008_access_reviews.
+-- Schema baseline 0001_initial_schema through head 0009_external_identity.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
@@ -1372,3 +1372,80 @@ ALTER TABLE ONLY eam_candidates
 
 ALTER TABLE ONLY eam_candidates
     ADD CONSTRAINT eam_candidates_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT;
+
+-- Verified external identities and independent group leases.
+CREATE TABLE eam_identity_links (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    issuer character varying(512) NOT NULL,
+    subject character varying(255) NOT NULL,
+    provider_key character varying(64) NOT NULL,
+    user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    state character varying(16) NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    approved_by uuid,
+    proof_issued_at timestamp with time zone,
+    CONSTRAINT uq_eam_identity_pair UNIQUE (installation_id, issuer, subject),
+    CONSTRAINT ck_eam_identity_state CHECK (state IN ('pending','approved','suspended','revoked') AND version >= 1)
+);
+ALTER TABLE ONLY eam_identity_links
+    ADD CONSTRAINT eam_identity_links_pkey PRIMARY KEY (id);
+CREATE INDEX ix_eam_identity_user ON eam_identity_links (user_id);
+
+CREATE TABLE eam_identity_mappings (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    provider_key character varying(64) NOT NULL,
+    external_group character varying(255) NOT NULL,
+    group_id uuid NOT NULL REFERENCES eam_user_groups(id) ON DELETE RESTRICT,
+    enabled boolean NOT NULL,
+    version bigint NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT uq_eam_identity_mapping UNIQUE (installation_id, provider_key, external_group, group_id),
+    CONSTRAINT ck_eam_identity_mapping_version CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_identity_mappings
+    ADD CONSTRAINT eam_identity_mappings_pkey PRIMARY KEY (id);
+CREATE INDEX ix_eam_identity_mapping_group ON eam_identity_mappings (group_id);
+
+CREATE TABLE eam_identity_memberships (
+    id uuid NOT NULL,
+    link_id uuid NOT NULL REFERENCES eam_identity_links(id) ON DELETE RESTRICT,
+    mapping_id uuid NOT NULL REFERENCES eam_identity_mappings(id) ON DELETE RESTRICT,
+    mapping_version bigint NOT NULL,
+    license_version bigint NOT NULL,
+    state character varying(16) NOT NULL,
+    version bigint NOT NULL,
+    verified_at timestamp with time zone NOT NULL,
+    valid_until timestamp with time zone NOT NULL,
+    evidence_digest character varying(64) NOT NULL,
+    CONSTRAINT uq_eam_identity_membership UNIQUE (link_id, mapping_id),
+    CONSTRAINT ck_eam_identity_membership_state CHECK (state IN ('active','withdrawn','retired') AND version >= 1 AND mapping_version >= 1 AND valid_until > verified_at)
+);
+ALTER TABLE ONLY eam_identity_memberships
+    ADD CONSTRAINT eam_identity_memberships_pkey PRIMARY KEY (id);
+CREATE INDEX ix_eam_identity_membership_mapping ON eam_identity_memberships (mapping_id);
+
+CREATE TABLE eam_identity_sessions (
+    family_id uuid NOT NULL REFERENCES drp_refresh_families(family_id) ON DELETE CASCADE,
+    link_id uuid NOT NULL REFERENCES eam_identity_links(id) ON DELETE RESTRICT,
+    link_version bigint NOT NULL,
+    CONSTRAINT ck_eam_identity_session_version CHECK (link_version >= 1)
+);
+ALTER TABLE ONLY eam_identity_sessions
+    ADD CONSTRAINT eam_identity_sessions_pkey PRIMARY KEY (family_id);
+CREATE INDEX ix_eam_identity_session_link ON eam_identity_sessions (link_id);
+
+CREATE TABLE eam_identity_providers (
+    installation_id uuid NOT NULL,
+    provider_key character varying(64) NOT NULL,
+    suspended boolean NOT NULL,
+    version bigint NOT NULL,
+    changed_at timestamp with time zone NOT NULL,
+    actor_id uuid NOT NULL,
+    CONSTRAINT ck_eam_identity_provider_version CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_identity_providers
+    ADD CONSTRAINT eam_identity_providers_pkey PRIMARY KEY (installation_id, provider_key);

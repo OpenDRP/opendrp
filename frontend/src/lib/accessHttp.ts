@@ -94,7 +94,7 @@ export type ReviewCommand =
   | {kind:"open"; target:TargetKind; target_id:string; reviewer_id:string; due_at:string}
   | {kind:"keep" | "revoke"; reviews:string[]; reason:"required" | "no_longer_required"};
 type SubjectRights = {actions:Record<string,string[]>; sources:Record<string,{
-  version:number; state:string; group?:string; delegated?:boolean; ends_at?:string; paths?:string[]}>};
+  version:number; state:string; group?:string; origin?: "external"; delegated?:boolean; ends_at?:string; paths?:string[]}>};
 export type ReviewFacts = {catalogs:Record<string,{name:string;version:number}>; actions:string[];
   starts_at?:string; ends_at?:string; assets:string[]; subjects:Record<string,SubjectRights>};
 export type ReviewEntry = {id:string; kind:TargetKind; version:number; revision:number; due_at:string;
@@ -117,4 +117,25 @@ export const reviewHttp = {
     const {revision,change,valid_until,preview_digest}=plan;
     return (await api.post<Receipt>("/access/reviews/apply",{revision,change,valid_until,preview_digest,request_id},{signal})).data;
   }
+};
+
+export type IdentityCommand =
+  | {kind:"bind"; id:string; user_id:string; issuer:string; subject:string; independently_verified:true}
+  | {kind:"map"; id:string; group_id:string; external_group:string}
+  | {kind:"admit"|"revoke_link"|"disable_mapping"|"enable_mapping"|"retire_source"|"approve_source"|"suspend_provider"|"resume_provider"|"quarantine"; id:string};
+export type IdentityInventory = {
+  revision:number; installation:string; provider_configured:boolean; provider_suspended:boolean;
+  links:{id:string;user_id:string|null;issuer:string;state:string;version:number}[];
+  mappings:{id:string;group_id:string;external_group:string;enabled:boolean;version:number}[];
+  sources:{id:string;user_id:string|null;mapping_id:string;state:string;valid_until:string;version:number}[];
+};
+export type IdentityPlan = {revision:number;operation:string;target_id:string;preview_digest:string;
+  affected:import("@/types/access").AccessPreview["affected"]};
+export const identityHttp = {
+  list: async (signal:AbortSignal) =>
+    (await api.get<IdentityInventory>("/access/identity",{signal})).data,
+  preview: async (revision:number,change:IdentityCommand,signal:AbortSignal) =>
+    (await api.post<IdentityPlan>("/access/identity/preview",{revision,change},{signal})).data,
+  apply: async (revision:number,change:IdentityCommand,preview_digest:string,signal:AbortSignal) =>
+    (await api.post<Receipt>("/access/identity/apply",{revision,change,preview_digest},{signal})).data,
 };

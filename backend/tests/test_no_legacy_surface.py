@@ -141,6 +141,8 @@ def _lines(paths: tuple[str, ...]):
 # format. Only these reviewed exact lines use the term for that mechanism.
 _EAM_MODE_LINES = frozenset((
     ('backend/app/api/deps.py', 'elif getattr(user, "access_mode", None) == AccessMode.LEGACY.value:'),
+    ('backend/app/api/v1/routers/auth_oidc.py', 'if (legacy_subject(user).mode is AccessMode.LEGACY and (settings.OIDC_GROUP_ROLE_MAP or "").strip()'),
+    ('backend/app/services/access_portal.py', 'if (legacy_subject(user).mode is AccessMode.LEGACY and binding.method == "oidc"'),
     ('backend/app/services/access_portal.py', 'elif (user.access_version != binding.version or legacy_subject(user).mode is not AccessMode.LEGACY'),
     ('backend/app/services/access_portal.py', 'admin = user.access_mode == "legacy" and user.role == UserRole.admin'),
     ('backend/app/services/access_portal.py', 'if result.mode is AccessMode.LEGACY or not await _entitled(service):'),
@@ -238,7 +240,7 @@ def test_the_removed_machinery_is_not_back_under_the_same_name() -> None:
 def test_addon_revision_extends_the_published_baseline() -> None:
     versions = _ROOT / "backend" / "alembic" / "versions"
     revisions = sorted(path.stem for path in versions.glob("*.py") if not path.name.startswith("__"))
-    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive", "0007_delegation", "0008_access_reviews"]
+    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive", "0007_delegation", "0008_access_reviews", "0009_external_identity"]
     assert 'down_revision = "0006_report_archive"' in (versions / "0007_delegation.py").read_text()
     assert 'down_revision = "0007_delegation"' in (versions / "0008_access_reviews.py").read_text()
     archive = (versions / "0006_report_archive.py").read_text(encoding="utf8")

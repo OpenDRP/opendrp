@@ -113,6 +113,7 @@ async def test_oidc_discover_metadata_and_json_role_map(monkeypatch):
     fake_resp = MagicMock()
     fake_resp.raise_for_status = MagicMock()
     fake_resp.json.return_value = {
+        "issuer": settings.OIDC_ISSUER_URL,
         "authorization_endpoint": "https://idp.example.com/auth",
         "token_endpoint": "https://idp.example.com/token",
     }

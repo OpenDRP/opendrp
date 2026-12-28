@@ -197,8 +197,12 @@ async def test_oidc_pkce_state_role_mapping_and_callback(client, monkeypatch):
     assert cfg_on.status_code == 200
     assert cfg_on.json() == {"enabled": True, "provider_name": "Okta"}
 
-    await store_oidc_state("st-ok", nonce="nn-ok", code_verifier=verifier)
+    monkeypatch.setattr(settings, "OIDC_REDIRECT_URI", "https://app.example.invalid/login")
+    await store_oidc_state("st-ok", nonce="nn-ok", code_verifier=verifier, redirect_uri=settings.OIDC_REDIRECT_URI)
     fake_claims = {
+        "iss": settings.OIDC_ISSUER_URL, "sub": "analyst-subject", "aud": settings.OIDC_CLIENT_ID,
+        "iat": int(datetime.now(timezone.utc).timestamp()),
+        "exp": int((datetime.now(timezone.utc) + timedelta(minutes=5)).timestamp()),
         "email": "sso.analyst@example.com",
         "email_verified": True,
         "name": "SSO Analyst",

@@ -18,6 +18,8 @@ from app.models.access import (
     AccessUserGroupMember, DelegatedGrant, DelegationLimit, DelegationPath, DelegationReceipt,
 )
 from app.models.user import User
+from app.models.identity import IdentityMapping
+from app.services.identity import active_memberships, configured_provider
 from app.schemas.access_reviews import OpenReview, ReviewApply
 from app.schemas.delegation import Withdraw
 from app.services import delegation_sources as src
@@ -103,6 +105,20 @@ async def facts(db, installation, kind, identifier, accounts, at):
             AccessUserGroupMember.group_id == group)))
         if kind == "assignment":
             subjects.update(members)
+            if configured_provider() is not None:
+                external = active_memberships(at, installation).where(IdentityMapping.group_id == group)
+                external_rows = (await db.execute(external)).all()
+                if external_rows:
+                    chain["external_sources"] = sorted(
+                        [{"source": str(source.id), "version": source.version, "link": str(link.id),
+                          "link_version": link.version, "mapping": str(mapping.id),
+                          "mapping_version": mapping.version, "deadline": stamp(source.valid_until)}
+                         for source, mapping, link in external_rows],
+                        key=lambda source: source["source"],
+                    )
+                for _, _, link in external_rows:
+                    if link.user_id is not None:
+                        subjects.add(link.user_id)
     conflicts.update(subjects | members)
     actions = sorted(await db.scalars(select(AccessRoleAction.action).where(AccessRoleAction.role_id == role)))
     assets = sorted(str(i) for i in await db.scalars(select(AccessAssetGroupMember.asset_id).where(

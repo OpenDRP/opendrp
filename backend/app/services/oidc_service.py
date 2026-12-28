@@ -58,18 +58,40 @@ async def _validate_outbound_url_async(url: str) -> tuple[str, tuple[str, ...]]:
     return await asyncio.to_thread(_validate_outbound_url, url)
 
 
-async def store_oidc_state(state: str, *, nonce: str, code_verifier: str) -> None:
+def oidc_context(redirect_uri: str) -> str:
+    payload = [
+        (settings.OIDC_ISSUER_URL or "").strip(),
+        (settings.OIDC_CLIENT_ID or "").strip(),
+        (settings.OIDC_CLIENT_SECRET or "").strip(),
+        (settings.OIDC_SCOPES or "").strip(),
+        (settings.OIDC_GROUP_ROLE_MAP or "").strip(),
+        (settings.OIDC_DEFAULT_ROLE or "").strip(),
+        (settings.OIDC_ALLOWED_DOMAINS or "").strip(),
+        redirect_uri,
+    ]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+
+
+async def store_oidc_state(state: str, *, nonce: str, code_verifier: str,
+                           redirect_uri: str | None = None) -> None:
     payload = {"nonce": nonce, "code_verifier": code_verifier}
+    if redirect_uri is not None:
+        payload["context"] = oidc_context(redirect_uri)
+    await _store_payload("state", state, payload, _OIDC_STATE_TTL_SECONDS)
+
+
+async def store_oidc_challenge(challenge: str, payload: dict[str, str]) -> None:
+    await _store_payload("mfa", challenge, payload, 120)
+
+
+async def _store_payload(namespace: str, state: str, payload: dict[str, str], ttl: int) -> None:
+    key = f"opendrp:oidc:{namespace}:{state}"
     try:
         import redis.asyncio as aioredis
 
         redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
         try:
-            await redis.set(
-                f"opendrp:oidc:state:{state}",
-                json.dumps(payload),
-                ex=_OIDC_STATE_TTL_SECONDS,
-            )
+            await redis.set(key, json.dumps(payload), ex=ttl)
             return
         finally:
             await redis.aclose()
@@ -82,24 +104,28 @@ async def store_oidc_state(state: str, *, nonce: str, code_verifier: str) -> Non
     while len(_LOCAL_STATE_STORE) >= _LOCAL_STATE_MAX_ENTRIES:
         oldest_key = next(iter(_LOCAL_STATE_STORE))
         _LOCAL_STATE_STORE.pop(oldest_key, None)
-    _LOCAL_STATE_STORE[state] = (now_mono + _OIDC_STATE_TTL_SECONDS, payload)
+    _LOCAL_STATE_STORE[key] = (now_mono + ttl, payload)
 
 
 async def consume_oidc_state(state: str) -> dict[str, str] | None:
     """Atomically consume a single-use OIDC state entry."""
+    return await _consume_payload("state", state)
+
+
+async def consume_oidc_challenge(challenge: str) -> dict[str, str] | None:
+    return await _consume_payload("mfa", challenge)
+
+
+async def _consume_payload(namespace: str, state: str) -> dict[str, str] | None:
     if not state or len(state) > 256:
         return None
+    key = f"opendrp:oidc:{namespace}:{state}"
     try:
         import redis.asyncio as aioredis
 
         redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
         try:
-            key = f"opendrp:oidc:state:{state}"
-            if hasattr(redis, "getdel"):
-                raw = await redis.getdel(key)
-            else:
-                raw = await redis.get(key)
-                await redis.delete(key)
+            raw = await redis.getdel(key)
             if raw:
                 parsed = json.loads(raw)
                 return parsed if isinstance(parsed, dict) else None
@@ -108,7 +134,7 @@ async def consume_oidc_state(state: str) -> dict[str, str] | None:
     except Exception:
         pass
 
-    entry = _LOCAL_STATE_STORE.pop(state, None)
+    entry = _LOCAL_STATE_STORE.pop(key, None)
     if entry is None:
         return None
     expires_at, payload = entry
@@ -118,11 +144,11 @@ async def consume_oidc_state(state: str) -> dict[str, str] | None:
 
 
 async def discover_oidc_metadata(issuer_url: str | None = None) -> dict[str, Any]:
-    issuer = (issuer_url or settings.OIDC_ISSUER_URL or "").strip().rstrip("/")
+    issuer = (issuer_url or settings.OIDC_ISSUER_URL or "").strip()
     if not issuer:
         raise ValueError("OIDC_ISSUER_URL is not configured")
     discovery_url, addresses = await _validate_outbound_url_async(
-        f"{issuer}/.well-known/openid-configuration"
+        f"{issuer.rstrip('/')}/.well-known/openid-configuration"
     )
     pinned_url, extra_headers, extensions = build_pinned_url(discovery_url, addresses)
     headers = {"Accept": "application/json", **extra_headers}
@@ -135,6 +161,8 @@ async def discover_oidc_metadata(issuer_url: str | None = None) -> dict[str, Any
         data = resp.json()
     if not isinstance(data, dict) or not data.get("authorization_endpoint") or not data.get("token_endpoint"):
         raise ValueError("Incomplete OIDC discovery metadata")
+    if data.get("issuer") != issuer:
+        raise ValueError("OIDC discovery issuer mismatch")
     return data
 
 
@@ -187,6 +215,8 @@ def resolve_oidc_role(claims: dict[str, Any]) -> UserRole:
     raw_groups = claims.get("groups") or claims.get("roles") or []
     if isinstance(raw_groups, str):
         raw_groups = [raw_groups]
+    if not isinstance(raw_groups, list):
+        raw_groups = []
     groups = {str(g).strip().lower() for g in raw_groups if str(g).strip()}
 
     precedence = {"admin": 3, "analyst": 2, "viewer": 1}
@@ -261,6 +291,9 @@ async def exchange_code_and_verify_id_token(
 ) -> dict[str, Any]:
     """Exchange authorization code with PKCE verifier and verify the OIDC ID token."""
     meta = metadata or await discover_oidc_metadata()
+    issuer = (settings.OIDC_ISSUER_URL or "").strip()
+    if not issuer or meta.get("issuer") != issuer:
+        raise ValueError("OIDC discovery issuer mismatch")
     token_url, token_addrs = await _validate_outbound_url_async(str(meta["token_endpoint"]))
     jwks_url, jwks_addrs = (
         await _validate_outbound_url_async(str(meta["jwks_uri"]))
@@ -327,8 +360,13 @@ async def exchange_code_and_verify_id_token(
         key=signing_key,
         algorithms=[alg],
         audience=settings.OIDC_CLIENT_ID.strip(),
-        issuer=str(meta.get("issuer") or settings.OIDC_ISSUER_URL.strip().rstrip("/")),
+        issuer=issuer,
+        options={"require": ["iss", "sub", "aud", "exp", "iat"]},
     )
+    audience = claims["aud"]
+    if (isinstance(audience, list) and len(audience) > 1 or "azp" in claims):
+        if claims.get("azp") != settings.OIDC_CLIENT_ID.strip():
+            raise ValueError("OIDC authorized party mismatch")
     if not secrets.compare_digest(str(claims.get("nonce") or ""), expected_nonce):
         raise ValueError("OIDC ID token nonce mismatch")
     return claims

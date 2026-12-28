@@ -197,8 +197,10 @@ async def test_oidc_rejects_unverified_email(client, monkeypatch, verified_claim
     monkeypatch.setattr(settings, "OIDC_CLIENT_ID", "opendrp-client")
     monkeypatch.setattr(settings, "OIDC_CLIENT_SECRET", "opendrp-secret")
 
+    monkeypatch.setattr(settings, "OIDC_REDIRECT_URI", "https://app.example.invalid/login")
     state_val = f"st-unverified-{verified_claim}"
-    await store_oidc_state(state_val, nonce="nn-unv", code_verifier="verif-1234567890")
+    await store_oidc_state(state_val, nonce="nn-unv", code_verifier="verif-1234567890",
+                           redirect_uri=settings.OIDC_REDIRECT_URI)
     claims = {
         "email": "unverified.sso@example.com",
         "name": "Unverified User",
@@ -348,12 +350,29 @@ async def test_auth_public_endpoints_rate_limits_and_oidc_role_sync(
     # OIDC role sync preserves sole active admin via LastActiveAdminError
     monkeypatch.setattr(settings, "OIDC_GROUP_ROLE_MAP", "secops-viewers:viewer")
     monkeypatch.setattr(settings, "OIDC_DEFAULT_ROLE", "viewer")
-    await store_oidc_state("st-admin-sync", nonce="nn-adm", code_verifier="verif-adm")
+    # These existing accounts have been explicitly linked by a trusted operator.
+    from app.models.identity import IdentityLink
+    from app.models.installation_license import InstallationLicense
+    from app.services.identity import provider_key
+
+    monkeypatch.setattr(settings, "OIDC_REDIRECT_URI", "https://app.example.invalid/login")
+    now = datetime.now(timezone.utc)
+    installation = await db_session.get(InstallationLicense, 1)
+    for account, external in ((test_admin, "admin-subject"), (test_viewer, "viewer-subject")):
+        db_session.add(IdentityLink(installation_id=uuid.UUID(installation.deployment_id),
+            user_id=account.id, issuer=settings.OIDC_ISSUER_URL, subject=external,
+            provider_key=provider_key(settings.OIDC_ISSUER_URL, settings.OIDC_CLIENT_ID),
+            state="approved", created_at=now))
+    await db_session.commit()
+    await store_oidc_state("st-admin-sync", nonce="nn-adm", code_verifier="verif-adm",
+                           redirect_uri=settings.OIDC_REDIRECT_URI)
     with patch(
         "app.services.oidc_service.exchange_code_and_verify_id_token",
         AsyncMock(
             return_value={
                 "email": test_admin.email,
+                "iss": settings.OIDC_ISSUER_URL, "sub": "admin-subject", "aud": settings.OIDC_CLIENT_ID,
+                "iat": int(now.timestamp()), "exp": int((now + timedelta(minutes=5)).timestamp()),
                 "email_verified": True,
                 "name": "Admin",
                 "groups": ["secops-viewers"],
@@ -370,12 +389,15 @@ async def test_auth_public_endpoints_rate_limits_and_oidc_role_sync(
 
     # OIDC role sync promotes an existing viewer when group mapping matches
     monkeypatch.setattr(settings, "OIDC_GROUP_ROLE_MAP", "secops-analysts:analyst")
-    await store_oidc_state("st-viewer-sync", nonce="nn-vw", code_verifier="verif-vw")
+    await store_oidc_state("st-viewer-sync", nonce="nn-vw", code_verifier="verif-vw",
+                           redirect_uri=settings.OIDC_REDIRECT_URI)
     with patch(
         "app.services.oidc_service.exchange_code_and_verify_id_token",
         AsyncMock(
             return_value={
                 "email": test_viewer.email,
+                "iss": settings.OIDC_ISSUER_URL, "sub": "viewer-subject", "aud": settings.OIDC_CLIENT_ID,
+                "iat": int(now.timestamp()), "exp": int((now + timedelta(minutes=5)).timestamp()),
                 "email_verified": True,
                 "name": "Viewer",
                 "groups": ["secops-analysts"],

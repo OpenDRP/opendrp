@@ -49,9 +49,11 @@ def complete(limit, paths):
     )
 
 
-def base_rows(subject, at):
+def base_rows(subject, at, *, extra_groups=None):
     members = select(Member.group_id).join(Group, Group.id == Member.group_id).where(
         Member.user_id == subject, Group.is_active.is_(True))
+    if extra_groups is not None:
+        members = members.union(extra_groups)
     return (select(Permission.action, AssetLink.asset_id).select_from(Assignment)
             .join(Role, Role.id == Assignment.role_id)
             .join(Permission, Permission.role_id == Role.id)
@@ -212,6 +214,9 @@ async def reconcile(db, actor_id, *, removed=None, retired=None, disabled=frozen
 
 
 async def disable_dependencies(db, actor_id, users):
+    from app.services.identity import suspend_links_for_users
+
+    await suspend_links_for_users(db, actor_id, {u.id for u in users})
     ids = {u.id for u in users if u.access_mode == "managed"}
     if not ids:
         return
