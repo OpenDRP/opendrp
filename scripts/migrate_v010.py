@@ -38,6 +38,8 @@ EAM_TABLES = {
     "eam_report_assets",
     "eam_report_recipients",
     "eam_report_files",
+    "eam_reviews",
+    "eam_review_decisions",
 }
 POSTGRES = "postgres:17-alpine"
 LIMIT = 512 * 1024**2
