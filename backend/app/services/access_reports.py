@@ -35,6 +35,7 @@ from app.models.token import RefreshTokenFamily
 from app.models.user import User, UserRole
 from app.schemas.report import EXECUTIVE_SECTIONS
 from app.services import access_report_data as data
+from app.services import delegation_sources as edges
 from app.services.access_lifecycle import _grants, authorized_collection, authorized_use, grant_rows
 from app.services.access_management import _entitled
 from app.services.access_policy import event_context, record_denial
@@ -415,9 +416,12 @@ class Archive:
             row = await self.license.row(lock=True)
             context = AccessContext(UUID(row.deployment_id), policy.revision, await _entitled(self.license))
             _require(admin or context.feature_available)
+            deadlines: set = set()
+            db.info["access_deadlines"] = deadlines
             yield admin, context
             await self._audit(user.id, rid, operation, context.revision)
             _require(_session(binding) and (admin or await _entitled(self.license)))
+            _require(not deadlines or edges.now() < min(deadlines))
             await db.commit()
         except HTTPException:
             await db.rollback()
@@ -429,6 +433,9 @@ class Archive:
         except BaseException:
             await db.rollback()
             raise
+
+        finally:
+            db.info.pop("access_deadlines", None)
 
     async def _visible(self, rid: UUID, uid: UUID, admin: bool, context: AccessContext) -> _Stored:
         stored = await self._load(rid)

@@ -79,6 +79,7 @@ class Grant:
     revision: int
     action: Action
     asset_ids: frozenset[UUID]
+    delegated: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,10 @@ _REQUIREMENTS: Mapping[Action, frozenset[Action]] = {
 }
 
 
+DELEGABLE = frozenset({Action.ASSETS_READ, Action.FINDINGS_READ, Action.FINDINGS_TRIAGE,
+                        Action.DASHBOARD_READ})
+
+
 def action_requirements(action: Action) -> frozenset[Action]:
     """Return the reviewed transitive data-action prerequisites."""
     return _REQUIREMENTS[action]
@@ -208,6 +213,7 @@ def decide_scoped(
         return Decision(False, Reason.FEATURE_UNAVAILABLE)
 
     by_action: dict[Action, set[UUID]] = {}
+    independent: dict[Action, set[UUID]] = {}
     for grant in grants:
         if (
             grant.subject_id == subject.id
@@ -215,13 +221,19 @@ def decide_scoped(
             and grant.revision == context.revision
             and isinstance(grant.action, Action)
         ):
-            by_action.setdefault(grant.action, set()).update(grant.asset_ids)
+            if not grant.delegated:
+                independent.setdefault(grant.action, set()).update(grant.asset_ids)
+            if not grant.delegated or grant.action in DELEGABLE:
+                by_action.setdefault(grant.action, set()).update(grant.asset_ids)
 
     required = {action, *additional}
     for item in tuple(required):
         required.update(action_requirements(item))
+    if not required <= DELEGABLE:
+        by_action = independent
     allowed = set.intersection(*(by_action.get(item, set()) for item in required))
     if not allowed:
         return Decision(False, Reason.NO_SCOPE)
-    sensitive = allowed & by_action.get(Action.SENSITIVE_READ, set())
+    sensitive = allowed.intersection(independent.get(Action.SENSITIVE_READ, set()),
+                                     *(independent.get(item, set()) for item in required))
     return Decision(True, Reason.ALLOWED, DataFilter(frozenset(allowed), frozenset(sensitive)))

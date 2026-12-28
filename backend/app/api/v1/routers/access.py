@@ -15,6 +15,10 @@ from app.core.config import settings
 from app.core.exceptions import ForbiddenException
 from app.licensing.verifier import LicenseError
 from app.models.user import User
+from app.schemas import delegation as dto
+from app.services.delegation import Delegation
+from app.services.access_reviews import Reviews
+from app.schemas.access_reviews import ReviewApply, ReviewPreview
 from app.schemas.access import ApplyRequest, PreviewRequest
 from app.services import access_portal as portal
 from app.services.access_data import Page, Query as DataQuery, ScopedData, Triage
@@ -195,3 +199,65 @@ def attach_access(app: FastAPI, producer: Celery) -> None:
     app.state.access_queue = producer
     app.include_router(router)
     app.openapi_schema = None
+
+
+@router.get("/delegation/limits")
+async def limits(db: DB, binding: Binding, actor: Admin, offset: int = Query(0, ge=0, le=100000),
+                 history: bool = False) -> dict:
+    return await Delegation(db, binding).listing("history" if history else "limits", offset=offset)
+
+
+@router.get("/delegation/me")
+async def own_limits(db: DB, binding: Binding, offset: int = Query(0, ge=0, le=100000)) -> dict:
+    return await Delegation(db, binding).listing("me", offset=offset)
+
+
+@router.get("/delegation/candidates")
+async def eligible(db: DB, binding: Binding, limit_id: UUID, offset: int = Query(0, ge=0, le=1000)) -> dict:
+    return await Delegation(db, binding).listing("candidates", limit_id=limit_id, offset=offset)
+
+
+@router.get("/delegation/issued")
+async def issued(db: DB, binding: Binding, offset: int = Query(0, ge=0, le=100000)) -> dict:
+    return await Delegation(db, binding).listing("issued", offset=offset)
+
+
+@router.post("/delegation/limits/preview")
+async def preview_limit(db: DB, binding: Binding, actor: Admin, body: dto.Preview) -> dict:
+    return await Delegation(db, binding).decide(body, local=True)
+
+
+@router.post("/delegation/limits/apply")
+async def apply_limit(db: DB, binding: Binding, actor: Admin, body: dto.Apply) -> dict:
+    return await Delegation(db, binding).decide(body, local=True)
+
+
+@router.post("/delegation/grants/preview")
+async def preview_grant(db: DB, binding: Binding, body: dto.Preview) -> dict:
+    return await Delegation(db, binding).decide(body, local=False)
+
+
+@router.post("/delegation/grants/apply")
+async def apply_grant(db: DB, binding: Binding, body: dto.Apply) -> dict:
+    return await Delegation(db, binding).decide(body, local=False)
+
+
+@router.get("/reviews")
+async def reviews(db: DB, binding: Binding, actor: Admin, offset: int = Query(0, ge=0, le=100000)) -> dict:
+    return await Reviews(db, binding).listing(offset)
+
+
+@router.get("/reviews/options")
+async def review_options(db: DB, binding: Binding, actor: Admin, kind: Literal["assignment", "grant", "limit"],
+                         offset: int = Query(0, ge=0, le=100000)) -> dict:
+    return await Reviews(db, binding).options(kind, offset)
+
+
+@router.post("/reviews/preview")
+async def review_preview(db: DB, binding: Binding, actor: Admin, body: ReviewPreview) -> dict:
+    return await Reviews(db, binding).decide(body)
+
+
+@router.post("/reviews/apply")
+async def review_apply(db: DB, binding: Binding, actor: Admin, body: ReviewApply) -> dict:
+    return await Reviews(db, binding).decide(body)

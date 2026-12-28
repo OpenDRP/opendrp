@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useAuthStore } from "@/store/auth";
 import type { AccessClient, OwnAccess } from "@/types/access";
 
@@ -34,6 +35,7 @@ export function AccessProvider({ client, children }: { client?: AccessClient; ch
 
 function BoundProvider({ client, subject, children }: { client: AccessClient; subject: string; children: ReactNode }) {
   const [profile, setProfile] = useState<OwnAccess>();
+  const [suspended, setSuspended] = useState(false);
   const [failed, setFailed] = useState(false);
   const operation = useRef<AbortController>();
   const refresh = useCallback(() => {
@@ -56,17 +58,44 @@ function BoundProvider({ client, subject, children }: { client: AccessClient; su
     refresh();
     const interval = window.setInterval(refresh, 10_000);
     window.addEventListener("focus", refresh);
-    window.addEventListener("pageshow", refresh);
+    // A frozen tab can outlive the session. Remove private UI before the
+    // browser takes its history snapshot and hydrate from the current cookie.
+    const hide = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      operation.current?.abort();
+      flushSync(() => {
+        setSuspended(true);
+        setProfile(undefined);
+      });
+    };
+    const show = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+      else refresh();
+    };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
-      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
       operation.current?.abort();
     };
   }, [refresh]);
+  useEffect(() => {
+    if (!profile?.next_change || !profile.server_time) return;
+    const ms = Date.parse(profile.next_change) - Date.parse(profile.server_time);
+    if (!Number.isFinite(ms)) return;
+    const timeout = window.setTimeout(() => {
+      setProfile(undefined);
+      refresh();
+    }, Math.max(1, Math.min(ms, 2_000_000_000)));
+    return () => window.clearTimeout(timeout);
+  }, [profile, refresh]);
+  if (suspended) return null;
   const value: State = profile ? { kind: "ready", profile, client, refresh } : { kind: failed ? "unavailable" : "loading" };
   const key = profile ? JSON.stringify([profile.subject, profile.installation, profile.revision, profile.mode,
-    profile.administrator, profile.license, profile.grace_end, profile.assigned, profile.actions, profile.scopes]) : value.kind;
+    profile.administrator, profile.license, profile.grace_end, profile.next_change, profile.may_delegate, profile.assigned, profile.actions, profile.scopes]) : value.kind;
   return <AccessContext.Provider value={value}><ContextContent key={key}>{children}</ContextContent></AccessContext.Provider>;
 }
 

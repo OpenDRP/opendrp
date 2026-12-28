@@ -13,7 +13,9 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access import AccessMode, Action, Subject, SubjectKind, action_requirements, decide_legacy
+from app.services import delegation_sources as edges
+from app.models.installation_license import InstallationLicense
+from app.core.access import DELEGABLE, AccessMode, Action, Subject, SubjectKind, action_requirements, decide_legacy
 from app.core.config import settings
 from app.core.exceptions import ConflictException, ForbiddenException, NotFoundException
 from app.core.mfa_policy import mfa_required_by_policy
@@ -62,13 +64,19 @@ async def _membership(db, left, right):
 
 
 def _granted_actions(sources):
+    independent = defaultdict(set)
     combined = defaultdict(set)
     for source in sources.values():
+        if source.get("state", "active") != "active":
+            continue
         for action, assets in source["actions"].items():
+            if not source.get("delegated"):
+                independent[Action(action)].update(assets)
             combined[Action(action)].update(assets)
     resolved = {}
     for action in Action:
-        assets = combined[action].intersection(*(combined[item] for item in action_requirements(action)))
+        pool = combined if action in DELEGABLE else independent
+        assets = pool[action].intersection(*(pool[item] for item in action_requirements(action)))
         if assets:
             resolved[action.value] = sorted(assets)
     return resolved
@@ -81,6 +89,7 @@ async def _snapshot(db):
     intersects every prerequisite on the very same asset. Retain all sources,
     including overlapping grants and grants with presently empty scopes.
     """
+    at = edges.now()
     users = {}
     for user_id, mode, role, active, password_pending, mfa_pending, totp in await db.execute(
         select(User.id, User.access_mode, User.role, User.is_active, User.must_change_password,
@@ -117,9 +126,26 @@ async def _snapshot(db):
                     or account["role"] == UserRole.admin.value):
                 continue
             account["sources"][str(grant.id)] = {
+                "version": grant.version,
+                "starts_at": edges.utc(grant.starts_at).isoformat() if grant.starts_at else None,
+                "ends_at": edges.utc(grant.ends_at).isoformat() if grant.ends_at else None,
+                "state": ("pending" if grant.starts_at and edges.utc(grant.starts_at) > at else
+                          "expired" if grant.ends_at and edges.utc(grant.ends_at) <= at else "active"),
                 "group": str(grant.user_group_id) if grant.user_group_id else None,
                 "role": str(grant.role_id), "scope": str(grant.asset_group_id),
                 "actions": {action: assets for action in sorted(role_actions[grant.role_id])},
+            }
+    installation = await db.scalar(select(InstallationLicense.deployment_id).where(InstallationLicense.id == 1))
+    if installation:
+        for issue, limit, _, paths in await edges.resolved(db, UUID(installation), at, scheduled=True):
+            target = users[issue.recipient_id]
+            target["sources"][str(issue.id)] = {
+                "group": str(limit.people_id), "role": str(limit.role_id), "scope": str(limit.scope_id),
+                "delegated": True, "limit": str(limit.id), "delegate": str(issue.delegate_id),
+                "paths": sorted(str(path.id) for path in paths), "version": issue.version,
+                "state": "pending" if edges.utc(issue.starts_at) > at else "active",
+                "starts_at": edges.utc(issue.starts_at).isoformat(), "ends_at": edges.utc(issue.ends_at).isoformat(),
+                "actions": {a: limit.snapshot["assets"] for a in limit.snapshot["actions"]},
             }
     for account in users.values():
         account["actions"] = _granted_actions(account["sources"])
@@ -200,9 +226,18 @@ class AccessManagement:
         before = await _snapshot(self.db)
         dependencies = await removal_dependencies(self.db, command) if isinstance(command, RemoveChange) else []
         expansion = False
+        cascade = {}
+        removing = isinstance(command, RemoveChange)
         if not dependencies:
+            if removing:
+                cascade = await edges.reconcile(
+                    self.db, actor_id, removed=command.id if command.target == "assignment" else None,
+                    retired=command.id if command.target != "assignment" else None,
+                )
             expansion = await mutate(self.db, command, actor_id)
             await self.db.flush()
+            if not removing:
+                cascade = await edges.reconcile(self.db, actor_id)
             after = await _snapshot(self.db)
         else:
             after = before
@@ -213,7 +248,7 @@ class AccessManagement:
         plan = {
             "revision": revision, "actor_id": str(actor_id),
             "command": command.model_dump(mode="json"), "requires_entitlement": expansion,
-            "dependencies": dependencies, "affected": affected,
+            "cascade": cascade, "dependencies": dependencies, "affected": affected,
             "impact": impact, "impact_policy": "revalidate_sessions_jobs_and_artifacts_before_use",
         }
         # Workload counts can change independently of policy. Bind all policy
@@ -268,9 +303,13 @@ class AccessManagement:
                     details["families_revoked"] = await revoke_refresh_families(
                         self.db, request.change.id, reason="access_mode_changed",
                     )
+                if request.change.kind == "assignment":
+                    details.update(recipient_id=plan["command"].get("user_id"),
+                                   recipient_group=plan["command"].get("user_group_id"),
+                                   starts_at=plan["command"].get("starts_at"), ends_at=plan["command"].get("ends_at"))
                 details.update(target_id=str(request.change.id), preview_digest=plan["preview_digest"],
                                requires_entitlement=plan["requires_entitlement"],
-                               affected_subjects=len(plan["affected"]))
+                               affected_subjects=len(plan["affected"]), cascade=plan["cascade"])
             return {"revision": revision, "preview_digest": plan["preview_digest"]}
         except HTTPException as exc:
             await self.db.rollback()
@@ -311,7 +350,8 @@ class AccessManagement:
                 assert isinstance(row, (AccessRole, AccessUserGroup, AccessAssetGroup, AccessAssignment))
                 item: dict = {"id": str(row.id), "is_active": row.is_active}
                 if isinstance(row, AccessAssignment):
-                    item.update(user_id=str(row.user_id) if row.user_id else None,
+                    item.update(starts_at=row.starts_at, ends_at=row.ends_at, version=row.version,
+                                revoked_at=row.revoked_at, user_id=str(row.user_id) if row.user_id else None,
                                 user_group_id=str(row.user_group_id) if row.user_group_id else None,
                                 role_id=str(row.role_id), asset_group_id=str(row.asset_group_id))
                 else:

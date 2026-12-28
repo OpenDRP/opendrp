@@ -1,3 +1,4 @@
+import { delegationHttp } from "@/lib/accessHttp";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as notifications from "@/components/ui/use-toast";
@@ -62,6 +63,15 @@ describe("isolated EAM experience — service response fixtures",()=>{
     fireEvent.click(screen.getByLabelText("Include permitted sensitive fields"));
     await waitFor(()=>expect(port.page).toHaveBeenLastCalledWith(expect.objectContaining({sensitive:true}),expect.any(AbortSignal)));
     expect(localStorage.getItem("North.example")).toBeNull();
+  });
+  it("unmounts private views before a browser history snapshot", async () => {
+    const {port} = fixture();
+    mount(port);
+    expect(await screen.findByText("North.example")).toBeVisible();
+    act(() => { window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true})); });
+    expect(screen.queryByText("North.example")).toBeNull();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(screen.queryByText("North.example")).toBeNull();
   });
   it("discards an old response across a new user and a policy revision",async()=>{
     const f=fixture();let finish:(page:ScopedPage)=>void=()=>{};
@@ -267,5 +277,104 @@ describe("isolated EAM experience — service response fixtures",()=>{
     mount(port);
     expect(await screen.findByText("Context unavailable")).toBeVisible();
     expect(port.page).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("Temporary access in the isolated composition",()=>{
+  beforeEach(()=>{useAuthStore.getState().clearAuth();signIn();});
+  it("clears the scoped page on a time boundary even without a new policy revision",async()=>{
+    const {port,setProfile}=fixture({...scope,next_change:"2027-01-01T09:00:01Z",server_time:"2027-01-01T09:00:00Z"});
+    vi.useFakeTimers();
+    try{
+      mount(port);
+      await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+      expect(screen.getByText("North.example")).toBeVisible();
+      setProfile({...scope,assigned:false,actions:[],scopes:[]});
+      await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
+      expect(screen.queryByText("North.example")).toBeNull();
+      expect(screen.getByText(/No access has been assigned/)).toBeVisible();
+    }finally{vi.useRealTimers();}
+  });
+  it("drops the delegate editor and candidate list when a new server decision removes authority",async()=>{
+    const {port,setProfile}=fixture({...scope,may_delegate:true});
+    const list=vi.spyOn(delegationHttp,"list").mockImplementation(async path=>({
+      revision:1,has_more:false,items:path==="me"?[{
+        id:"limit",role:"Shift",area:"Elm",actions:["assets.read"],max_seconds:600,usable:true,
+        starts_at:"2027-01-01T08:00:00Z",ends_at:"2027-01-01T12:00:00Z"
+      }]:path.startsWith("candidates")?[{label:"Shift employee",id:"recipient"}]:[],
+    }));
+    try{
+      mount(port);
+      fireEvent.click(await screen.findByRole("button",{name:"Delegate access"}));
+      fireEvent.change(await screen.findByLabelText(/Approved limit/),{target:{value:"limit"}});
+      expect(await screen.findByText("Shift employee")).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText("Start when confirmed"));
+      expect(screen.queryByLabelText("Start (UTC)")).toBeNull();
+      setProfile({...scope,revision:2});
+      updateContext();
+      await waitFor(()=>expect(screen.queryByText("Shift employee")).toBeNull());
+      expect(screen.queryByText("Delegate access")).toBeNull();
+    }finally{list.mockRestore();}
+  });
+});
+
+
+describe("Delegation confirmation boundaries",()=>{
+  const from="2027-01-01T08:00:00Z",to="2027-01-01T12:00:00Z";
+  const limit={id:"limit",version:1,role:"Shift",area:"Elm",actions:["assets.read"],max_seconds:600,usable:true,
+    delegate_id:member.id,people_id:"people",starts_at:from,ends_at:to,closed:false};
+  const issued={id:"grant",limit_id:"limit",recipient_id:"other",version:2,starts_at:from,ends_at:to,state:"active"};
+  function mockLists(){
+    return vi.spyOn(delegationHttp,"list").mockImplementation(async path=>({
+      revision:1,has_more:false,items:path==="limits"?[limit,{...limit,id:"closed",closed:true},{...limit,id:"future",usable:false}]
+        :path==="history"||path==="issued"?[issued,{...issued,id:"done",state:"expired"}]:[limit],
+    }));
+  }
+  beforeEach(()=>useAuthStore.getState().clearAuth());
+  it("shows remaining sources and does not post an earlier confirmation after conflict",async()=>{
+    signIn(admin);
+    const {port}=fixture({...scope,subject:admin.id,mode:"legacy",administrator:true});
+    vi.mocked(port.choices).mockResolvedValue({assets:[],users:[{id:member.id,label:"Shift lead"}],convertible:[],may_enroll:true});
+    const lists=mockLists();
+    const preview=vi.spyOn(delegationHttp,"preview").mockResolvedValue({
+      revision:1,change:{kind:"withdraw"},target_id:"limit",valid_until:to,preview_digest:"x",
+      effect:{terminated:["grant"],affected:{other:{before:configured,after:configured,added:{},lost:configured.actions,
+        global_lost:[],global_added:[]}},remaining:{accounts:[]}},
+    });
+    const apply=vi.spyOn(delegationHttp,"apply").mockRejectedValue({response:{status:409}});
+    try{
+      mount(port,"/access-management",true);
+      fireEvent.click(await screen.findByRole("button",{name:"Delegation limits"}));
+      const buttons=await screen.findAllByRole("button",{name:"Withdraw limit"});
+      expect(buttons).toHaveLength(2);
+      expect(screen.getAllByRole("button",{name:"Revoke grant"})).toHaveLength(1);
+      fireEvent.click(buttons[0]);
+      expect(await screen.findByText(/Remaining sources · north|Remaining sources · None/)).toBeVisible();
+      expect(screen.getByText(/Lost permissions · assets.read/)).toBeVisible();
+      fireEvent.click(screen.getByRole("button",{name:"Confirm decision"}));
+      expect(await screen.findByText(/Access or data changed/)).toBeVisible();
+      expect(screen.queryByText("Confirm decision")).toBeNull();
+      expect(apply).toHaveBeenCalledTimes(1);
+    }finally{lists.mockRestore();preview.mockRestore();apply.mockRestore();}
+  });
+  it("previews only the selected grant and lets the delegate cancel without applying",async()=>{
+    signIn();
+    const {port}=fixture({...scope,may_delegate:true});
+    const lists=mockLists();
+    const preview=vi.spyOn(delegationHttp,"preview").mockResolvedValue({
+      revision:1,change:{kind:"revoke"},target_id:"grant",valid_until:to,preview_digest:"x",effect:{},
+    });
+    const apply=vi.spyOn(delegationHttp,"apply");
+    try{
+      mount(port);
+      fireEvent.click(await screen.findByRole("button",{name:"Delegate access"}));
+      fireEvent.click(await screen.findByRole("button",{name:"Revoke grant"}));
+      expect(await screen.findByText("Confirm revoke")).toHaveFocus();
+      expect(preview).toHaveBeenCalledWith(false,{revision:1,change:{kind:"revoke",target_id:"grant",version:2,reason:"access_removed"}},expect.any(AbortSignal));
+      fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+      expect(screen.queryByText("Confirm decision")).toBeNull();
+      expect(apply).not.toHaveBeenCalled();
+    }finally{lists.mockRestore();preview.mockRestore();apply.mockRestore();}
   });
 });

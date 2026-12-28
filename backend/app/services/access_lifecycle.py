@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, select, text
+from sqlalchemy import Select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,10 +19,8 @@ from app.core.exceptions import ConflictException, ForbiddenException, NotFoundE
 from app.core.mfa_policy import mfa_required_by_policy
 from app.licensing.service import LicenseService
 from app.licensing.verifier import LicenseError
-from app.models.access import (
-    AccessAssetGroup, AccessAssetGroupMember, AccessAssignment, AccessPolicy, AccessRole,
-    AccessRoleAction, AccessUserGroup, AccessUserGroupMember,
-)
+from app.models.access import AccessAssignment, AccessPolicy
+from app.services import delegation_sources as sources
 from app.models.user import User
 from app.services.access_management import _entitled
 from app.services.access_policy import event_context, record_denial, refusal_reason
@@ -39,35 +37,30 @@ class AuthorizedUse:
 
 def grant_rows(subject_id: UUID) -> Select[str, UUID]:
     """One source for effective actions and the groups contributing them."""
-    groups = (
-        select(AccessUserGroupMember.group_id)
-        .join(AccessUserGroup, AccessUserGroup.id == AccessUserGroupMember.group_id)
-        .where(AccessUserGroupMember.user_id == subject_id, AccessUserGroup.is_active.is_(True))
-    )
-    return (
-        select(AccessRoleAction.action, AccessAssetGroupMember.asset_id)
-        .select_from(AccessAssignment)
-        .join(AccessRole, AccessRole.id == AccessAssignment.role_id)
-        .join(AccessRoleAction, AccessRoleAction.role_id == AccessRole.id)
-        .join(AccessAssetGroup, AccessAssetGroup.id == AccessAssignment.asset_group_id)
-        .join(AccessAssetGroupMember, AccessAssetGroupMember.group_id == AccessAssetGroup.id)
-        .where(
-            AccessAssignment.is_active.is_(True), AccessRole.is_active.is_(True),
-            AccessAssetGroup.is_active.is_(True),
-            (AccessAssignment.user_id == subject_id) | AccessAssignment.user_group_id.in_(groups),
-        )
-    )
+    return sources.base_rows(subject_id, sources.now())
 
 
-async def _grants(db: AsyncSession, subject_id: UUID, context: AccessContext) -> list[Grant]:
-    rows = await db.execute(grant_rows(subject_id))
+async def _grants(db: AsyncSession, subject_id: UUID, context: AccessContext, *, deadlines=None, at=None) -> list[Grant]:
+    if deadlines is None:
+        deadlines = db.info.get("access_deadlines")
+    at = at or sources.now()
+    rows = await db.execute(sources.base_rows(subject_id, at).add_columns(AccessAssignment.ends_at))
     actions: dict[Action, set[UUID]] = defaultdict(set)
-    for action, asset_id in rows:
+    for action, asset_id, end in rows:
+        if not isinstance(asset_id, UUID):
+            raise HTTPException(503, "access_policy_unavailable")
         actions[Action(action)].add(asset_id)
-    return [
-        Grant(subject_id, context.installation_id, context.revision, action, frozenset(assets))
-        for action, assets in actions.items()
-    ]
+        if end and deadlines is not None:
+            deadlines.add(sources.utc(end))
+    result = [Grant(subject_id, context.installation_id, context.revision, action, frozenset(assets))
+              for action, assets in actions.items()]
+    for issue, limit, _, paths in await sources.resolved(db, context.installation_id, at, subject_id):
+        if deadlines is not None:
+            deadlines.add(sources.utc(issue.ends_at))
+        assets = frozenset(UUID(v) for v in limit.snapshot["assets"])
+        result.extend(Grant(subject_id, context.installation_id, context.revision, Action(action), assets,
+                            delegated=True) for action in limit.snapshot["actions"])
+    return result
 
 
 @asynccontextmanager
@@ -149,7 +142,9 @@ async def _transaction(
                           installation_id=context.installation_id)
         if not context.feature_available:
             raise ForbiddenException("access_entitlement_required")
-        grants = await _grants(db, user.id, context)
+        deadlines: set = set()
+        db.info["access_deadlines"] = deadlines
+        grants = await _grants(db, user.id, context, deadlines=deadlines)
         decision = decide_scoped(subject, context, action, grants, additional=additional)
         scope = decision.data_filter
         if not decision.allowed or scope is None:
@@ -173,6 +168,8 @@ async def _transaction(
         )
         if not await live_session(db, user, binding) or not await _entitled(license_service):
             raise ForbiddenException("access_no_longer_available")
+        if deadlines and sources.now() >= min(deadlines):
+            raise ForbiddenException("access_period_elapsed")
         await db.commit()
     except HTTPException as exc:
         await db.rollback()
@@ -186,3 +183,5 @@ async def _transaction(
     except BaseException:
         await db.rollback()
         raise
+    finally:
+        db.info.pop("access_deadlines", None)

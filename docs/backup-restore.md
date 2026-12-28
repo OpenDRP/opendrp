@@ -250,3 +250,36 @@ Time the complete rehearsal, including retrieval of the off-site copy.
 
 If step 5 fails, the drill has done its job: a backup that does not restore is a
 discovery worth making quarterly rather than during an outage.
+
+### Temporary grants in the isolated application
+
+Stop writes, API processes, workers, retries and schedules. Record the UTC
+snapshot time, installation identity, policy revision, version of the
+application and archive checksums. Restore the database and shared files
+into empty isolated storage. Keep ingress and delivery closed. Discard
+stale sessions and broker state. Verify all delegation limits, candidate
+IDs, source versions, retired paths, individual grants, receipts and audit
+records. Compare the database against separately verified records of any
+later revocations, removals, disabled accounts or subscription changes.
+A snapshot cannot attest to events after its creation.
+
+Maintain quarantine whenever records are incomplete. A responsible local
+administrator must resolve uncertain access before reopening. Replay
+confirmed reductions using current previews. Check effective access at
+the current UTC time, including overlapping independent sources, restricted
+PDFs and the recovery account. Start only matching workers on a fresh
+broker. Recheck each pending job by ID and verify cancellation or completion
+before allowing delivery. Never load old executables against this schema.
+
+### Reconciling access reviews
+
+Preserve snapshots, decisions, receipts, the policy revision and mandatory
+audit records together with grants and the report archive. Restore into a
+closed installation. Verify installation identity and reviewer eligibility.
+Compare the recorded target IDs, versions and applied decisions with trusted
+records of later revocations. Invalidate restored sessions and keep workers,
+delivery and user traffic stopped during reconciliation. Recheck any pending
+reviews against current authorization and time. Reapply verified reductions
+through a fresh preview, including dependent grants. A backup alone cannot
+prove which decisions occurred later. If evidence is missing, keep access
+restricted until a responsible local administrator resolves the gap.

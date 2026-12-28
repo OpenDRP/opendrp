@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ReviewsPanel } from "@/components/Access/ReviewsPanel";
+import { DelegationPanel, PeriodFields } from "@/components/Access/DelegationPanel";
 import { toast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -129,6 +131,8 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
     {error && <div className="rounded-md border border-destructive/40 p-3 text-sm" role="alert">{error} <Button size="sm" variant="outline" onClick={() => { setPreview(undefined); setEffective(undefined); setError(""); setReload(n => n + 1); refresh(); }}>Refresh</Button></div>}
     {message && <p role="status">{message}</p>}
     {!lists || !choices ? <p role="status">Loading access policy…</p> : <>
+      {choices.may_enroll && <ReviewsPanel revision={revision} refresh={refresh}/>}
+      {choices.may_enroll && <DelegationPanel revision={revision} admin={{lists, choices, entitled}}/>}
       {choices.remaining && <Enrollment key={revision} revision={revision} choices={choices} client={client} refresh={refresh} entitled={entitled}/>}
       <div className="flex flex-wrap gap-2" aria-label="Access sections">{kinds.map(k => <Button key={k} variant={k === kind ? "default" : "outline"} aria-pressed={k === kind} disabled={busy} onClick={() => { setKind(k); setEditing(undefined); setPreview(undefined); setDraft(undefined); setEffective(undefined); }}>{names[k]}</Button>)}</div>
       <div className="grid gap-4 xl:grid-cols-2">
@@ -137,6 +141,7 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
           {lists[kind].map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
             <div className="min-w-0 break-all text-sm"><div className="font-medium">{"name" in item ? item.name : labelOf(item.role_id, lists.role) + " · " + labelOf(item.asset_group_id, lists.asset_group)}</div>
               {"user_id" in item && <div className="text-muted-foreground">{item.user_id ? labelOf(item.user_id, choices.users) : labelOf(item.user_group_id ?? "", lists.user_group)}</div>}
+              {"starts_at" in item && item.starts_at && <div>{item.starts_at} – {item.ends_at}</div>}
               <div className="text-muted-foreground">{item.is_active ? "Active" : "Inactive"}</div>
             </div>
             <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={busy} onClick={() => {setEditing(item);setPreview(undefined);setDraft(undefined);}}>Replace</Button><Button variant="outline" size="sm" disabled={busy} onClick={() => void inspect({ kind: "remove", target: kind, id: item.id })}>{kind === "assignment" ? "Revoke" : "Remove"}</Button></div>
@@ -159,6 +164,9 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
     {preview && <Card><CardHeader><h2 ref={previewHeading} tabIndex={-1} className="font-semibold">Review change</h2></CardHeader><CardContent className="space-y-3">
       <p className="text-sm">Revision {preview.revision}. Review the server-calculated effect before confirming.</p>
       <Proposal change={preview.command} choices={choices} lists={lists}/>
+      {Object.entries(preview.cascade??{}).map(([id, loss])=><p key={id} className="break-all">
+        Limit {id} · {loss.paths.length} removed paths · {loss.excluded.length} excluded employees · {loss.terminated.length} grants end
+      </p>)}
       {preview.dependencies.length > 0 && <p role="alert" className="break-all">Remove dependent assignments first: {preview.dependencies.join(", ")}</p>}
       {preview.requires_entitlement && !preview.entitlement_available && <p role="alert">The requested expansion is unavailable under the current subscription.</p>}
       {!Object.keys(preview.affected).length && <p>No effective staff permissions change.</p>}
@@ -240,7 +248,7 @@ function ActionRows({actions}: {actions: ActionsByAsset}) {
   return rows.length ? <ul className="list-disc pl-5 text-sm break-all">{rows.map(([action, ids]) => <li key={action}>{action}: {ids.join(", ") || "Empty scope"}</li>)}</ul> : <p className="text-sm text-muted-foreground">None</p>;
 }
 function SourceRows({account}: {account: Configured}) {
-  return <ul className="text-sm space-y-1 break-all">{Object.entries(account.sources).map(([id, source]) => <li key={id}>Assignment {id} · {source.group ? "Group " + source.group : "Direct"} · Scope {source.scope}<ActionRows actions={source.actions}/></li>)}</ul>;
+  return <ul className="text-sm space-y-1 break-all">{Object.entries(account.sources).map(([id, source]) => <li key={id}>Assignment {id} · {source.delegated ? "Delegated" : "Independent"} {source.state} {source.ends_at} · {source.group ? "Group " + source.group : "Direct"} · Scope {source.scope}<ActionRows actions={source.actions}/></li>)}</ul>;
 }
 
 function CreateForm({kind, choices, lists, catalog, onPreview, busy, existing}: {existing?: NamedObject | Assignment; kind: ObjectKind; choices: AccessChoices; lists: Lists; catalog: {action: AccessAction; requires: AccessAction[]}[]; onPreview: (change: AccessChange) => Promise<void>; busy: boolean}) {
@@ -253,13 +261,16 @@ function CreateForm({kind, choices, lists, catalog, onPreview, busy, existing}: 
   const [scope,setScope] = useState(existing&&"asset_group_id" in existing?existing.asset_group_id:"");
   const [subject,setSubject] = useState(existing&&"user_id" in existing?(existing.user_id??existing.user_group_id??""):"");
   const [group,setGroup] = useState(!!(existing&&"user_group_id" in existing&&existing.user_group_id));
-  function submit(e: FormEvent) {
+  const [temporary,setTemporary] = useState(false);
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if(existing&&kind!=="assignment"&&!replaceConfirmed)return;
     const id = existing?.id??crypto.randomUUID();
     if (kind === "assignment") {
       if (!role || !scope || !subject) return;
-      void onPreview({kind,id,create:!existing,is_active:active,role_id:role,asset_group_id:scope,user_id:group?null:subject,user_group_id:group?subject:null});
+      const fields = new FormData(e.currentTarget);
+      const period = temporary ? {starts_at: fields.get("from")+"Z", ends_at: fields.get("to")+"Z", basis: String(fields.get("basis"))} : {};
+      void onPreview({...period,kind,id,create:!existing,is_active:active,role_id:role,asset_group_id:scope,user_id:group?null:subject,user_group_id:group?subject:null});
       return;
     }
     const base = {id,create:!existing,is_active:active,name:name.trim(),description:existing&&"description" in existing?existing.description:null};
@@ -268,6 +279,8 @@ function CreateForm({kind, choices, lists, catalog, onPreview, busy, existing}: 
   }
   return <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3">
     {kind === "assignment" ? <>
+      {!existing && <label className="flex gap-2 text-sm"><input type="checkbox" checked={temporary} onChange={e=>setTemporary(e.target.checked)}/> Temporary assignment</label>}
+      {temporary && <PeriodFields/>}
       <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={group} onChange={e => {setGroup(e.target.checked);setSubject("");}}/> Assign to a user group</label>
       <label className="block text-sm">Recipient<select required className={field} value={subject} onChange={e => setSubject(e.target.value)}><option value="">Select recipient</option>{(group ? lists.user_group.filter(i => i.is_active) : choices.users).map(i => <option key={i.id} value={i.id}>{labelOf(i.id,group?lists.user_group:choices.users)}</option>)}</select></label>
       <label className="block text-sm">Role<select required className={field} value={role} onChange={e => setRole(e.target.value)}><option value="">Select role</option>{lists.role.filter(i => i.is_active).map(i => <option key={i.id} value={i.id}>{labelOf(i.id,lists.role)}</option>)}</select></label>

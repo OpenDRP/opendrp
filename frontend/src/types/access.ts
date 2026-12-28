@@ -19,6 +19,9 @@ export interface OwnAccess {
   /** A safe server projection of current capabilities, including empty scopes. */
   actions: AccessAction[];
   assigned: boolean;
+  may_delegate?: boolean;
+  next_change?: string | null;
+  server_time?: string | null;
   scopes: { id: string; label: string }[];
 }
 export type Choice = { id: string; label: string };
@@ -32,7 +35,7 @@ export type AccessChoices = {
 };
 export type Named = { id: string; create: boolean; name: string; description: string | null; is_active: boolean };
 export type NamedObject = { actions?: AccessAction[]; members?: string[]; id: string; name: string; description: string | null; is_active: boolean; version: number };
-export type Assignment = { id: string; user_id: string | null; user_group_id: string | null; role_id: string; asset_group_id: string; is_active: boolean };
+export type Assignment = { starts_at?: string | null; ends_at?: string | null; basis?: string | null; id: string; user_id: string | null; user_group_id: string | null; role_id: string; asset_group_id: string; is_active: boolean };
 export type AccessChange =
   | (Named & { kind: "role"; actions: AccessAction[] })
   | (Named & { kind: "user_group" | "asset_group"; members: string[] })
@@ -45,7 +48,7 @@ export interface Configured {
   active: boolean;
   credential_ready: boolean;
   global_capabilities: string[];
-  sources: Record<string, { group: string | null; role: string; scope: string; actions: ActionsByAsset }>;
+  sources: Record<string, { delegated?: boolean; state?: string; ends_at?: string | null; group: string | null; role: string; scope: string; actions: ActionsByAsset }>;
   actions: ActionsByAsset;
 }
 export type Impact = { session_families: number; pending_or_running_jobs: number; created_reports: number; report_recipients: number };
@@ -59,6 +62,7 @@ export interface AccessPreview {
   affected: Record<string, { before: Configured; after: Configured; added: ActionsByAsset; lost: ActionsByAsset; global_added: string[]; global_lost: string[] }>;
   impact: Record<string, Impact>;
   impact_policy: string;
+  cascade?: Record<string, {terminated: string[]; paths: string[]; excluded: string[]}>;
 }
 export interface Effective { revision: number; configured: Configured; entitlement_available: boolean; effective_actions: ActionsByAsset }
 export interface AccessQuery {
@@ -103,3 +107,10 @@ export interface AccessClient {
   download(id: string, signal: AbortSignal): Promise<Blob>;
   remove(id: string, signal: AbortSignal): Promise<void>;
 }
+
+export type Grant = {id: string; version: number; recipient_id: string; limit_id: string; state: string; starts_at: string; ends_at: string};
+export type Limit = {id: string; delegate_id?: string; version: number; closed: boolean; role: string; area: string;
+  actions: string[]; starts_at: string; ends_at: string; max_seconds: number; usable: boolean; people_id?: string};
+export type Review = {revision: number; valid_until: string; preview_digest: string; target_id: string;
+  change: Record<string, string | number>; effect: {terminated?: string[]; affected?: AccessPreview["affected"];
+  snapshot?: {people: string[]; assets: string[]; actions: string[]}; remaining?: {accounts: Choice[]}}};

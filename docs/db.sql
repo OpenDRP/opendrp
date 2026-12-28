@@ -1,8 +1,8 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline: 0001_initial_schema, the only revision this release ships
--- and therefore the current head. `backend/alembic/versions/` holds that one
--- file and it creates everything below: identity and sessions, monitored assets,
+-- Schema baseline 0001_initial_schema through head 0008_access_reviews.
+-- The Alembic chain includes delegated access, review history, restricted
+-- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
 -- observations, DNS Security inventory and expiry monitoring, reports, settings,
 -- the tamper-evident audit trail with its archive bookkeeping, and the durable
@@ -963,6 +963,15 @@ CREATE TABLE eam_assignments (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    version bigint DEFAULT '1'::bigint NOT NULL,
+    starts_at timestamp with time zone,
+    ends_at timestamp with time zone,
+    basis character varying(240),
+    author_id uuid,
+    revoked_at timestamp with time zone,
+    revoked_by uuid,
+    CONSTRAINT ck_eam_assignment_period CHECK (((version >= 1) AND (((starts_at IS NULL) AND (ends_at IS NULL)) OR ((starts_at IS NOT NULL) AND (ends_at IS NOT NULL) AND (ends_at > starts_at) AND (basis IS NOT NULL))))),
+    CONSTRAINT ck_eam_assignment_revoked CHECK (((revoked_at IS NULL) OR (NOT is_active))),
     CONSTRAINT ck_eam_assignments_one_subject CHECK ((((user_id IS NULL) AND (user_group_id IS NOT NULL)) OR ((user_id IS NOT NULL) AND (user_group_id IS NULL))))
 );
 
@@ -1162,3 +1171,204 @@ CREATE INDEX ix_eam_report_proofs_actor ON eam_report_proofs USING btree (actor_
 CREATE INDEX ix_eam_report_recipients_user ON eam_report_recipients USING btree (user_id);
 
 CREATE INDEX ix_eam_user_group_members_user ON eam_user_group_members USING btree (user_id);
+
+CREATE TABLE eam_delegated (
+    id uuid NOT NULL,
+    limit_id uuid NOT NULL,
+    limit_version bigint NOT NULL,
+    version bigint NOT NULL,
+    delegate_id uuid NOT NULL,
+    recipient_id uuid NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    path_ids json NOT NULL,
+    basis character varying(240) NOT NULL,
+    issued_at timestamp with time zone NOT NULL,
+    closed_at timestamp with time zone,
+    closed_by uuid,
+    reason character varying(48),
+    CONSTRAINT ck_eam_delegated_period CHECK (((starts_at < ends_at) AND (recipient_id <> delegate_id) AND (version >= 1)))
+);
+
+CREATE TABLE eam_limits (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    delegate_id uuid NOT NULL,
+    author_id uuid NOT NULL,
+    role_id uuid NOT NULL,
+    people_id uuid NOT NULL,
+    scope_id uuid NOT NULL,
+    version bigint NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    max_seconds bigint NOT NULL,
+    basis character varying(240) NOT NULL,
+    snapshot json NOT NULL,
+    excluded json NOT NULL,
+    closed_at timestamp with time zone,
+    closed_by uuid,
+    reason character varying(48),
+    CONSTRAINT ck_eam_limit_period CHECK (((ends_at > starts_at) AND (max_seconds > 0) AND (version > 0)))
+);
+
+CREATE TABLE eam_paths (
+    id uuid NOT NULL,
+    limit_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    source_version bigint NOT NULL,
+    member_group uuid,
+    asset_id uuid NOT NULL,
+    action character varying(32) NOT NULL,
+    live_id uuid,
+    live_asset uuid,
+    lost_at timestamp with time zone,
+    CONSTRAINT ck_eam_path_action CHECK (((action)::text = ANY ((ARRAY['assets.read'::character varying, 'findings.read'::character varying, 'findings.triage'::character varying, 'dashboard.read'::character varying])::text[]))),
+    CONSTRAINT ck_eam_path_live CHECK ((((lost_at IS NOT NULL) AND (live_id IS NULL) AND (live_asset IS NULL)) OR ((lost_at IS NULL) AND (live_id IS NOT NULL) AND (live_asset IS NOT NULL) AND (live_id = source_id) AND (live_asset = asset_id))))
+);
+
+CREATE TABLE eam_review_decisions (
+    review_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    request_id uuid NOT NULL,
+    decision character varying(16) NOT NULL,
+    reason character varying(32) NOT NULL,
+    decided_at timestamp with time zone NOT NULL,
+    revision bigint NOT NULL,
+    evidence json NOT NULL,
+    CONSTRAINT ck_eam_review_decision CHECK ((((decision)::text = ANY ((ARRAY['keep'::character varying, 'revoke'::character varying])::text[])) AND (revision > 0)))
+);
+
+CREATE TABLE eam_reviews (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    reviewer_id uuid NOT NULL,
+    requested_by uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    due_at timestamp with time zone NOT NULL,
+    kind character varying(16) NOT NULL,
+    target_id uuid NOT NULL,
+    version bigint NOT NULL,
+    revision bigint NOT NULL,
+    snapshot json NOT NULL,
+    checksum character varying(64) NOT NULL,
+    CONSTRAINT ck_eam_review_kind CHECK (((kind)::text = ANY ((ARRAY['assignment'::character varying, 'limit'::character varying, 'grant'::character varying])::text[]))),
+    CONSTRAINT ck_eam_review_period CHECK (((revision > 0) AND (version > 0) AND (due_at > created_at)))
+);
+
+ALTER TABLE ONLY eam_review_decisions
+    ADD CONSTRAINT eam_review_decisions_pkey PRIMARY KEY (review_id);
+
+ALTER TABLE ONLY eam_reviews
+    ADD CONSTRAINT eam_reviews_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_eam_review_queue ON eam_reviews USING btree (installation_id, reviewer_id, due_at);
+
+CREATE INDEX ix_eam_review_request ON eam_review_decisions USING btree (request_id);
+
+CREATE INDEX ix_eam_review_subject ON eam_reviews USING btree (installation_id, kind, target_id, version);
+
+ALTER TABLE ONLY eam_review_decisions
+    ADD CONSTRAINT eam_review_decisions_review_id_fkey FOREIGN KEY (review_id) REFERENCES eam_reviews(id) ON DELETE RESTRICT;
+
+CREATE TABLE eam_receipts (
+    installation_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    operation character varying(32) NOT NULL,
+    request_id uuid NOT NULL,
+    fingerprint character varying(64) NOT NULL,
+    target_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    decided_at timestamp with time zone NOT NULL,
+    evidence json NOT NULL
+);
+
+ALTER TABLE ONLY eam_delegated
+    ADD CONSTRAINT eam_delegated_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_limits
+    ADD CONSTRAINT eam_limits_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_paths
+    ADD CONSTRAINT eam_paths_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_receipts
+    ADD CONSTRAINT eam_receipts_pkey PRIMARY KEY (installation_id, actor_id, operation, request_id);
+
+ALTER TABLE ONLY eam_delegated
+    ADD CONSTRAINT uq_eam_delegated UNIQUE (limit_id, recipient_id, starts_at, version);
+
+ALTER TABLE ONLY eam_paths
+    ADD CONSTRAINT uq_eam_path UNIQUE (limit_id, source_id, asset_id, action);
+
+CREATE INDEX ix_eam_assignments_end ON eam_assignments USING btree (ends_at);
+
+CREATE INDEX ix_eam_delegated_actor ON eam_delegated USING btree (delegate_id, ends_at);
+
+CREATE INDEX ix_eam_delegated_recipient ON eam_delegated USING btree (recipient_id, ends_at);
+
+CREATE INDEX ix_eam_limit_actor ON eam_limits USING btree (delegate_id, ends_at);
+
+CREATE INDEX ix_eam_limit_people ON eam_limits USING btree (people_id);
+
+CREATE INDEX ix_eam_limit_role ON eam_limits USING btree (role_id);
+
+CREATE INDEX ix_eam_limit_scope ON eam_limits USING btree (scope_id);
+
+CREATE INDEX ix_eam_path_asset ON eam_paths USING btree (live_asset);
+
+CREATE INDEX ix_eam_path_assignment ON eam_paths USING btree (live_id);
+
+CREATE INDEX ix_eam_path_group ON eam_paths USING btree (member_group);
+
+ALTER TABLE ONLY eam_delegated
+    ADD CONSTRAINT eam_delegated_limit_id_fkey FOREIGN KEY (limit_id) REFERENCES eam_limits(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_paths
+    ADD CONSTRAINT eam_paths_limit_id_fkey FOREIGN KEY (limit_id) REFERENCES eam_limits(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_paths
+    ADD CONSTRAINT eam_paths_live_asset_fkey FOREIGN KEY (live_asset) REFERENCES assets(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_paths
+    ADD CONSTRAINT eam_paths_live_id_fkey FOREIGN KEY (live_id) REFERENCES eam_assignments(id) ON DELETE RESTRICT;
+
+CREATE TABLE eam_candidates (
+    limit_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    delegate_id uuid NOT NULL,
+    role_id uuid NOT NULL,
+    people_id uuid NOT NULL,
+    scope_id uuid NOT NULL,
+    CONSTRAINT ck_eam_candidate_other CHECK ((user_id <> delegate_id))
+);
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_pkey PRIMARY KEY (limit_id, user_id);
+
+CREATE INDEX ix_eam_candidate_delegate ON eam_candidates USING btree (delegate_id);
+
+CREATE INDEX ix_eam_candidate_people ON eam_candidates USING btree (people_id);
+
+CREATE INDEX ix_eam_candidate_role ON eam_candidates USING btree (role_id);
+
+CREATE INDEX ix_eam_candidate_scope ON eam_candidates USING btree (scope_id);
+
+CREATE INDEX ix_eam_candidate_user ON eam_candidates USING btree (user_id);
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_delegate_id_fkey FOREIGN KEY (delegate_id) REFERENCES users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_limit_id_fkey FOREIGN KEY (limit_id) REFERENCES eam_limits(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_people_id_fkey FOREIGN KEY (people_id) REFERENCES eam_user_groups(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_role_id_fkey FOREIGN KEY (role_id) REFERENCES eam_roles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_scope_id_fkey FOREIGN KEY (scope_id) REFERENCES eam_asset_groups(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY eam_candidates
+    ADD CONSTRAINT eam_candidates_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT;

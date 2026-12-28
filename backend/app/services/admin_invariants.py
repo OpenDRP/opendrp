@@ -58,12 +58,17 @@ async def lock_active_admin_set(db: AsyncSession) -> None:
         )
 
 
+def active_administrators():
+    """The same account population is used for recovery and reviewer selection."""
+    return select(User).where(
+        User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy"
+    )
+
+
 async def count_active_admins(
     db: AsyncSession, exclude_id: uuid.UUID | None = None
 ) -> int:
-    stmt = select(func.count(User.id)).where(
-        User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy"
-    )
+    stmt = active_administrators().with_only_columns(func.count(User.id))
     if exclude_id is not None:
         stmt = stmt.where(User.id != exclude_id)
     result = await db.execute(stmt)
@@ -150,6 +155,7 @@ __all__ = [
     "LastActiveAdminError",
     "ensure_active_admin_remains",
     "count_active_admins",
+    "active_administrators",
     "lock_active_admin_set",
     "admin_state_summary",
 ]
