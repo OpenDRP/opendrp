@@ -363,6 +363,17 @@ class ConnectorService:
         job = (await self.db.execute(stmt)).scalar_one_or_none()
         if job is None:
             return None
+        from app.services.legacy_effects import verify_work
+
+        try:
+            await verify_work(self.db, job.session_authority, job.created_by)
+        except ForbiddenException:
+            job.status = JobStatus.cancelled
+            job.finished_at = datetime.now(timezone.utc)
+            await release_scan_slot(connector.name, job.params.get("scan_admission_token")
+                                    if isinstance(job.params, dict) else None)
+            await self.db.commit()
+            return None
         params = job.params if isinstance(job.params, dict) else {}
         if connector.provider and (
             job.connector_id == connector.id or job.connector_id is None
@@ -634,6 +645,9 @@ class ConnectorService:
             or expiry <= datetime.now(timezone.utc)
         ):
             raise ForbiddenException("Job lease expired or job is no longer running")
+        from app.services.legacy_effects import verify_work
+
+        await verify_work(self.db, job.session_authority, job.created_by)
         return job
 
     # ------------------------------------------------------------------

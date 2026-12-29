@@ -127,9 +127,16 @@ async def attach_session(db: AsyncSession, link: IdentityLink, family_id: UUID) 
 
 
 async def oidc_session_active(db: AsyncSession, user_id: UUID, family_id: UUID, *, lock: bool = False) -> bool:
+    return await oidc_session_family(db, user_id, family_id, lock=lock) is not None
+
+
+async def oidc_session_family(
+    db: AsyncSession, user_id: UUID, family_id: UUID, *, lock: bool = False,
+) -> RefreshTokenFamily | None:
+    """Read the live family through the same verified identity predicates."""
     key = configured_provider()
     if key is None:
-        return False
+        return None
     # PostgreSQL renders the UUID in canonical form. SQLite's Uuid column
     # stores the same 128 bits without separators.
     installation_id = InstallationLicense.deployment_id
@@ -143,7 +150,8 @@ async def oidc_session_active(db: AsyncSession, user_id: UUID, family_id: UUID, 
         IdentityProviderControl.provider_key == key,
         IdentityProviderControl.suspended.is_(True),
     ).correlate(IdentityLink).exists()
-    query = (select(IdentitySession.family_id)
+    query = (select(RefreshTokenFamily)
+        .select_from(IdentitySession)
         .join(IdentityLink, IdentityLink.id == IdentitySession.link_id)
         .join(InstallationLicense, InstallationLicense.id == 1)
         .join(RefreshTokenFamily, RefreshTokenFamily.family_id == IdentitySession.family_id)
@@ -152,7 +160,8 @@ async def oidc_session_active(db: AsyncSession, user_id: UUID, family_id: UUID, 
                IdentityLink.provider_key == key, IdentityLink.state.in_(("pending", "approved")),
                IdentityLink.version == IdentitySession.link_version,
                RefreshTokenFamily.user_id == user_id, RefreshTokenFamily.revoked.is_(False)))
-    return await db.scalar(query.with_for_update(of=RefreshTokenFamily) if lock else query) is not None
+    query = query.execution_options(populate_existing=True)
+    return await db.scalar(query.with_for_update(of=RefreshTokenFamily) if lock else query)
 
 
 def active_memberships(at: datetime, installation_id: UUID, subject: UUID | None = None):
@@ -211,6 +220,7 @@ async def sync_memberships(db: AsyncSession, link: IdentityLink, proof: Verified
     digest = sha256(json.dumps(sorted(proof.groups) if proof.groups is not None else None,
                               separators=(",", ":")).encode()).hexdigest()
     changed = False
+    expanded = False
     for identifier, old_source in existing.items():
         if old_source.state == "retired":
             target.discard(identifier)
@@ -221,6 +231,9 @@ async def sync_memberships(db: AsyncSession, link: IdentityLink, proof: Verified
     for identifier in target:
         mapping = mappings[identifier]
         source = existing.get(identifier)
+        if source is None or (source.state != "active" or utc(source.valid_until) <= proof.verified_at
+                              or source.mapping_version != mapping.version or source.license_version != row.version):
+            expanded = True
         if source is None:
             source = IdentityMembership(link_id=link.id, mapping_id=identifier,
                 mapping_version=mapping.version, license_version=row.version, state="active",
@@ -236,6 +249,10 @@ async def sync_memberships(db: AsyncSession, link: IdentityLink, proof: Verified
         changed = True
     link.proof_issued_at = proof.issued_at
     if changed:
+        if expanded:
+            from app.services.session_policies import enforce_transition_expansion
+
+            await enforce_transition_expansion(db, {account.id}, actor_id=account.id, at=datetime.now(timezone.utc))
         revision = (await db.execute(update(AccessPolicy).where(AccessPolicy.id == 1)
                     .values(revision=AccessPolicy.revision + 1, updated_at=proof.verified_at)
                     .returning(AccessPolicy.revision))).scalar_one()

@@ -2,4 +2,8 @@
 import { mount } from "./bootstrap";
 import { accessHttp } from "./lib/accessHttp";
 
-mount(accessHttp);
+import { relayClosedOidcCallback } from "./components/Access/OidcContinuation";
+
+import { LegacyConfirmation } from "./components/Access/LegacyConfirmation";
+
+if (!relayClosedOidcCallback()) mount(accessHttp, <LegacyConfirmation />);

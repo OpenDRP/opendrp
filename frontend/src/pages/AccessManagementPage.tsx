@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AdministrativePrompt, confirmationRequired } from "@/components/Access/ConfirmationPrompt";
 import { IdentityPanel } from "@/components/Access/IdentityPanel";
+import { SessionPolicyPanel } from "@/components/Access/SessionPolicyPanel";
 import { ReviewsPanel } from "@/components/Access/ReviewsPanel";
 import { DelegationPanel, PeriodFields } from "@/components/Access/DelegationPanel";
 import { toast } from "@/components/ui/use-toast";
@@ -43,6 +45,7 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
   const [editing, setEditing] = useState<NamedObject | Assignment>();
   const [draft, setDraft] = useState<AccessChange>();
   const [preview, setPreview] = useState<AccessPreview>();
+  const [needsProof, setNeedsProof] = useState(false);
   const [effective, setEffective] = useState<Effective>();
   const [subject, setSubject] = useState("");
   const [error, setError] = useState("");
@@ -87,7 +90,7 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
   async function inspect(change: AccessChange) {
     previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const controller = start();
-    setDraft(change); setBusy(true); setPreview(undefined); setEffective(undefined); setError(""); setMessage("");
+    setDraft(change); setBusy(true); setNeedsProof(false); setPreview(undefined); setEffective(undefined); setError(""); setMessage("");
     try {
       const result = await client.preview(revision, change, controller.signal);
       if (!controller.signal.aborted) setPreview(result);
@@ -95,18 +98,24 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
       if (!controller.signal.aborted) { setError(reviewError(e)); if ((e as {response?: {status?: number}}).response?.status === 409) refresh(); }
     } finally { if (!controller.signal.aborted) setBusy(false); }
   }
-  async function apply() {
+  async function apply(receipt?: string) {
     if (!preview || !draft || preview.dependencies.length || (preview.requires_entitlement && !preview.entitlement_available)) return;
     const controller = start();
     setBusy(true); setError(""); setMessage("");
     try {
-      const result = await client.apply(preview.revision, preview.command, preview.preview_digest, controller.signal);
+      const result = receipt
+        ? await client.apply(preview.revision, preview.command, preview.preview_digest, controller.signal, receipt)
+        : await client.apply(preview.revision, preview.command, preview.preview_digest, controller.signal);
       if (controller.signal.aborted) return;
-      setRevision(result.revision); setDraft(undefined); setEditing(undefined); setPreview(undefined); setMessage("Access change saved.");
+      setNeedsProof(false); setRevision(result.revision); setDraft(undefined); setEditing(undefined); setPreview(undefined); setMessage("Access change saved.");
       refresh();
     } catch (e) {
+      if (!receipt && await confirmationRequired(e)) {
+        if (!controller.signal.aborted) setNeedsProof(true);
+        return;
+      }
       if (!controller.signal.aborted) {
-        setPreview(undefined); setError(reviewError(e)); setEffective(undefined);
+        setNeedsProof(false); setPreview(undefined); setError(reviewError(e)); setEffective(undefined);
         refresh();
       }
     } finally { if (!controller.signal.aborted) setBusy(false); }
@@ -133,6 +142,7 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
     {message && <p role="status">{message}</p>}
     {!lists || !choices ? <p role="status">Loading access policy…</p> : <>
       {choices.may_enroll && choices.remaining?.oidc && <IdentityPanel revision={revision} users={Array.from(new Map([...choices.users,...choices.convertible,...choices.remaining.accounts].map(x=>[x.id,x])).values())} groups={lists.user_group.filter((x):x is NamedObject=>"name" in x).map(x=>({id:x.id,label:x.name}))} entitled={entitled} refresh={refresh}/>}
+      {choices.may_enroll && <SessionPolicyPanel revision={revision} users={Array.from(new Map([...choices.users,...choices.convertible,...(choices.remaining?.accounts ?? [])].map(x=>[x.id,x])).values())} groups={lists.user_group.filter((x):x is NamedObject=>"name" in x).map(x=>({id:x.id,label:x.name}))} entitled={entitled} refresh={refresh}/>}
       {choices.may_enroll && <ReviewsPanel revision={revision} refresh={refresh}/>}
       {choices.may_enroll && <DelegationPanel revision={revision} admin={{lists, choices, entitled}}/>}
       {choices.remaining && <Enrollment key={revision} revision={revision} choices={choices} client={client} refresh={refresh} entitled={entitled}/>}
@@ -181,7 +191,10 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
         <p>Global permissions added: {delta.global_added.join(", ") || "None"}</p>
         {preview.impact[id] && <p className="text-muted-foreground">Sessions {preview.impact[id].session_families} · Jobs {preview.impact[id].pending_or_running_jobs} · Created reports {preview.impact[id].created_reports} · Report recipients {preview.impact[id].report_recipients}. Access is rechecked before use.</p>}
       </section>)}
-      <div className="flex flex-wrap gap-2"><Button disabled={busy || !!preview.dependencies.length || (preview.requires_entitlement && !preview.entitlement_available)} onClick={() => void apply()}>Confirm change</Button><Button variant="outline" disabled={busy} onClick={() => {setPreview(undefined);setDraft(undefined); requestAnimationFrame(()=>previewTrigger.current?.focus());}}>Cancel</Button></div>
+      {needsProof && <AdministrativePrompt operation="access"
+        command={{revision:preview.revision,change:preview.command,preview_digest:preview.preview_digest}}
+        proceed={receipt=>void apply(receipt)} cancel={()=>{setNeedsProof(false);setPreview(undefined);setDraft(undefined);}}/>}
+      <div className="flex flex-wrap gap-2"><Button disabled={needsProof || busy || !!preview.dependencies.length || (preview.requires_entitlement && !preview.entitlement_available)} onClick={() => void apply()}>Confirm change</Button><Button variant="outline" disabled={busy} onClick={() => {setNeedsProof(false);setPreview(undefined);setDraft(undefined); requestAnimationFrame(()=>previewTrigger.current?.focus());}}>Cancel</Button></div>
     </CardContent></Card>}
     {!preview && draft && !busy && <Button variant="outline" onClick={() => void inspect(draft)}>Review again</Button>}
   </div>;
@@ -191,27 +204,34 @@ function Enrollment({revision, choices, client, refresh, entitled}: {
   revision: number; choices: AccessChoices; client: AccessClient; refresh: () => void; entitled: boolean;
 }) {
   const [review, setReview] = useState<{digest: string; remaining: GlobalAccess}>();
+  const [needsProof, setNeedsProof] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const start = useAccessOperation();
   const inventory = review?.remaining ?? choices.remaining;
   if (!inventory) return null;
-  async function change() {
+  async function change(receipt?: string) {
     if (!client.enroll) return;
     const request = start();
     setBusy(true);
     setError("");
     try {
-      const response = await client.enroll(revision, review?.digest, request.signal);
+      const response = receipt
+        ? await client.enroll(revision, review?.digest, request.signal, receipt)
+        : await client.enroll(revision, review?.digest, request.signal);
       if (request.signal.aborted) return;
       if (!review && response.revision === revision && response.preview_digest && response.remaining) {
         setReview({digest: response.preview_digest, remaining: response.remaining});
       } else {
-        setReview(undefined);
+        setNeedsProof(false); setReview(undefined);
         refresh();
       }
     } catch (e) {
-      if (!request.signal.aborted) { setReview(undefined); setError(reviewError(e)); refresh(); }
+      if (review && !receipt && await confirmationRequired(e)) {
+        if (!request.signal.aborted) setNeedsProof(true);
+        return;
+      }
+      if (!request.signal.aborted) { setNeedsProof(false); setReview(undefined); setError(reviewError(e)); refresh(); }
     } finally { if (!request.signal.aborted) setBusy(false); }
   }
   return <details className="rounded-lg border p-4 text-sm space-y-3 break-words">
@@ -223,8 +243,10 @@ function Enrollment({revision, choices, client, refresh, entitled}: {
     <p>OIDC {inventory.oidc ? "configured" : "off"} · Common reports {inventory.common_reports}</p>
     <p>Alert channels · {inventory.channels.join(", ") || "None"}. Review recipients in Settings before enabling.</p>
     {!choices.protected && (!choices.may_enroll ? <p>A local recovery administrator must sign in with a password.</p> :
-      <Button disabled={!entitled || busy || !client.enroll} onClick={()=>void change()}>{review ? "Confirm protected enrollment" : "Review enrollment"}</Button>)}
-    {review && <Button variant="outline" disabled={busy} onClick={()=>setReview(undefined)}>Cancel enrollment</Button>}
+      <Button disabled={needsProof || !entitled || busy || !client.enroll} onClick={()=>void change()}>{review ? "Confirm protected enrollment" : "Review enrollment"}</Button>)}
+    {review && needsProof && <AdministrativePrompt operation="enrollment" command={{revision,preview_digest:review.digest}}
+      proceed={receipt=>void change(receipt)} cancel={()=>{setNeedsProof(false);setReview(undefined);}}/>}
+    {review && <Button variant="outline" disabled={busy} onClick={()=>{setNeedsProof(false);setReview(undefined);}}>Cancel enrollment</Button>}
     {error && <p role="alert">{error}</p>}
   </details>;
 }

@@ -58,6 +58,13 @@ async def change_password(
     """Replace the signed-in account's own password and revoke all other sessions."""
     _forbid_demo_account_mutation(current_user)
     ip = extract_ip(request)
+    assurance = None
+    if hasattr(request.app.state, "access_queue"):
+        from app.services.family_assurance import lock_credential_session
+
+        assurance = await lock_credential_session(
+            db, current_user, getattr(request.state, "access_session", None), allow_factor_required=True,
+        )
     now = datetime.now(timezone.utc)
 
     if _mfa_is_locked(current_user, now):
@@ -91,6 +98,8 @@ async def change_password(
     current_user.must_change_password = False
     current_user.failed_login_attempts = 0
     current_user.locked_until = None
+    if assurance is not None:
+        current_user.access_version += 1
 
     revoked = await revoke_refresh_families(db, current_user.id, reason="password_change")
     await AuditLogger.emit(
@@ -112,7 +121,20 @@ async def change_password(
         await db.rollback()
         raise
 
-    session, _refresh_fid = await _issue_session(response, current_user, db, now)
+    record_assurance = hasattr(request.app.state, "access_queue")
+    if record_assurance:
+        from app.services.family_assurance import lock_policy_read
+
+        await lock_policy_read(db)
+        await db.refresh(current_user, with_for_update=True)
+        if not current_user.is_active or not await verify_password_async(
+            payload.new_password.get_secret_value(), current_user.password_hash,
+        ):
+            raise UnauthorizedException("Sign in again")
+        now = datetime.now(timezone.utc)
+    session, _refresh_fid = await _issue_session(
+        response, current_user, db, now, record_assurance=record_assurance,
+    )
     try:
         await db.commit()
     except Exception as exc:
@@ -257,6 +279,9 @@ async def security_activity(
         "auth.password.changed",
         "auth.password.change_failed",
         "auth.session.revoked",
+        "auth.session_policy.revoked",
+        "auth.reauthentication.success",
+        "auth.reauthentication.failure",
         "auth.sessions.revoked_others",
         "auth.logout",
         "auth.refresh.failure",

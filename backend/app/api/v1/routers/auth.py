@@ -46,6 +46,7 @@ from app.api.v1.routers.auth_oidc import (
 )
 from app.api.v1.routers.auth_sessions import router as sessions_router
 from app.core import totp
+from app.core.session_policy import Evidence, Factor
 from app.core.access import AccessMode, legacy_subject
 from app.services.access_sessions import binding_from_verified, session_data
 from app.core.audit import AuditLogger
@@ -188,12 +189,17 @@ async def login(
     if user is None:  # pragma: no cover - unreachable by construction
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    if legacy_subject(user).mode is AccessMode.MANAGED:
+    if hasattr(request.app.state, "access_queue"):
+        from app.services.family_assurance import lock_policy_read
+
+        await lock_policy_read(db)
+    if legacy_subject(user).mode is AccessMode.MANAGED or hasattr(request.app.state, "access_queue"):
         # Serialize TOTP consumption with concurrent password and OIDC logins.
         verified_hash = user.password_hash
         await db.refresh(user, with_for_update=True)
         if not user.is_active or user.password_hash != verified_hash or _user_is_db_locked(user, now):
             raise UnauthorizedException("Invalid email or password")
+    verified_factor = None
     if user.totp_enabled_at is not None:
         supplied_code = (
             body.totp_code.get_secret_value()
@@ -256,6 +262,7 @@ async def login(
 
         if not recovery_ok:
             user.totp_last_used_step = step
+            verified_factor = Factor.LOCAL_TOTP
         await _clear_mfa_failures(user, db)
         await AuditLogger.emit(
             db,
@@ -267,13 +274,22 @@ async def login(
                 "step": step,
                 "method": "recovery_code" if recovery_ok else "totp",
             },
+            require_persistence=hasattr(request.app.state, "access_queue"),
+            commit=not hasattr(request.app.state, "access_queue"),
         )
 
     user.failed_login_attempts = 0
     user.locked_until = None
     user.last_login_at = now
 
-    session, refresh_fid = await _issue_session(response, user, db, now)
+    if hasattr(request.app.state, "access_queue"):
+        now = datetime.now(timezone.utc)
+        evidence = Evidence(verified_factor, now) if verified_factor is not None else None
+        session, refresh_fid = await _issue_session(
+            response, user, db, now, record_assurance=True, evidence=evidence,
+        )
+    else:
+        session, refresh_fid = await _issue_session(response, user, db, now)
     await AuditLogger.emit(
         db,
         action="auth.login.success",
@@ -489,6 +505,14 @@ async def refresh_token(
         )
         refuse("User not found or inactive")
 
+    regulated_composition = hasattr(request.app.state, "access_queue")
+    if regulated_composition:
+        from app.services.family_assurance import lock_policy_read
+
+        await lock_policy_read(db)
+        await db.refresh(user, with_for_update={"read": True})
+        if not user.is_active:
+            refuse("User not found or inactive")
     now = datetime.now(timezone.utc)
     try:
         family_uuid = _uuid_mod.UUID(family_id_str)
@@ -569,13 +593,34 @@ async def refresh_token(
         binding = binding_from_verified(user, payload)
         if binding is None or binding.version != user.access_version:
             refuse("Session changed; sign in again")
+    access_deadline = None
+    refresh_deadline = None
+    if regulated_composition:
+        from app.services.family_assurance import runtime_decision
+
+        now = datetime.now(timezone.utc)
+        assurance_result = await runtime_decision(
+            db, user, family_uuid, payload.get("method"), now, record_terminal=True,
+        )
+        if assurance_result is not None:
+            decision, row = assurance_result
+            if not decision.allowed:
+                await db.commit()
+                refuse(decision.status.value)
+            access_deadline = min(decision.idle_until, decision.absolute_until)
+            if row is not None and row.valid_until is not None:
+                from app.core.session_policy import utc
+
+                access_deadline = min(access_deadline, utc(row.valid_until))
+            refresh_deadline = decision.absolute_until
     data = session_data(user, payload.get("method", "password"))
     access_token, expires_in = create_access_token(
         {**data, "family_id": family_id_str},
         expires_delta=timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES),
+        deadline=access_deadline,
     )
     new_refresh, new_refresh_expires, new_jti, _ = create_refresh_token(
-        data, family_id=family_id_str
+        data, family_id=family_id_str, deadline=refresh_deadline
     )
     user_response = _self_profile(user)
     response.set_cookie(

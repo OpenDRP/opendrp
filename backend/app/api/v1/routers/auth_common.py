@@ -14,6 +14,7 @@ import structlog
 from app.services.access_sessions import session_data
 from app.core import recovery_codes
 from app.core.config import settings
+from app.core.session_policy import Evidence
 from app.core.crypto import decrypt_value
 from app.core.exceptions import ForbiddenException
 from app.core.rate_limit import RateLimiter
@@ -24,6 +25,7 @@ from app.core.security import (
     verify_password_async,
 )
 from app.models.token import RefreshTokenFamily
+from app.models.session_policy import ProviderAssuranceProfile
 from app.models.user import User, role_name
 from app.schemas.user import TokenResponse, UserResponse
 
@@ -103,14 +105,34 @@ async def _clear_login_rate_limit(email_key: str, ip: str) -> None:
 
 
 async def _issue_session(
-    response: Response, user: User, db: AsyncSession, now: datetime, *, method: str = "password"
+    response: Response, user: User, db: AsyncSession, now: datetime, *, method: str = "password",
+    record_assurance: bool = False, evidence: Evidence | None = None,
+    assurance_profile: ProviderAssuranceProfile | None = None,
 ) -> tuple[TokenResponse, str]:
     """Mint one browser session: access token, refresh cookie, CSRF cookie, family."""
     data = session_data(user, method)
-    refresh_token, _, refresh_jti, refresh_fid = create_refresh_token(data)
+    absolute_bound = None
+    access_bound = None
+    installed = None
+    if record_assurance:
+        from app.services.session_policies import applicable_limits
+        from app.services.identity import installation
+
+        installed = await installation(db)
+        limits = await applicable_limits(db, installation_id=_uuid_mod.UUID(installed.deployment_id),
+                                         user=user, at=now, family_started=now)
+        if limits is not None:
+            absolute_bound = now + timedelta(hours=limits.absolute_hours)
+            access_bound = min(absolute_bound, now + timedelta(minutes=limits.idle_minutes))
+            if evidence is not None and evidence.valid_until is not None:
+                access_bound = min(access_bound, evidence.valid_until)
+    refresh_token, refresh_expires, refresh_jti, refresh_fid = create_refresh_token(
+        data, deadline=absolute_bound,
+    )
     access_token, expires_in = create_access_token(
         {**data, "family_id": refresh_fid},
         expires_delta=timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES),
+        deadline=access_bound,
     )
     db.add(
         RefreshTokenFamily(
@@ -123,13 +145,24 @@ async def _issue_session(
         )
     )
 
+    if record_assurance:
+        from app.services.family_assurance import stage_new_family
+
+        await db.flush()
+        assert installed is not None
+        await stage_new_family(
+            db, user=user, family_id=_uuid_mod.UUID(refresh_fid),
+            installation_id=_uuid_mod.UUID(installed.deployment_id), method=method,
+            authenticated_at=now, evidence=evidence, profile=assurance_profile,
+        )
+
     response.set_cookie(
         _REFRESH_COOKIE,
         refresh_token,
         httponly=True,
         secure=settings.AUTH_COOKIE_SECURE,
         samesite="lax",
-        max_age=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        max_age=refresh_expires if absolute_bound is not None else settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/api/v1/auth",
     )
     response.set_cookie(
@@ -138,7 +171,7 @@ async def _issue_session(
         httponly=False,
         secure=settings.AUTH_COOKIE_SECURE,
         samesite="lax",
-        max_age=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        max_age=refresh_expires if absolute_bound is not None else settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/",
     )
 

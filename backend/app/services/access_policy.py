@@ -4,10 +4,13 @@ No router calls this service in the current stage. Entitlement checks and
 validated mutation commands belong to the internal management service.
 The service owns the transaction and fails closed on stale policy state.
 """
+from __future__ import annotations
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import uuid
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select, update
 from fastapi import HTTPException
@@ -23,6 +26,9 @@ from app.core.permissions import Capability
 from app.models.access import AccessPolicy
 from app.models.user import User
 from app.services.admin_invariants import lock_active_admin_set
+
+if TYPE_CHECKING:
+    from app.services.session_receipts import AdministrativeEffect
 
 
 async def event_context(db: AsyncSession, actor_id: uuid.UUID) -> dict:
@@ -83,6 +89,7 @@ async def policy_change(
     operation: str,
     ip_address: str | None = None,
     audit_details: dict | None = None,
+    confirmation: AdministrativeEffect | None = None,
 ) -> AsyncIterator[int]:
     """Commit one mutation, its new revision and its mandatory audit together.
 
@@ -95,7 +102,8 @@ async def policy_change(
         raise RuntimeError("policy change requires a session without pending writes")
     try:
         await lock_active_admin_set(db)
-        await require_policy_admin(db, actor_id)
+        actor = await require_policy_admin(db, actor_id)
+        confirmed = await confirmation.authorize(db, actor, expected_revision) if confirmation else None
         revision = (
             await db.execute(
                 update(AccessPolicy)
@@ -110,6 +118,9 @@ async def policy_change(
             raise ConflictException("access_policy_revision_conflict")
         yield revision
         await db.flush()
+        from app.services.session_policies import ensure_policy_recovery
+
+        await ensure_policy_recovery(db)
         await AuditLogger.emit(
             db,
             action="access.policy.change",
@@ -121,6 +132,9 @@ async def policy_change(
             require_persistence=True,
             commit=False,
         )
+        from app.services.session_receipts import require_confirmation_current
+
+        require_confirmation_current(confirmed)
         await db.commit()
     except BaseException:
         await db.rollback()

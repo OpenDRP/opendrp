@@ -28,6 +28,7 @@ from app.core.crypto import encrypt_value
 from app.core.exceptions import ConflictException, UnauthorizedException
 from app.core.security import verify_password_async
 from app.models.user import User
+from app.models.session_policy import FamilyAssurance
 from app.schemas.user import (
     MfaCodeRequest,
     MfaEnableResponse,
@@ -41,6 +42,37 @@ from app.services.refresh_sessions import revoke_refresh_families
 router = APIRouter()
 
 
+async def _closed_credential_change(
+    request: Request, db: AsyncSession, user: User, *, allow_factor_required: bool = False,
+) -> FamilyAssurance | None:
+    if not hasattr(request.app.state, "access_queue"):
+        return None
+    from app.services.family_assurance import lock_credential_session
+
+    return await lock_credential_session(
+        db, user, getattr(request.state, "access_session", None), allow_factor_required=allow_factor_required,
+    )
+
+
+async def _protect_local_recovery(db: AsyncSession, user: User) -> None:
+    from sqlalchemy import select
+    from app.core.mfa_policy import mfa_required_by_policy
+    from app.models.session_policy import SessionPolicy
+    from app.services.identity import installation
+    from app.services.session_policies import ensure_policy_recovery, matching_selectors
+    from uuid import UUID
+
+    if not user.local_recovery_ready or user.role != "admin":
+        return
+    installed = await installation(db)
+    future_requirement = await db.scalar(select(SessionPolicy.id).where(
+        SessionPolicy.installation_id == UUID(installed.deployment_id),
+        SessionPolicy.phase.in_(("scheduled", "enforced")), matching_selectors(user),
+    ).limit(1))
+    if future_requirement is not None or mfa_required_by_policy(user.role, None):
+        await ensure_policy_recovery(db, excluded=frozenset({user.id}))
+
+
 @router.post("/mfa/recovery-codes/rotate", response_model=MfaRecoveryCodesResponse)
 async def rotate_recovery_codes(
     request: Request,
@@ -52,6 +84,7 @@ async def rotate_recovery_codes(
     """Replace recovery codes after re-authentication with password and TOTP."""
     ip = extract_ip(request)
     _forbid_demo_account_mutation(current_user)
+    assurance = await _closed_credential_change(request, db, current_user)
     if current_user.totp_enabled_at is None:
         raise ConflictException("Enable a second factor before creating recovery codes")
     if _mfa_is_locked(current_user, datetime.now(timezone.utc)):
@@ -89,6 +122,10 @@ async def rotate_recovery_codes(
     await _clear_mfa_failures(current_user, db)
     plain, hashed = recovery_codes.generate()
     current_user.mfa_recovery_codes = hashed
+    if assurance is not None:
+        from app.services.family_assurance import record_local_factor
+
+        record_local_factor(assurance, datetime.now(timezone.utc))
     await AuditLogger.emit(
         db,
         action="auth.mfa.recovery_codes.rotated",
@@ -126,6 +163,7 @@ async def setup_mfa(
     """Generate a candidate TOTP secret for this account (not enabled until confirmed)."""
     ip = extract_ip(request)
     _forbid_demo_account_mutation(current_user)
+    await _closed_credential_change(request, db, current_user, allow_factor_required=True)
 
     if current_user.totp_enabled_at is not None:
         raise ConflictException(
@@ -211,6 +249,7 @@ async def enable_mfa(
     """Enable the second factor once a code from the pending secret verifies."""
     ip = extract_ip(request)
     _forbid_demo_account_mutation(current_user)
+    assurance = await _closed_credential_change(request, db, current_user, allow_factor_required=True)
 
     if current_user.totp_enabled_at is not None:
         raise ConflictException("A second factor is already enabled for this account")
@@ -271,8 +310,12 @@ async def enable_mfa(
         db,
         current_user.id,
         reason="mfa_enabled",
-        except_family_id=_current_family_id(refresh_cookie, request),
+        except_family_id=assurance.family_id if assurance is not None else _current_family_id(refresh_cookie, request),
     )
+    if assurance is not None:
+        from app.services.family_assurance import record_local_factor
+
+        record_local_factor(assurance, enabled_at)
     await AuditLogger.emit(
         db,
         action="auth.mfa.enrolled",
@@ -312,6 +355,7 @@ async def disable_mfa(
     """Remove the second factor. Requires the password and a live code."""
     ip = extract_ip(request)
     _forbid_demo_account_mutation(current_user)
+    assurance = await _closed_credential_change(request, db, current_user)
 
     if current_user.totp_enabled_at is None:
         raise ConflictException("No second factor is enabled for this account")
@@ -361,6 +405,12 @@ async def disable_mfa(
         )
         raise UnauthorizedException("Invalid MFA code")
 
+    revoked = None
+    if hasattr(request.app.state, "access_queue"):
+        await _protect_local_recovery(db, current_user)
+    if assurance is not None:
+        current_user.access_version += 1
+        revoked = await revoke_refresh_families(db, current_user.id, reason="mfa_disabled")
     current_user.totp_secret = None
     current_user.totp_enabled_at = None
     current_user.totp_last_used_step = None
@@ -371,7 +421,7 @@ async def disable_mfa(
         action="auth.mfa.disabled",
         ip_address=ip,
         user_id=current_user.id,
-        details={"email": current_user.email},
+        details={"email": current_user.email, **({"refresh_families_revoked": revoked} if revoked is not None else {})},
         require_persistence=True,
         commit=False,
     )

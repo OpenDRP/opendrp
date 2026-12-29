@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { AccessClient, OwnAccess, Review } from "@/types/access";
+import type { AccessClient, LocalReceipt, OwnAccess, Review } from "@/types/access";
 
 type Reply<K extends keyof AccessClient> = Awaited<ReturnType<NonNullable<AccessClient[K]>>>;
 const pathId = (id: string) => {
@@ -8,6 +8,21 @@ const pathId = (id: string) => {
   }
   return id;
 };
+
+const proofHeaders = (receipt?: string) => receipt ? {"X-Reauthentication-Receipt": receipt} : undefined;
+
+export type AdministrativeOperation = "enrollment" | "access" | "delegation-limit" | "delegation-grant" | "review" | "identity";
+export const confirmLegacy = async (command: {purpose: string; challenge: string},
+  password: string, code: string, signal: AbortSignal) =>
+  (await api.post<LocalReceipt>("/access/reauth/global", {
+    command, password, totp_code: code,
+  }, {signal})).data;
+
+export const confirmAdministrative = async (operation: AdministrativeOperation, command: unknown,
+  password: string, code: string, signal: AbortSignal) =>
+  (await api.post<LocalReceipt>("/access/reauth/administrative", {
+    operation, command, password, totp_code: code,
+  }, {signal})).data;
 
 /** Used by the closed entry point only. No session, role or grant cache. */
 export const accessHttp: AccessClient = {
@@ -27,22 +42,22 @@ export const accessHttp: AccessClient = {
     (await api.get<Reply<"list">>(`/access/objects/${kind}?offset=${offset}`, { signal })).data,
   preview: async (revision, change, signal) =>
     (await api.post<Reply<"preview">>("/access/preview", { revision, change }, { signal })).data,
-  apply: async (revision, change, preview_digest, signal) =>
-    (await api.post<Reply<"apply">>("/access/apply", { revision, change, preview_digest }, { signal })).data,
-  enroll: async (revision, preview_digest, signal) =>
-    (await api.post<Reply<"enroll">>("/access/enrollment", { revision, preview_digest }, { signal })).data,
+  apply: async (revision, change, preview_digest, signal, receipt) =>
+    (await api.post<Reply<"apply">>("/access/apply", { revision, change, preview_digest }, { signal, headers: proofHeaders(receipt) })).data,
+  enroll: async (revision, preview_digest, signal, receipt) =>
+    (await api.post<Reply<"enroll">>("/access/enrollment", { revision, preview_digest }, { signal, headers: proofHeaders(receipt) })).data,
   effective: async (id, signal) =>
     (await api.get<Reply<"effective">>(`/access/effective/${pathId(id)}`, { signal })).data,
-  page: async (query, signal) =>
-    (await api.post<Reply<"page">>("/access/page", query, { signal })).data,
-  detail: async (query, id, signal) =>
-    (await api.post<Reply<"detail">>(`/access/detail/${pathId(id)}`, query, { signal })).data,
-  facets: async (query, signal) =>
-    (await api.post<Reply<"facets">>("/access/facets", query, { signal })).data,
+  page: async (query, signal, receipt) =>
+    (await api.post<Reply<"page">>("/access/page", query, { signal, headers: proofHeaders(receipt) })).data,
+  detail: async (query, id, signal, receipt) =>
+    (await api.post<Reply<"detail">>(`/access/detail/${pathId(id)}`, query, { signal, headers: proofHeaders(receipt) })).data,
+  facets: async (query, signal, receipt) =>
+    (await api.post<Reply<"facets">>("/access/facets", query, { signal, headers: proofHeaders(receipt) })).data,
   dashboard: async signal =>
     (await api.get<Reply<"dashboard">>("/access/dashboard", { signal })).data,
-  async export(query, signal) {
-    const result = await api.post<string>("/access/export", query, { signal, responseType: "text" });
+  async export(query, signal, receipt) {
+    const result = await api.post<string>("/access/export", query, { signal, responseType: "text", headers: proofHeaders(receipt) });
     if (!/^text\/csv(?:;|$)/i.test(String(result.headers["content-type"]))) throw new Error("CSV unavailable");
     return result.data;
   },
@@ -54,13 +69,21 @@ export const accessHttp: AccessClient = {
     (await api.get<Reply<"reports">>("/access/reports", { signal })).data,
   jobs: async signal =>
     (await api.get<Reply<"jobs">>("/access/reports/jobs", { signal })).data,
-  submit: async (request, signal, revision) =>
-    (await api.post<Reply<"submit">>(`/access/reports?revision=${revision}`, request, { signal })).data,
-  async download(id, signal) {
-    const result = await api.get<Blob>(`/access/reports/${pathId(id)}/pdf`, { signal, responseType: "blob" });
+  submit: async (request, signal, revision, receipt) =>
+    (await api.post<Reply<"submit">>(`/access/reports?revision=${revision}`, request, { signal, headers: proofHeaders(receipt) })).data,
+  async download(id, signal, receipt) {
+    const result = await api.get<Blob>(`/access/reports/${pathId(id)}/pdf`, { signal, responseType: "blob", headers: proofHeaders(receipt) });
     if (result.data.type !== "application/pdf" || !result.data.size) throw new Error("PDF unavailable");
     return result.data;
   },
+  confirmExport: async (query, password, code, signal) =>
+    (await api.post<Reply<"confirmExport">>("/access/reauth/export", {query, password, totp_code: code}, {signal})).data,
+  confirmSensitive: async (operation, query, item, password, code, signal) =>
+    (await api.post<Reply<"confirmSensitive">>("/access/reauth/sensitive", {operation, query, item, password, totp_code: code}, {signal})).data,
+  confirmReportSubmit: async (request, revision, password, code, signal) =>
+    (await api.post<Reply<"confirmReportSubmit">>("/access/reauth/report-submit", {request, revision, password, totp_code: code}, {signal})).data,
+  confirmReportDownload: async (id, password, code, signal) =>
+    (await api.post<Reply<"confirmReportDownload">>("/access/reauth/report-download", {report: pathId(id), password, totp_code: code}, {signal})).data,
   async remove(id, signal) {
     await api.delete<void>(`/access/reports/${pathId(id)}`, { signal });
   },
@@ -83,9 +106,10 @@ export const delegationHttp = {
     return local ? (await api.post<Review>("/access/delegation/limits/preview",body,{signal})).data
       : (await api.post<Review>("/access/delegation/grants/preview",body,{signal})).data;
   },
-  async apply(local:boolean,body:unknown,signal:AbortSignal){
-    return local ? (await api.post<Receipt>("/access/delegation/limits/apply",body,{signal})).data
-      : (await api.post<Receipt>("/access/delegation/grants/apply",body,{signal})).data;
+  async apply(local:boolean,body:unknown,signal:AbortSignal,receipt?:string){
+    const config={signal,headers:proofHeaders(receipt)};
+    return local ? (await api.post<Receipt>("/access/delegation/limits/apply",body,config)).data
+      : (await api.post<Receipt>("/access/delegation/grants/apply",body,config)).data;
   }
 };
 
@@ -113,9 +137,10 @@ export const reviewHttp = {
     (await api.get<DecisionPage<ReviewOption> & {enabled:boolean}>("/access/reviews/options",{params:{kind,offset},signal})).data,
   preview: async (revision:number,change:ReviewCommand,signal:AbortSignal) =>
     (await api.post<ReviewPlan>("/access/reviews/preview",{revision,change},{signal})).data,
-  apply: async (plan:ReviewPlan,request_id:string,signal:AbortSignal) => {
+  apply: async (plan:ReviewPlan,request_id:string,signal:AbortSignal,receipt?:string) => {
     const {revision,change,valid_until,preview_digest}=plan;
-    return (await api.post<Receipt>("/access/reviews/apply",{revision,change,valid_until,preview_digest,request_id},{signal})).data;
+    return (await api.post<Receipt>("/access/reviews/apply",{revision,change,valid_until,preview_digest,request_id},
+      {signal,headers:proofHeaders(receipt)})).data;
   }
 };
 
@@ -136,6 +161,80 @@ export const identityHttp = {
     (await api.get<IdentityInventory>("/access/identity",{signal})).data,
   preview: async (revision:number,change:IdentityCommand,signal:AbortSignal) =>
     (await api.post<IdentityPlan>("/access/identity/preview",{revision,change},{signal})).data,
-  apply: async (revision:number,change:IdentityCommand,preview_digest:string,signal:AbortSignal) =>
-    (await api.post<Receipt>("/access/identity/apply",{revision,change,preview_digest},{signal})).data,
+  apply: async (revision:number,change:IdentityCommand,preview_digest:string,signal:AbortSignal,receipt?:string) =>
+    (await api.post<Receipt>("/access/identity/apply",{revision,change,preview_digest},{signal,headers:proofHeaders(receipt)})).data,
+};
+
+
+export type SessionPolicyCommand = {
+  id: string; selector: "managed" | "installation" | "legacy_role" | "manual_group" | "user";
+  selector_id: string | null; role: "admin" | "analyst" | "viewer" | null;
+  idle_minutes: number; absolute_hours: number; proof_minutes: number;
+  factors: ("local_totp" | "verified_idp")[]; operations: string[];
+  effective_at: string; transition_end: string;
+};
+export type SessionPolicyEntry = SessionPolicyCommand & { version: number; phase: "draft" | "scheduled" | "enforced" | "retired" };
+type SessionPolicyPlan = { digest: string; expiry: string; impact: {
+  affected_users: number; active_families: number; local_recovery_candidate_exists: boolean;
+}};
+export type ProviderAssurance = {
+  provider_key: string; issuer: string; client_id: string; version: number; enabled: boolean;
+  accepted_acr: string[]; required_amr: string[]; max_age_seconds: number;
+};
+export type ProviderAssuranceCommand = Omit<ProviderAssurance, "provider_key" | "issuer" | "client_id" | "version"> & { expected_version: number };
+type ProviderAssurancePlan = { digest: string; expiry: string; affected_families: number; version: number };
+export const sessionPolicyHttp = {
+  list: async (signal: AbortSignal) =>
+    (await api.get<{ revision: number; items: SessionPolicyEntry[] }>("/access/session-policies", { signal })).data,
+  preview: async (revision: number, command: SessionPolicyCommand, signal: AbortSignal) =>
+    (await api.post<SessionPolicyPlan>("/access/session-policies/preview", { revision, command }, { signal })).data,
+  apply: async (revision: number, command: SessionPolicyCommand, plan: SessionPolicyPlan, signal: AbortSignal) =>
+    (await api.post<{id: string; revision: number; phase: "draft"}>("/access/session-policies/apply", { revision, command, digest: plan.digest, expiry: plan.expiry }, { signal })).data,
+  provider: async (signal: AbortSignal) =>
+    (await api.get<ProviderAssurance>("/access/session-policies/provider", { signal })).data,
+  confirmProvider: async (revision: number, command: ProviderAssuranceCommand, password: string, code: string, signal: AbortSignal) =>
+    (await api.post<{receipt: string; expires_at: string}>("/access/reauth/provider-assurance", {
+      preview: { revision, command }, password, totp_code: code,
+    }, { signal })).data,
+  providerPreview: async (revision: number, command: ProviderAssuranceCommand, signal: AbortSignal) =>
+    (await api.post<ProviderAssurancePlan>("/access/session-policies/provider/preview", { revision, command }, { signal })).data,
+  providerApply: async (revision: number, command: ProviderAssuranceCommand, plan: ProviderAssurancePlan, receipt: string, signal: AbortSignal) =>
+    (await api.post<{version: number; revision: number; enabled: boolean}>("/access/session-policies/provider/apply", {
+      revision, command, digest: plan.digest, expiry: plan.expiry,
+    }, { signal, headers: { "X-Reauthentication-Receipt": receipt } })).data,
+};
+
+
+export type SessionPolicyTransitionCommand = {
+  id: string; expected_version: number; operation: "schedule" | "retire";
+  effective_at?: string; transition_end?: string;
+};
+export type SessionPolicyTransitionPlan = {
+  digest: string; expiry: string; phase: string; version: number;
+  impact: { affected_users: number; active_families: number; local_recovery_candidate_exists: boolean };
+};
+export const sessionPolicyTransitionHttp = {
+  confirm: async (revision:number, command:SessionPolicyTransitionCommand, password:string, code:string, signal:AbortSignal) =>
+    (await api.post<{receipt:string;expires_at:string}>("/access/reauth/policy-transition", {
+      preview:{revision,command},password,totp_code:code,
+    },{signal})).data,
+  preview: async (revision:number, command:SessionPolicyTransitionCommand, signal:AbortSignal) =>
+    (await api.post<SessionPolicyTransitionPlan>("/access/session-policies/transition/preview",{revision,command},{signal})).data,
+  apply: async (revision:number, command:SessionPolicyTransitionCommand, plan:SessionPolicyTransitionPlan, receipt:string, signal:AbortSignal) =>
+    (await api.post<{id:string;version:number;phase:string;revision:number}>("/access/session-policies/transition/apply",{
+      revision,command,digest:plan.digest,expiry:plan.expiry,
+    },{signal,headers:proofHeaders(receipt)})).data,
+};
+
+export type OidcProofOperation = AdministrativeOperation | "global" | "enroll" | "export" | "report-submit" | "report-download" |
+  "sensitive-page" | "sensitive-detail" | "sensitive-facets";
+type OidcReauthStart = {authorization_url:string;state:string};
+type OidcEnrollmentTicket = {enrollment:string;secret:string;otpauth_uri:string;expires_at:string};
+export const oidcReauthHttp = {
+  start: async (operation:OidcProofOperation,command:unknown,signal:AbortSignal) =>
+    (await api.post<OidcReauthStart>("/access/reauth/oidc/start",{operation,command},{signal})).data,
+  complete: async (state:string,code:string,totp_code:string|undefined,signal:AbortSignal) =>
+    (await api.post<LocalReceipt|OidcEnrollmentTicket>("/access/reauth/oidc/complete",{state,code,totp_code},{signal})).data,
+  enroll: async (enrollment:string,totp_code:string,signal:AbortSignal) =>
+    (await api.post<{recovery_codes:string[];sign_in_required:true}>("/access/reauth/oidc/enroll",{enrollment,totp_code},{signal})).data,
 };

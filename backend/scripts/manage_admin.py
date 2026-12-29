@@ -51,6 +51,7 @@ import os
 import re
 import sys
 from typing import Optional
+from uuid import UUID
 
 from datetime import datetime, timezone
 
@@ -506,6 +507,36 @@ async def cmd_onboarding_off(email: str) -> None:
         )
 
 
+async def cmd_recover_session_policy(args) -> None:
+    from app.services.session_recovery import retire_blocking_policy
+
+    password = getpass.getpass("Local recovery administrator password: ")
+    code = getpass.getpass("Current TOTP: ")
+    async with AsyncSessionLocal() as db:
+        result = await retire_blocking_policy(
+            db, installation_id=args.installation, revision=args.revision, policy_id=args.policy,
+            version=args.version, administrator=args.administrator, password=password, code=code,
+        )
+        await _audit_cli(db, "access.policy.change", {**result, "operation": "host_policy_recovery",
+                                                     "reason": "no_compatible_local_factor", "result": "applied"})
+        await db.commit()
+        print(f"[OK] Retired one blocking policy at revision {result['revision']}.")
+        print("Keep ingress closed until reconciliation and fresh local sign-in with MFA.")
+
+
+async def cmd_session_quarantine(installation_id: UUID, revision: int) -> None:
+    from app.services.session_recovery import quarantine_restored_session_state
+
+    async with AsyncSessionLocal() as db:
+        result = await quarantine_restored_session_state(db, installation_id, revision)
+        await _audit_cli(db, "access.policy.change", {**result, "operation": "session_restore_quarantine",
+                                                     "reason": "restore_quarantine", "result": "applied"})
+        await db.commit()
+        print(f"[OK] Quarantined restored sessions; policy revision {result['revision']}.")
+        print("Keep ingress closed. Reconcile post-snapshot policy and credential changes, "
+              "replace the restored Redis state and invalidate old JWT signing authority before reopening.")
+
+
 async def cmd_list() -> None:
     async with AsyncSessionLocal() as db:
         r = await db.execute(select(User).order_by(User.role, User.email))
@@ -657,6 +688,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_onboarding_off.add_argument("--email", "-e", required=True, help="User email")
 
+    recover = sub.add_parser("recover-session-policy", help="Retire one incompatible factor rule offline")
+    for name in ("installation", "policy", "administrator"):
+        recover.add_argument("--" + name, required=True, type=UUID)
+    for name in ("version", "revision"):
+        recover.add_argument("--" + name, required=True, type=int)
+    recover.add_argument("--confirm-closed-ingress", required=True, action="store_true")
+    p_quarantine = sub.add_parser(
+        "session-quarantine", help="Quarantine restored human sessions and external identity sources"
+    )
+    p_quarantine.add_argument("--installation", required=True, type=UUID)
+    p_quarantine.add_argument("--revision", required=True, type=int)
+    p_quarantine.add_argument("--confirm-closed-ingress", required=True, action="store_true")
+
     sub.add_parser(
         "list", help="List all users with lock status, second factor and onboarding"
     )
@@ -686,6 +730,10 @@ def main() -> None:
         asyncio.run(cmd_mfa_off(args.email))
     elif args.command == "onboarding-off":
         asyncio.run(cmd_onboarding_off(args.email))
+    elif args.command == "recover-session-policy":
+        asyncio.run(cmd_recover_session_policy(args))
+    elif args.command == "session-quarantine":
+        asyncio.run(cmd_session_quarantine(args.installation, args.revision))
     elif args.command == "list":
         asyncio.run(cmd_list())
     else:  # pragma: no cover

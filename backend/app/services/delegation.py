@@ -254,12 +254,12 @@ class Delegation:
                         "closed" if g.closed_at else "expired" if src.utc(g.ends_at) <= at
                         else "pending" if src.utc(g.starts_at) > at else "active"))
 
-    async def decide(self, request, *, local):
+    async def decide(self, request, *, local, receipt_token=None):
         db = self.db
         if db.new or db.deleted or db.dirty or db.in_nested_transaction():
             raise RuntimeError("Delegation needs a clean transaction")
         try:
-            return await self._execute(request, local)
+            return await self._execute(request, local, receipt_token)
         except HTTPException as exc:
             await db.rollback()
             await record_denial(db, self.binding.user_id, "delegation." + request.change.kind,
@@ -271,7 +271,7 @@ class Delegation:
         finally:
             await db.rollback()
 
-    async def _execute(self, request, local):
+    async def _execute(self, request, local, receipt_token):
         db, change = self.db, request.change
         applying = isinstance(request, Apply)
         reduction = isinstance(change, Withdraw)
@@ -292,6 +292,12 @@ class Delegation:
                     visible(parent and within(parent, at))
                 return {"target_id": prior.target_id, "revision": prior.revision}
         consistent(request.revision == revision)
+        confirmed = None
+        if applying:
+            from app.services.session_receipts import AdministrativeEffect
+
+            operation = "delegation-limit" if local else "delegation-grant"
+            confirmed = await AdministrativeEffect(self.binding, operation, request, receipt_token).authorize(db, actor, revision)
         target = change.target_id if reduction else request.target_id if applying else uuid4()
         deadline = src.utc(request.valid_until) if applying else at + timedelta(minutes=3)
         if not reduction:
@@ -324,6 +330,10 @@ class Delegation:
                     "effect": effect if local else {"own_only": True}}
         consistent(hmac.compare_digest(digest, request.preview_digest))
         await trial.commit()
+        if isinstance(change, Issue):
+            from app.services.session_policies import enforce_transition_expansion
+
+            await enforce_transition_expansion(db, {change.recipient_id}, actor_id=actor.id, at=src.now())
         new = await db.scalar(update(AccessPolicy).where(
             AccessPolicy.id == 1, AccessPolicy.revision == revision
         ).values(revision=revision + 1, updated_at=at).returning(AccessPolicy.revision))
@@ -346,5 +356,8 @@ class Delegation:
         if not (local and reduction):
             require(await _entitled(self.license))
         consistent((await self.license.status())["state"] == status[1] and src.now() < deadline)
+        from app.services.session_receipts import require_confirmation_current
+
+        require_confirmation_current(confirmed)
         await db.commit()
         return {"revision": new, "target_id": target}

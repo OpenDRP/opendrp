@@ -241,12 +241,12 @@ class Reviews:
                                   reviewers=[p for p in people if p["id"] not in info["conflicts"]]))
         return dict(revision=revision, items=items, has_more=len(ids) > 20, enabled=status[-1])
 
-    async def decide(self, request):
+    async def decide(self, request, *, receipt_token=None):
         db = self.db
         if db.new or db.deleted or db.dirty or db.in_nested_transaction():
             raise RuntimeError("Reviews require a clean transaction")
         try:
-            return await self._execute(request)
+            return await self._execute(request, receipt_token)
         except HTTPException as exc:
             await db.rollback()
             await record_denial(db, self.binding.user_id, "review." + request.change.kind,
@@ -257,7 +257,7 @@ class Reviews:
         finally:
             await db.rollback()
 
-    async def _execute(self, request):
+    async def _execute(self, request, receipt_token):
         db, change = self.db, request.change
         applying = isinstance(request, ReviewApply)
         opening = isinstance(change, OpenReview)
@@ -275,6 +275,11 @@ class Reviews:
                 return {"target_id": receipt.target_id, "revision": receipt.revision}
 
         consistent(revision == request.revision)
+        confirmed = None
+        if applying:
+            from app.services.session_receipts import AdministrativeEffect
+
+            confirmed = await AdministrativeEffect(self.binding, "review", request, receipt_token).authorize(db, actor, revision)
         deadline = request.valid_until if applying else at + timedelta(minutes=3)
         consistent(at < deadline <= at + timedelta(minutes=3))
         raw = await _snapshot(db)
@@ -374,5 +379,8 @@ class Reviews:
                      "revision": new, "decision": str(request.request_id), "result": "applied"})
         await validate_family(db, actor, self.binding)
         consistent((await self.guard.license.status())["state"] == status[1] and src.now() < deadline)
+        from app.services.session_receipts import require_confirmation_current
+
+        require_confirmation_current(confirmed)
         await db.commit()
         return {"target_id": target, "revision": new}

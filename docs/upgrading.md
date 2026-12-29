@@ -43,7 +43,7 @@ python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PR
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
 ```
 
-3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0009_external_identity` for a checkout with the external identity schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0010_session_policies` for a checkout with the session policy schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
 4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
 5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
 
@@ -624,3 +624,69 @@ It adds independent identity, mapping, membership and session tables. Existing
 accounts and manual grants are preserved. Stop older binaries and rehearse
 backup restoration with sign-in closed. Downgrade is refused when identity
 history exists. See [external identity](access-management.md#external-identity-in-the-closed-application).
+
+### Development revision 0010_session_policies
+
+This revision follows 0009_external_identity. It creates the session policy,
+family assurance, provider assurance profile and one-time confirmation receipt
+tables without enabling a policy or inferring authentication evidence for existing
+sessions. It preserves existing Community sign-in and access state. The downgrade
+guard refuses to remove any nonempty session policy, assurance, profile or
+confirmation table.
+
+The explicitly isolated test composition includes policy drafts, verified-factor
+evidence, local confirmation and provider-profile administration. It is still
+under development. Policy activation, controlled recovery and the complete
+operation and browser matrices must be accepted before exposing the new
+administration surface in an ordinary installation. Confirmation values are
+short-lived and bound to a current family and a particular operation; the
+database stores only their digests. They do not confer grants.
+
+Restored session evidence is not proof of a current sign-in. On an isolated
+EAM restoration with ingress and workers stopped, the host operator can run
+the following explicit quarantine command against the restored database:
+
+\`\`\`sh
+python -m scripts.manage_admin session-quarantine --installation <deployment-id> --revision <restored-revision> --confirm-closed-ingress
+\`\`\`
+
+The command checks the installation and revision and atomically revokes
+restored human session families, invalidates their assurance generations,
+quarantines external memberships and advances the audited policy revision.
+It preserves session and confirmation history. Keep ingress closed, reconcile
+changes made after the snapshot, use a fresh isolated Redis volume and
+invalidate the pre-restore JWT signing authority before reopening. Confirm a
+fresh working local recovery administrator and current access policy. The
+command neither reconciles missing post-snapshot evidence nor reopens ingress.
+
+The nullable `jobs.session_authority` column is internal. Regulated jobs
+carry the submitting family, installation, credential and policy revisions,
+the operation and the original proof deadline. Connectors and report workers
+recheck those bounds. They cannot renew a confirmation. The offline importer
+requires the column to be empty for older jobs and full restores compare it.
+A nonempty binding also prevents a downgrade.
+
+In the isolated composition, the server classifies each global API operation
+by method and route template. A fresh confirmation can be required for an
+export, disclosure, report or administrative action. The client must wait for
+a deliberate continuation and submit the unchanged request with its single-use
+confirmation. Changed inputs, expired confirmations or changed permissions
+require a fresh decision. Passive polling and reads do not extend idle time.
+A service token does not inherit a human confirmation.
+
+If incompatible factor requirements have removed every local recovery path,
+close ingress and stop workers. Verify the installation and the affected
+administrator, policy version and access revision independently. On the host,
+run the following command with the current values.
+
+```sh
+python -m scripts.manage_admin recover-session-policy --installation <deployment-id> --revision <revision> --policy <policy-id> --version <policy-version> --administrator <local-admin-id> --confirm-closed-ingress
+```
+
+Enter the designated local administrator's password and a fresh local TOTP
+at the prompts. The command refuses if another local path remains, the
+selected rule does not block that account or retiring it would not restore
+local sign-in. It retires only the selected policy, revokes the administrator's
+families and records the decision. It does not remove the factor or issue
+a session. Keep ingress closed until a fresh local MFA sign-in and policy
+reconciliation have succeeded.

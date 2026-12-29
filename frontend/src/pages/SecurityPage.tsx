@@ -19,6 +19,8 @@ import { auditCategory, auditTone, describeAuditEntry } from "@/lib/audit";
 import { TIME_ZONE_HINT, formatDateTime } from "@/lib/datetime";
 import { useAuthStore } from "@/store/auth";
 import { MfaEnrolment } from "@/components/Auth/MfaEnrolment";
+import { useAccess } from "@/components/Access/AccessContext";
+import { isOidcSession, OidcEnrollment } from "@/components/Access/OidcContinuation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -57,6 +59,9 @@ const EVENT_ICONS: Record<string, LucideIcon> = {
   "auth.password.changed": KeyRound,
   "auth.password.change_failed": ShieldAlert,
   "auth.session.revoked": LogOut,
+  "auth.session_policy.revoked": LogOut,
+  "auth.reauthentication.success": ShieldCheck,
+  "auth.reauthentication.failure": ShieldAlert,
   "auth.sessions.revoked_others": LogOut,
   "auth.logout": LogOut,
   "auth.refresh.failure": MailCheck,
@@ -163,6 +168,8 @@ export default function SecurityPage() {
 function PersonalSecurity() {
   const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const access = useAccess();
+  const oidc = useAuthStore(s=>isOidcSession(s.token));
 
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -351,7 +358,7 @@ function PersonalSecurity() {
               </p>
             </>
           ) : (
-            <MfaEnrolment />
+            access.kind !== "inactive" && oidc ? <OidcEnrollment/> : <MfaEnrolment />
           )}
         </CardContent>
       </Card>

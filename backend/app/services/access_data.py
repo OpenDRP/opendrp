@@ -124,6 +124,22 @@ def _render(rows: list[dict[str, Any]]) -> str:
     return output.getvalue()
 
 
+def export_confirmation_target(query: Query, output: str) -> str:
+    from app.services.session_receipts import request_digest
+
+    return request_digest("access.export", {"query": query.model_dump(mode="json"), "output": output})
+
+
+def sensitive_confirmation_target(operation: str, query: Query, item: UUID | None = None) -> str:
+    from app.services.session_receipts import request_digest
+
+    if operation == "detail":
+        query = Query(dataset=query.dataset, sensitive=query.sensitive, revision=query.revision, related=query.related)
+    return request_digest("access.sensitive." + operation, {
+        "query": query.model_dump(mode="json"), "item": str(item) if item else None,
+    })
+
+
 class ScopedData:
     """One live decision per operation. Results leave only after audit commit."""
 
@@ -133,13 +149,15 @@ class ScopedData:
         self.license = license_service
         self.postgres = db.get_bind().dialect.name == "postgresql"
 
-    def _use(self, query: Query, *, target: UUID | None = None, action: Action | None = None) -> Any:
+    def _use(self, query: Query, *, target: UUID | None = None, action: Action | None = None,
+             receipt_token: str | None = None, receipt_target: str | None = None) -> Any:
         primary = Action.ASSETS_READ if query.dataset == "assets" else Action.FINDINGS_READ
         return authorized_collection(
             self.db, self.binding, action or primary,
             additional=frozenset({primary}), expected_revision=query.revision,
             target_id=target or query.related or self.binding.user_id,
             sensitive=query.sensitive, license_service=self.license,
+            receipt_token=receipt_token, receipt_target=receipt_target,
         )
 
     @staticmethod
@@ -163,8 +181,9 @@ class ScopedData:
                                     for col in (rows.c.label, rows.c.kind, rows.c.status))))
         return stmt.subquery()
 
-    async def page(self, query: Query) -> Page:
-        async with self._use(query) as use:
+    async def page(self, query: Query, *, receipt_token: str | None = None) -> Page:
+        async with self._use(query, receipt_token=receipt_token,
+                             receipt_target=sensitive_confirmation_target("page", query)) as use:
             # One statement and snapshot, even when the requested page is empty.
             rows = select(self._rows(use, query, interactive=True)).cte("permitted")
             count = select(func.count().label("total")).select_from(rows).subquery()
@@ -179,17 +198,20 @@ class ScopedData:
                         items=[_dto(row) for row in results if row["id"] is not None])
 
     async def detail(self, dataset: Dataset, item: UUID, *, sensitive: bool = False,
-                     revision: int | None = None, related: UUID | None = None) -> dict[str, Any]:
+                     revision: int | None = None, related: UUID | None = None,
+                     receipt_token: str | None = None) -> dict[str, Any]:
         query = Query(dataset=dataset, sensitive=sensitive, revision=revision, related=related)
-        async with self._use(query, target=item) as use:
+        async with self._use(query, target=item, receipt_token=receipt_token,
+                             receipt_target=sensitive_confirmation_target("detail", query, item)) as use:
             rows = self._rows(use, query, interactive=True)
             row = (await self.db.execute(select(rows).where(rows.c.id == item))).mappings().one_or_none()
             if row is None:
                 raise NotFoundException("access_object_not_found")
             return _dto(row)
 
-    async def facets(self, query: Query) -> dict[str, Any]:
-        async with self._use(query) as use:
+    async def facets(self, query: Query, *, receipt_token: str | None = None) -> dict[str, Any]:
+        async with self._use(query, receipt_token=receipt_token,
+                             receipt_target=sensitive_confirmation_target("facets", query)) as use:
             rows = self._rows(use, query)
             stats = await self.db.execute(select(rows.c.status, func.count()).group_by(rows.c.status))
             labels: ScalarResult[str] = await self.db.scalars(select(rows.c.label).distinct().order_by(rows.c.label).limit(25))
@@ -208,9 +230,12 @@ class ScopedData:
                 modules[dataset] = {"total": sum(g["count"] for g in groups), "series": groups}
             return {"revision": use.revision, "modules": modules}
 
-    async def export(self, query: Query, *, output: Literal["json", "csv"] = "json") -> str:
+    async def export(self, query: Query, *, output: Literal["json", "csv"] = "json",
+                     receipt_token: str | None = None) -> str:
         """Bounded inline export only. No stored artifact or deferred delivery."""
-        async with self._use(query, action=Action.EXPORTS_CREATE) as use:
+        target = export_confirmation_target(query, output)
+        async with self._use(query, action=Action.EXPORTS_CREATE,
+                             receipt_token=receipt_token, receipt_target=target) as use:
             if query.dataset not in _EXPORTS or query.offset or output not in ("csv", "json"):
                 raise ForbiddenException("access_unsupported_export")
             rows = self._rows(use, query, credit=output == "csv")

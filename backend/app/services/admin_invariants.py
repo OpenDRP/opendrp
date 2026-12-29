@@ -124,22 +124,36 @@ async def ensure_admins_after_removal(
     an old password hash or from an external identity.
     """
     await lock_active_admin_set(db)
-    policy = await db.get(AccessPolicy, 1, populate_existing=True)
-    if policy is None:
-        raise LastActiveAdminError("Access policy unavailable")
+    from app.models.session_policy import SessionPolicy
+
     candidates = select(User.id).where(
         User.role == "admin", User.is_active.is_(True), User.access_mode == "legacy",
         User.id.not_in(removed),
     )
-    if (await db.execute(candidates.limit(1))).scalar_one_or_none() is None:
+    # One statement, one snapshot under the writer lock. A pending rule
+    # still requires the complete prospective factor check.
+    facts = (await db.execute(select(
+        AccessPolicy.protected_enrollment, candidates.exists(),
+        select(User.id).where(User.access_mode == "managed").exists(),
+        candidates.where(User.local_recovery_ready.is_(True)).exists(),
+        select(SessionPolicy.id).where(SessionPolicy.phase.in_(("scheduled", "enforced"))).exists(),
+    ).where(AccessPolicy.id == 1))).one_or_none()
+    if facts is None:
+        raise LastActiveAdminError("Access policy unavailable")
+    protected, global_admin, managed, local, policies = facts
+    if not global_admin:
         raise LastActiveAdminError()
-    managed_present = (await db.execute(
-        select(User.id).where(User.access_mode == "managed").limit(1)
-    )).scalar_one_or_none() is not None
-    if require_recovery or policy.protected_enrollment or managed_present:
-        local = candidates.where(User.local_recovery_ready.is_(True))
-        if (await db.execute(local.limit(1))).scalar_one_or_none() is None:
-            raise LastActiveAdminError("Cannot remove the last active local recovery admin")
+    if (require_recovery or protected or managed) and not local:
+        raise LastActiveAdminError("Cannot remove the last active local recovery admin")
+    if not policies:
+        return
+    from app.services.session_policies import ensure_policy_recovery
+    from app.core.exceptions import ForbiddenException
+
+    try:
+        await ensure_policy_recovery(db, excluded=frozenset(removed))
+    except ForbiddenException:
+        raise LastActiveAdminError("Cannot remove the last working local recovery admin") from None
 
 
 def admin_state_summary(target: Any) -> dict[str, Any]:

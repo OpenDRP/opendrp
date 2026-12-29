@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AdministrativePrompt, confirmationRequired } from "./ConfirmationPrompt";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, TIME_ZONE_HINT } from "@/lib/datetime";
 import { reviewHttp, type ReviewCommand, type ReviewEntry, type ReviewFacts,
@@ -59,7 +60,8 @@ function Queue({revision, refresh}:{revision:number;refresh:()=>void}) {
   const [rows,setRows] = useState<ReviewEntry[]>();
   const [selected,setSelected] = useState<string[]>([]);
   const [version,reload] = useState(0);
-  const [plan,setPlan] = useState<ReviewPlan>();
+  const [plan,setPlan]=useState<ReviewPlan>();
+  const [requestId,setRequestId]=useState<string>();
   const [message,setMessage] = useState("");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
@@ -101,23 +103,29 @@ function Queue({revision, refresh}:{revision:number;refresh:()=>void}) {
     const timer=window.setTimeout(()=>reload(n=>n+1),Math.max(1000,Math.min(2_000_000_000,...dates)));
     return ()=>window.clearTimeout(timer);
   },[rows,busy,plan]);
-  async function submit(change?:ReviewCommand) {
+  async function submit(change?:ReviewCommand,receipt?:string) {
     if(!change&&!plan)return;
     const c=start();
     setBusy(true);setError("");setMessage("");
+    const id = !change && plan ? requestId ?? crypto.randomUUID() : undefined;
     try {
       if(change){
-        origin.current=document.activeElement as HTMLElement;
+        setRequestId(undefined); origin.current=document.activeElement as HTMLElement;
         const result=await reviewHttp.preview(revision,change,c.signal);
         if(!c.signal.aborted)setPlan(result);
       } else if(plan){
-        const saved=await reviewHttp.apply(plan,crypto.randomUUID(),c.signal);
+        if(!id)return;
+        const saved=receipt?await reviewHttp.apply(plan,id,c.signal,receipt):await reviewHttp.apply(plan,id,c.signal);
         if(c.signal.aborted)return;
-        reset();setMessage("Review saved. Policy revision "+saved.revision+".");
+        setRequestId(undefined);reset();setMessage("Review saved. Policy revision "+saved.revision+".");
         reload(n=>n+1);refresh();
       }
     } catch(e) {
-      if(!c.signal.aborted){reset();setError(accessMessage(e));reload(n=>n+1);refresh();}
+      if(id && !receipt && await confirmationRequired(e)){
+        if(!c.signal.aborted)setRequestId(id);
+        return;
+      }
+      if(!c.signal.aborted){setRequestId(undefined);reset();setError(accessMessage(e));reload(n=>n+1);refresh();}
     } finally {if(!c.signal.aborted)setBusy(false);}
   }
   function create(e:FormEvent<HTMLFormElement>) {
@@ -184,8 +192,11 @@ function Queue({revision, refresh}:{revision:number;refresh:()=>void}) {
       {plan.change.kind==="revoke" && <p>Revoked sources stop working. Independent permissions remain.</p>}
       <Impact effect={plan.effect}/>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={()=>submit()}>Confirm review</Button>
-        <Button disabled={busy} variant="outline" onClick={()=>{setPlan(undefined);window.requestAnimationFrame(()=>origin.current?.focus());}}>Cancel</Button>
+        {requestId && <AdministrativePrompt operation="review"
+          command={{revision:plan.revision,change:plan.change,valid_until:plan.valid_until,preview_digest:plan.preview_digest,request_id:requestId}}
+          proceed={receipt=>void submit(undefined,receipt)} cancel={()=>{setRequestId(undefined);setPlan(undefined);}}/>}
+        <Button disabled={busy||!!requestId} onClick={()=>void submit()}>Confirm review</Button>
+        <Button disabled={busy} variant="outline" onClick={()=>{setRequestId(undefined);setPlan(undefined);window.requestAnimationFrame(()=>origin.current?.focus());}}>Cancel</Button>
       </div>
     </div>}
   </div>;

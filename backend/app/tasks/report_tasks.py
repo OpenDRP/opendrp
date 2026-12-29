@@ -442,6 +442,15 @@ async def _generate_report(task, rid: uuid.UUID, job_id: str | None):
             return {"status": "failed", "report_id": report_id, "job_id": job_id}
 
         template, created_by = r.template, r.created_by
+        # Resolve bound work by the durable report link, not an optional broker id.
+        from sqlalchemy import select as select_job
+
+        bound = (await db.scalars(select_job(Job).where(
+            Job.job_type == "report.generate", Job.params["report_id"].as_string() == report_id,
+            Job.session_authority.is_not(None),
+        ))).one_or_none()
+        if bound is not None and (str(bound.id) != job_id or bound.created_by != created_by):
+            return {"error": "report_job_mismatch", "report_id": report_id, "job_id": job_id}
         sections, branding_version = r.sections, r.branding_version
         if template == "executive_v1":
             try:
@@ -467,6 +476,13 @@ async def _generate_report(task, rid: uuid.UUID, job_id: str | None):
             return {"status": "claim_lost", "report_id": report_id, "job_id": job_id}
 
         async def current_actor(session, *, lock=False):
+            if bound is not None:
+                from app.services.legacy_effects import verify_work
+
+                try:
+                    await verify_work(session, bound.session_authority, created_by)
+                except HTTPException:
+                    raise ValueError("report_actor_forbidden") from None
             actor = await session.get(User, created_by, populate_existing=True,
                                       with_for_update={"read": True} if lock else None) if created_by else None
             if actor is None or actor.must_enrol_mfa or not ReportBrandingService.actor_allowed(

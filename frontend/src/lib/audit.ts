@@ -53,6 +53,9 @@ export const ACCOUNT_SECURITY_ACTIONS = [
   "auth.password.changed",
   "auth.password.change_failed",
   "auth.session.revoked",
+  "auth.session_policy.revoked",
+  "auth.reauthentication.success",
+  "auth.reauthentication.failure",
   "auth.sessions.revoked_others",
   "auth.logout",
   "auth.refresh.failure",
@@ -316,6 +319,9 @@ const AUDIT_DESCRIPTIONS: Record<string, (details: Details) => string> = {
   "auth.password.change_failed": () =>
     "Password change refused — the current password did not match",
   "auth.session.revoked": () => "A signed-in session was revoked",
+  "auth.session_policy.revoked": () => "Session ended by security policy",
+  "auth.reauthentication.success": () => "Identity reconfirmed for a protected operation",
+  "auth.reauthentication.failure": () => "Identity confirmation refused",
   "auth.sessions.revoked_others": (d) => extraSessions(d, "Other sessions signed out"),
   "auth.logout": () => "Signed out",
   "auth.refresh.success": () => "Session refreshed",
@@ -565,6 +571,7 @@ const DANGEROUS_ACTIONS = new Set([
   "auth.login.locked",
   "auth.mfa.failure",
   "auth.mfa.setup_failed",
+  "auth.reauthentication.failure",
   "auth.mfa.required",
   "auth.password.change_failed",
   "auth.refresh.failure",
@@ -578,6 +585,7 @@ const WARNING_ACTIONS = new Set([
   "auth.mfa.disabled",
   "auth.password.changed",
   "auth.session.revoked",
+  "auth.session_policy.revoked",
   "auth.sessions.revoked_others",
 ]);
 

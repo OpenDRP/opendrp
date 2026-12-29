@@ -122,6 +122,10 @@ class LicenseService:
         digest = fingerprint(compact)
         if digest != expected_fingerprint:
             raise LicenseError("preview_mismatch")
+        from app.services.admin_invariants import lock_active_admin_set
+        from app.services.session_policy_lifecycle import settle_schedules_before_license_replacement
+
+        await lock_active_admin_set(self.db)
         row = await self.row(lock=True)
         now = self.clock()
         if digest == row.fingerprint:
@@ -130,6 +134,7 @@ class LicenseService:
             raise LicenseError("license_conflict")
         compact, claims = self.candidate(row, compact, now)
         old = self.current(row)
+        await settle_schedules_before_license_replacement(self.db, row, old, now, user_id)
         # The predicate also protects concurrent writes when row locking is not
         # available (SQLite is used by the ordinary test suite).
         result = await self.db.execute(

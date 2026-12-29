@@ -144,8 +144,8 @@ function AccessShell() {
   return <AppLayout key={JSON.stringify([user?.id, user?.role, sessionVersion])} />;
 }
 
-export default function App({ accessClient }: {accessClient?: AccessClient} = {}) {
-  return <AccessProvider client={accessClient}><AppRoutes /></AccessProvider>;
+export default function App({ accessClient, confirmation }: {accessClient?: AccessClient; confirmation?: React.ReactNode} = {}) {
+  return <AccessProvider client={accessClient}>{confirmation}<AppRoutes /></AccessProvider>;
 }
 
 function AppRoutes() {

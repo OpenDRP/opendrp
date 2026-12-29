@@ -155,6 +155,7 @@ async def test_clean_database_upgrades_to_head_and_seeds_required_registry(monke
             "eam_assignments", "eam_limits", "eam_candidates", "eam_paths", "eam_delegated", "eam_receipts",
             "eam_reviews", "eam_review_decisions",
             "eam_identity_providers", "eam_identity_links", "eam_identity_mappings", "eam_identity_memberships", "eam_identity_sessions",
+            "eam_session_policies", "eam_family_assurance", "eam_provider_assurance_profiles", "eam_session_proof_receipts",
             "eam_report_proofs",
             "eam_report_assets",
             "eam_report_recipients",
@@ -982,7 +983,7 @@ async def test_report_branding_migration_preserves_legacy_rows(monkeypatch):
             assert tuple(row) == (before_report, "standard", None, None)
             assert (await conn.execute(text(
                 "SELECT to_jsonb(j) FROM jobs j WHERE id=:id"
-            ), {"id": job_id})).scalar_one() == before_job
+            ), {"id": job_id})).scalar_one() == {**before_job, "session_authority": None}
             assert tuple((await conn.execute(text(
                 "SELECT v.version,v.display_name,v.accent_color,v.logo_png "
                 "FROM report_branding_profile p JOIN report_branding_versions v "
@@ -1131,7 +1132,7 @@ async def test_external_identity_upgrade_and_downgrade_guard(monkeypatch):
         await asyncio.to_thread(_run_migration, "downgrade", "base")
         await asyncio.to_thread(_run_migration, "upgrade", "0008_access_reviews")
         previous = await _table_names(engine)
-        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "upgrade", "0009_external_identity")
         added = {"eam_identity_providers", "eam_identity_links", "eam_identity_mappings",
                  "eam_identity_memberships", "eam_identity_sessions"}
         assert (await _table_names(engine)) - previous == added
@@ -1149,6 +1150,52 @@ async def test_external_identity_upgrade_and_downgrade_guard(monkeypatch):
         async with engine.begin() as connection:
             await connection.execute(text("DELETE FROM eam_identity_links"))
         await asyncio.to_thread(_run_migration, "downgrade", "0008_access_reviews")
+        assert await _table_names(engine) == previous
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+@pytest.mark.asyncio
+async def test_session_policy_foundation_upgrade_and_downgrade_guard(monkeypatch):
+    from uuid import uuid4
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    try:
+        await asyncio.to_thread(_run_migration, "downgrade", "base")
+        await asyncio.to_thread(_run_migration, "upgrade", "0009_external_identity")
+        previous = await _table_names(engine)
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        added = {"eam_session_policies", "eam_family_assurance", "eam_provider_assurance_profiles", "eam_session_proof_receipts"}
+        assert (await _table_names(engine)) - previous == added
+        async with engine.begin() as connection:
+            for table in sorted(added):
+                assert (await connection.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
+            await connection.execute(text("""
+                INSERT INTO eam_session_policies
+                    (id, installation_id, version, selector, phase, idle_minutes,
+                     absolute_hours, proof_minutes, factors, operations, effective_at,
+                     transition_end, created_by, created_at)
+                VALUES (:id, :installation, 1, 'managed', 'draft', 30, 8, 10,
+                        '["local_totp"]', '["export"]', now(), now(), :actor, now())
+            """), {"id": uuid4(), "installation": uuid4(), "actor": uuid4()})
+        with pytest.raises(RuntimeError, match="Session policy history"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0009_external_identity")
+        assert added <= await _table_names(engine)
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM eam_session_policies"))
+            job_id = uuid4()
+            await connection.execute(text(
+                "INSERT INTO jobs (id,job_type,status,session_authority) "
+                "VALUES (:id,'report.generate','pending','{}')"
+            ), {"id": job_id})
+        with pytest.raises(RuntimeError, match="Session-bound work"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0009_external_identity")
+        async with engine.begin() as connection:
+            assert (await connection.execute(text(
+                "SELECT session_authority FROM jobs WHERE id=:id"
+            ), {"id": job_id})).scalar_one() == {}
+            await connection.execute(text("DELETE FROM jobs WHERE id=:id"), {"id": job_id})
+        await asyncio.to_thread(_run_migration, "downgrade", "0009_external_identity")
         assert await _table_names(engine) == previous
         await asyncio.to_thread(_run_migration, "upgrade", "head")
     finally:
