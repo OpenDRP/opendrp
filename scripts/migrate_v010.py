@@ -24,8 +24,23 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0010_session_policies"
+NEW = "0011_scim_provisioning"
 EAM_TABLES = {
+    "eam_scim_sources",
+    "eam_scim_credentials",
+    "eam_scim_users",
+    "eam_scim_groups",
+    "eam_scim_members",
+    "eam_scim_periods",
+    "eam_scim_anchors",
+    "eam_scim_bindings",
+    "eam_scim_mappings",
+    "eam_scim_evidence",
+    "eam_scim_changes",
+    "eam_scim_impacts",
+    "eam_scim_incidents",
+    "eam_scim_reconciliations",
+    "eam_scim_outbox",
     "eam_policy",
     "eam_roles",
     "eam_user_groups",

@@ -77,6 +77,7 @@ async def store_oidc_state(state: str, *, nonce: str, code_verifier: str,
     payload = {"nonce": nonce, "code_verifier": code_verifier}
     if redirect_uri is not None:
         payload["context"] = oidc_context(redirect_uri)
+        payload["challenge_at"] = str(time.time())
     await _store_payload("state", state, payload, _OIDC_STATE_TTL_SECONDS)
 
 

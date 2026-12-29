@@ -17,6 +17,7 @@ from tests.route_table import operations, route_capabilities, unprotected_operat
 
 PREFIX = "/api/v1/access"
 ADMIN = {
+    "GET /scim", "POST /scim/preview", "POST /scim/apply",
     "GET /identity", "POST /identity/preview", "POST /identity/apply",
     "GET /reviews", "GET /reviews/options", "POST /reviews/preview", "POST /reviews/apply",
     "GET /delegation/limits", "POST /delegation/limits/preview", "POST /delegation/limits/apply",
@@ -50,7 +51,7 @@ def test_only_explicit_isolated_composition(monkeypatch):
     assert set(gates) == {f"{method.upper()} {path}" for path, methods in api.items() for method in methods}
     confirmation = f"POST {PREFIX}/reauth/global"
     assert gates[confirmation] == {Capability.SELF_SERVICE}
-    assert len(set(gates) - {confirmation}) == 54
+    assert len(set(gates) - {confirmation}) == 57
     from app.services.session_policy_routes import classified
 
     assert all(classified(*key.split(" ", 1)) for key in gates)

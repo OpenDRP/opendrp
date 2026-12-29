@@ -178,6 +178,7 @@ ADMINISTRATIVE_PURPOSES = {
     "delegation-limit": ("delegation", frozenset({"delegation"})),
     "delegation-grant": ("delegation", frozenset({"delegation", "grant"})),
     "review": ("review", frozenset({"review", "grant"})),
+    "scim": ("identity", frozenset({"identity","grant"})),
     "identity": ("identity", frozenset({"identity", "grant"})),
 }
 

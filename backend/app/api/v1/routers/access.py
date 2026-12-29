@@ -27,6 +27,7 @@ from app.schemas.session_policy import (
     DraftApply, DraftPreview, PolicyTransitionApply, PolicyTransitionPreview, ProviderProfileApply, ProviderProfilePreview,
 )
 from app.services import access_portal as portal
+from app.services.scim import administration as scim
 from app.services.access_data import (
     Page, Query as DataQuery, ScopedData, Triage, export_confirmation_target, sensitive_confirmation_target,
 )
@@ -192,7 +193,7 @@ class ConfirmationResponse(BaseModel):
 
 
 class AdministrativeConfirmation(LocalConfirmation):
-    operation: Literal["enrollment", "access", "delegation-limit", "delegation-grant", "review", "identity"]
+    operation: Literal["enrollment", "access", "delegation-limit", "delegation-grant", "review", "identity", "scim"]
     command: dict
 
 
@@ -200,7 +201,7 @@ def administrative_command(operation: str, payload: dict) -> BaseModel:
     models: dict[str, type[BaseModel]] = {
         "enrollment": portal.Enrollment, "access": ApplyRequest,
         "delegation-limit": dto.Apply, "delegation-grant": dto.Apply,
-        "review": ReviewApply, "identity": IdentityApply,
+        "review": ReviewApply, "identity": IdentityApply, "scim": scim.Apply,
     }
     try:
         command = models[operation].model_validate(payload)
@@ -508,6 +509,12 @@ def attach_access(app: FastAPI, producer: Celery) -> None:
     """A dedicated integration entry point must supply its own broker."""
     if settings.APP_ENV not in ("test", "integration") or hasattr(app.state, "access_queue"):
         raise RuntimeError("Access composition requires an isolated application")
+    from app.api.v1.routers.provisioning import router as provisioning_router, separate_connections
+
+    directory = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    separate_connections(app, directory)
+    directory.include_router(provisioning_router)
+    app.mount("/scim", directory, name="provisioning")
     app.state.access_queue = producer
     app.include_router(router)
     app.openapi_schema = None
@@ -588,3 +595,24 @@ async def external_identity_preview(db: DB, binding: Binding, actor: Admin, body
 @router.post("/identity/apply")
 async def external_identity_apply(db: DB, binding: Binding, actor: Admin, body: IdentityApply, receipt: ReceiptHeader = None) -> dict:
     return await IdentityAdministration(db, binding).apply(body, receipt_token=receipt)
+
+@router.get("/scim")
+async def scim_view(db: DB,binding: Binding,actor: Admin,source: UUID | None=None,
+                    offset: int=Query(0,ge=0,le=100000)) -> dict:
+    return await scim.Administration(db,binding).listing(source,offset)
+
+
+@router.post("/scim/preview")
+async def scim_preview(db: DB,binding: Binding,actor: Admin,body: scim.Command) -> dict:
+    try:
+        return await scim.Administration(db,binding).preview(body)
+    except scim.Error as exc:
+        raise HTTPException(exc.status,"scim_unavailable") from None
+
+
+@router.post("/scim/apply")
+async def scim_apply(db: DB,binding: Binding,actor: Admin,body: scim.Apply,receipt: ReceiptHeader=None) -> dict:
+    try:
+        return await scim.Administration(db,binding).apply(body,receipt)
+    except scim.Error as exc:
+        raise HTTPException(exc.status,"scim_unavailable") from None

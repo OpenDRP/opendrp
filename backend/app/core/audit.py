@@ -153,6 +153,7 @@ AUDIT_ALLOWED_ACTIONS = frozenset(
         "asset.bulk.delete",
         "settings.update",
         "access.policy.change",
+        "scim.directory",
         "access.review",
         "access.denied",
         "access.use",

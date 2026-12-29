@@ -58,6 +58,7 @@ class VerifiedProof:
     verified_at: datetime
     valid_until: datetime
     groups: frozenset[str] | None
+    challenge_at: datetime | None = None
 
 
 def verified_proof(claims: dict[str, Any], at: datetime) -> VerifiedProof:
@@ -166,6 +167,8 @@ async def oidc_session_family(
 
 def active_memberships(at: datetime, installation_id: UUID, subject: UUID | None = None):
     """Source rows are distinct from manual membership and delegation proofs."""
+    from app.services.scim.evidence import eligible
+
     query = (select(IdentityMembership, IdentityMapping, IdentityLink)
         .join(IdentityMapping, IdentityMapping.id == IdentityMembership.mapping_id)
         .join(IdentityLink, IdentityLink.id == IdentityMembership.link_id)
@@ -180,7 +183,7 @@ def active_memberships(at: datetime, installation_id: UUID, subject: UUID | None
                AccessUserGroup.is_active.is_(True), IdentityMembership.state == "active",
                IdentityMembership.mapping_version == IdentityMapping.version,
                IdentityMembership.license_version == InstallationLicense.version,
-               IdentityMembership.verified_at <= at, IdentityMembership.valid_until > at))
+               eligible(at), IdentityMembership.verified_at <= at, IdentityMembership.valid_until > at))
     return query.where(IdentityLink.user_id == subject) if subject is not None else query
 
 
@@ -217,6 +220,9 @@ async def sync_memberships(db: AsyncSession, link: IdentityLink, proof: Verified
                AccessUserGroup.is_active.is_(True)))}
     target = {i for i, m in mappings.items()
               if entitled and proof.groups is not None and m.external_group in proof.groups}
+    from app.services.scim.evidence import constrain
+
+    proofs = await constrain(db, link, proof, target, mappings, row.version)
     digest = sha256(json.dumps(sorted(proof.groups) if proof.groups is not None else None,
                               separators=(",", ":")).encode()).hexdigest()
     changed = False
@@ -247,6 +253,12 @@ async def sync_memberships(db: AsyncSession, link: IdentityLink, proof: Verified
             source.verified_at, source.valid_until = proof.verified_at, proof.valid_until
             source.evidence_digest = digest
         changed = True
+        if identifier in proofs:
+            await db.flush()
+            evidence = proofs[identifier]
+            evidence.membership_id = source.id
+            evidence.membership_version = source.version
+            db.add(evidence)
     link.proof_issued_at = proof.issued_at
     if changed:
         if expanded:

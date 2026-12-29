@@ -14,9 +14,11 @@ ACCESS_FEATURES: Mapping[str, Edition] = {
     "access.user_groups": "enterprise",
     "access.asset_scopes": "enterprise",
 }
+SCIM_FEATURE = "access.scim"
 SESSION_POLICY_FEATURE = "access.session_policies"
 FEATURES: Mapping[str, Edition] = {
     EXECUTIVE_FEATURE: "enterprise", **ACCESS_FEATURES, SESSION_POLICY_FEATURE: "enterprise",
+    SCIM_FEATURE: "enterprise",
 }
 _EDITION_RANK = {"community": 0, "enterprise": 1, "mssp": 2}
 

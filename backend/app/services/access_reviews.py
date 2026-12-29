@@ -116,6 +116,27 @@ async def facts(db, installation, kind, identifier, accounts, at):
                          for source, mapping, link in external_rows],
                         key=lambda source: source["source"],
                     )
+                    # Pin the directory facts of the exact OIDC proof under review.
+                    # A new observation cannot stand in for a reviewed membership.
+                    from app.models.scim import Evidence
+
+                    versions = {source.id: source.version for source, _, _ in external_rows}
+                    evidence = await db.scalars(select(Evidence).where(
+                        Evidence.membership_id.in_(versions), Evidence.valid_until > at,
+                        Evidence.installation_id == installation,
+                    ))
+                    facts = [
+                        {"id": str(e.id), "source": str(e.source_id), "generation": str(e.generation),
+                         "trust_version": e.trust_version, "binding": str(e.binding_id),
+                         "binding_version": e.binding_version, "period_version": e.period_version,
+                         "mapping": str(e.mapping_id), "mapping_version": e.mapping_version,
+                         "member": str(e.member_id), "member_version": e.member_version,
+                         "membership": str(e.membership_id), "membership_version": e.membership_version,
+                         "deadline": stamp(e.valid_until)}
+                        for e in evidence if versions.get(e.membership_id) == e.membership_version
+                    ]
+                    if facts:
+                        chain["directory_sources"] = sorted(facts, key=lambda item: item["id"])
                 for _, _, link in external_rows:
                     if link.user_id is not None:
                         subjects.add(link.user_id)

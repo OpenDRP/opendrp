@@ -193,7 +193,13 @@ async def oidc_login_callback(
     await lock_active_admin_set(db)
 
     proof = identity.verified_proof(claims, now)
+    from dataclasses import replace
+    from app.services.scim.evidence import candidate, enroll
+
+    if saved.get("challenge_at"):
+        proof = replace(proof, challenge_at=datetime.fromtimestamp(float(saved["challenge_at"]), timezone.utc))
     link = await identity.find_link(db, proof)
+    matched = await candidate(db, proof, claims, link)
     if link is None:
         if await db.scalar(select(User.id).where(func.lower(User.email) == email)):
             raise ForbiddenException("OIDC identity requires administrator verification")
@@ -211,7 +217,7 @@ async def oidc_login_callback(
             email=email,
             full_name=full_name,
             password_hash=await hash_password_async(secrets.token_urlsafe(32)),
-            role=resolved_role,
+            role=UserRole.viewer if matched else resolved_role,
             is_active=True,
             must_change_password=False,
             must_enrol_mfa=False,
@@ -223,6 +229,8 @@ async def oidc_login_callback(
         db.add(user)
         await db.flush()
         link = await identity.new_link(db, user, proof)
+        if matched:
+            await enroll(db, matched, link, user, now)
     else:
         if not user.is_active:
             raise ForbiddenException("User account is inactive")
@@ -240,6 +248,7 @@ async def oidc_login_callback(
             challenge = secrets.token_urlsafe(32)
             await store_oidc_challenge(challenge, {
                 "link": str(link.id), "version": str(link.version), "user_version": str(user.access_version),
+                "challenge_at": proof.challenge_at.isoformat() if proof.challenge_at else "",
                 "iat": proof.issued_at.isoformat(), "verified_at": proof.verified_at.isoformat(),
                 "valid_until": proof.valid_until.isoformat(),
                 "groups": json.dumps(sorted(proof.groups) if proof.groups is not None else None),
@@ -318,7 +327,8 @@ async def oidc_mfa(body: OidcMfaRequest, request: Request, response: Response,
         raise UnauthorizedException("OIDC sign-in challenge expired")
     proof = identity.VerifiedProof(link.issuer, link.subject, link.provider_key,
         datetime.fromisoformat(saved["iat"]), datetime.fromisoformat(saved["verified_at"]),
-        datetime.fromisoformat(saved["valid_until"]), identity.group_claim(json.loads(saved["groups"])))
+        datetime.fromisoformat(saved["valid_until"]), identity.group_claim(json.loads(saved["groups"])),
+        datetime.fromisoformat(saved["challenge_at"]) if saved.get("challenge_at") else None)
     if proof.valid_until <= datetime.now(timezone.utc):
         raise UnauthorizedException("OIDC sign-in challenge expired")
     await _verify_factor(db, user, body.totp_code.get_secret_value(), ip)
@@ -346,6 +356,10 @@ async def _finish_oidc(db: AsyncSession, response: Response, user: User, link: I
         except LastActiveAdminError:
             pass
     if user.access_mode == AccessMode.MANAGED.value:
+        if verified_local_factor and link.state == "pending":
+            from app.services.scim.evidence import confirm_individual
+
+            await confirm_individual(db, link, user, proof, now)
         await identity.sync_memberships(db, link, proof)
     user.last_login_at = now
     evidence = Evidence(Factor.LOCAL_TOTP, now) if verified_local_factor else provider_evidence
