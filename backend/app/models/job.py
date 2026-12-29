@@ -74,6 +74,8 @@ class Job(Base, UUIDMixin, TimestampMixin):
     task_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Never expose this server-side record through params, DTOs or the broker.
+    session_authority: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     params: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
     result_summary: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(

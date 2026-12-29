@@ -515,3 +515,69 @@ async def test_external_membership_controls_report_delivery(archive, monkeypatch
     assert (await a.db.get(AccessReportFile, queued)).phase == "cancelled"
     await hidden(a, a.actor, ready)
     assert await a.svc.download(a.admin, ready) == data_before
+
+
+
+@pytest.mark.parametrize("expired", [False, True])
+async def test_report_worker_is_bound_to_consumed_confirmation(archive, expired):
+    from datetime import datetime, timezone
+    from app.core import totp
+    from app.core.crypto import encrypt_value
+    from app.core.session_policy import Evidence, Factor
+    from app.models.access import AccessPolicy
+    from app.models.session_policy import SessionPolicy, SessionProofReceipt
+    from app.services.family_assurance import stage_new_family
+    from app.services.session_receipts import issue_local_receipt
+    from app.services.access_reports import report_confirmation_target, download_confirmation_target
+
+    a = archive
+    user = await a.db.get(User, a.actor.user_id, populate_existing=True)
+    installed = await a.db.get(InstallationLicense, 1)
+    install = UUID(installed.deployment_id)
+    now = datetime.now(timezone.utc)
+    secret = totp.generate_secret()
+    user.totp_secret = encrypt_value(secret)
+    user.totp_enabled_at = now - timedelta(minutes=1)
+    fid = uuid4()
+    a.db.add_all([
+        SessionPolicy(installation_id=install, selector="user", selector_id=user.id,
+                      phase="enforced", idle_minutes=30, absolute_hours=8, proof_minutes=10,
+                      factors=["local_totp"], operations=["restricted_report"],
+                      effective_at=now, transition_end=now, created_by=a.h.admin_id, created_at=now),
+        RefreshTokenFamily(user_id=user.id, family_id=fid, created_at=now, last_issued_at=now, revoked=False),
+    ])
+    await a.db.flush()
+    await stage_new_family(a.db, user=user, family_id=fid, installation_id=install, method="password",
+                           authenticated_at=now, evidence=Evidence(Factor.LOCAL_TOTP, now))
+    await a.db.commit()
+    binding = SessionBinding(user.id, fid, user.access_version, "password", int((now + timedelta(minutes=15)).timestamp()))
+    revision = (await a.db.get(AccessPolicy, 1)).revision
+    initial_step = totp.current_step()
+    token, _ = await issue_local_receipt(a.db, binding, "restricted_report",
+                                         report_confirmation_target(a.request, revision), "TestPass123!",
+                                         totp.code_at(secret, initial_step))
+    rid = await a.svc.submit(binding, a.request, revision=revision, receipt_token=token)
+    proof = await a.db.get(AccessReportProof, rid)
+    confirmation_hash = proof.source_manifest["confirmation_hash"]
+    assert confirmation_hash and confirmation_hash != token
+    # A worker opens its own transaction after the admission/read completes.
+    await a.db.rollback()
+    if expired:
+        receipt = await a.db.get(SessionProofReceipt, confirmation_hash)
+        receipt.created_at = now - timedelta(minutes=6)
+        receipt.consumed_at = now - timedelta(minutes=5)
+        receipt.expires_at = now - timedelta(seconds=1)
+        await a.db.commit()
+    await a.svc.execute(rid)
+    stored = await a.db.get(AccessReportFile, rid, populate_existing=True)
+    if expired:
+        assert stored.phase == "cancelled" and stored.payload is None
+    else:
+        assert stored.phase == "ready" and stored.payload.startswith(b"%PDF-")
+        with pytest.raises(HTTPException) as denial:
+            await a.svc.download(binding, rid)
+        assert denial.value.status_code == 403
+        token, _ = await issue_local_receipt(a.db, binding, "restricted_report",
+                                             download_confirmation_target(rid), "TestPass123!",
+                                             totp.code_at(secret, max(initial_step + 1, totp.current_step())))
+        assert (await a.svc.download(binding, rid, receipt_token=token)).startswith(b"%PDF-")

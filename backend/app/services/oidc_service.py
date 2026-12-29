@@ -173,6 +173,8 @@ async def build_oidc_authorization_url(
     nonce: str,
     code_challenge: str,
     redirect_uri: str,
+    max_age: int | None = None,
+    acr_values: str | None = None,
 ) -> str:
     auth_endpoint, _ = await _validate_outbound_url_async(
         str(metadata["authorization_endpoint"])
@@ -187,6 +189,8 @@ async def build_oidc_authorization_url(
             "nonce": nonce,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
+            **({"max_age": str(max_age)} if max_age is not None else {}),
+            **({"acr_values": acr_values} if acr_values is not None else {}),
         }
     )
     sep = "&" if "?" in auth_endpoint else "?"

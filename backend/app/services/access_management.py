@@ -3,6 +3,7 @@
 HTTP composition is explicit. The regular application does not register these routes.
 """
 from collections import defaultdict
+from datetime import datetime, timezone
 from hashlib import sha256
 import hmac
 import json
@@ -36,12 +37,16 @@ from app.schemas.access import ApplyRequest, PreviewRequest, RemoveChange
 from app.services.access_mutations import mutate, removal_dependencies
 from app.services.access_policy import policy_change, record_denial, refusal_reason, require_policy_admin
 from app.services.refresh_sessions import revoke_refresh_families
+from app.services.session_receipts import AdministrativeEffect
 from app.services.admin_invariants import lock_active_admin_set
 
 
-async def _entitled(license_service: LicenseService, *, lock=False) -> bool:
+async def _entitled(
+    license_service: LicenseService, *, lock=False, locked_row: InstallationLicense | None = None,
+) -> bool:
     try:
-        claims = license_service.current(await license_service.row(lock=lock))
+        row = locked_row if locked_row is not None else await license_service.row(lock=lock)
+        claims = license_service.current(row)
     except LicenseError:
         return False
     state = state_at(claims, license_service.clock()) if claims else "community"
@@ -305,7 +310,8 @@ class AccessManagement:
         finally:
             await self.db.rollback()
 
-    async def apply(self, actor: User, request: ApplyRequest, *, ip_address=None):
+    async def apply(self, actor: User, request: ApplyRequest, *, ip_address=None,
+                    confirmation: AdministrativeEffect | None = None):
         self._require_clean_session()
         details: dict[str, str | int | bool] = {}
         actor_id = actor.id
@@ -314,7 +320,7 @@ class AccessManagement:
                 raise ForbiddenException("access_policy_actor_forbidden")
             async with policy_change(
                 self.db, expected_revision=request.revision, actor_id=actor_id,
-                operation=request.change.kind, ip_address=ip_address, audit_details=details,
+                operation=request.change.kind, ip_address=ip_address, audit_details=details, confirmation=confirmation,
             ) as revision:
                 plan = await self._plan(actor_id, revision - 1, request.change)
                 if plan["dependencies"]:
@@ -325,6 +331,35 @@ class AccessManagement:
                 # claims and current clock immediately before the atomic commit.
                 if plan["requires_entitlement"] and not await _entitled(self.license, lock=True):
                     raise ForbiddenException("access_entitlement_required")
+                from app.services.session_policies import enforce_transition_expansion
+
+                expanded = set()
+                for identifier, change in plan["affected"].items():
+                    old, new = change["before"]["sources"], change["after"]["sources"]
+                    if change["added"] or change["global_added"]:
+                        expanded.add(UUID(identifier))
+                        continue
+                    for source_id, source in new.items():
+                        previous = old.get(source_id)
+                        if source.get("state") == "expired":
+                            continue
+                        if previous is None or previous.get("state") == "expired":
+                            expanded.add(UUID(identifier))
+                            break
+                        if any(set(assets) - set(previous["actions"].get(action, ()))
+                               for action, assets in source["actions"].items()):
+                            expanded.add(UUID(identifier))
+                            break
+                        start, old_start = source.get("starts_at"), previous.get("starts_at")
+                        end, old_end = source.get("ends_at"), previous.get("ends_at")
+                        if ((old_start is not None and (start is None or start < old_start))
+                                or (old_end is not None and (end is None or end > old_end))):
+                            expanded.add(UUID(identifier))
+                            break
+                if expanded:
+                    details["transition_families_revoked"] = await enforce_transition_expansion(
+                        self.db, expanded, actor_id=actor_id, at=datetime.now(timezone.utc),
+                    )
                 if request.change.kind == "convert":
                     details["families_revoked"] = await revoke_refresh_families(
                         self.db, request.change.id, reason="access_mode_changed",

@@ -13,7 +13,7 @@ import "./index.css";
 
 import type { AccessClient } from "@/types/access";
 
-export function mount(accessClient?: AccessClient) {
+export function mount(accessClient?: AccessClient, confirmation?: React.ReactNode) {
   const canonicalOrigin = String(import.meta.env.VITE_CANONICAL_ORIGIN || "");
   const canonicalUrl = canonicalNavigationUrl(window.location, canonicalOrigin);
   if (canonicalUrl) {
@@ -28,7 +28,7 @@ export function mount(accessClient?: AccessClient) {
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
-        retry: 1,
+        retry: accessClient ? (count, error) => count < 1 && error.name !== "CanceledError" : 1,
       },
     },
   });
@@ -63,7 +63,7 @@ export function mount(accessClient?: AccessClient) {
           <TooltipProvider delayDuration={150}>
             <BrowserRouter>
               <ErrorBoundary>
-                <App accessClient={accessClient} />
+                <App accessClient={accessClient} confirmation={confirmation} />
                 <Toaster />
               </ErrorBoundary>
             </BrowserRouter>

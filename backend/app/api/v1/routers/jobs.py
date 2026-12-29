@@ -112,6 +112,10 @@ async def delete_job(
     if job is None:
         raise NotFoundException("Job not found")
 
+    if job.session_authority is not None and job.status in ("pending", "running"):
+        from app.core.exceptions import ConflictException
+
+        raise ConflictException("Bound work must reach a terminal state before deletion")
     details = {
         "job_id": str(job.id),
         "job_type": job.job_type,

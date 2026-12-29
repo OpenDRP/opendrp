@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access import AccessContext, AccessMode, Action, Subject, SubjectKind, decide_scoped, legacy_subject
+from app.core.access import AccessContext, AccessMode, Action, Subject, SubjectKind, decide_scoped
 from app.core.config import settings
 from app.core.exceptions import ConflictException, ForbiddenException
 from app.licensing.service import LicenseService
@@ -20,19 +20,18 @@ from app.models.access import (
 )
 from app.models.asset import Asset
 from app.models.identity import IdentityLink, IdentityMapping, IdentityMembership
-from app.services.identity import active_memberships, oidc_session_active
+from app.services.identity import active_memberships
 from app.models.connector import Connector
 from app.models.report import Report
 from app.models.service_token import ServiceApiToken
 from app.models.settings import SystemSettings
-from app.models.token import RefreshTokenFamily
 from app.models.user import User, UserRole, role_name
 from app.models.access import DelegatedGrant, DelegationLimit
 from app.services import delegation_sources as edges
 from app.services.access_lifecycle import _grants
 from app.services.access_management import _digest, _entitled
 from app.services.access_policy import policy_change, require_policy_admin
-from app.services.access_sessions import SessionBinding, live_session
+from app.services.access_sessions import SessionBinding, lock_effect_family
 from app.services.admin_invariants import (
     LastActiveAdminError, ensure_admins_after_removal, lock_active_admin_set,
 )
@@ -89,18 +88,12 @@ class Enrollment(BaseModel):
 async def validate_family(db: AsyncSession, user: User, binding: SessionBinding) -> None:
     if settings.DEMO_MODE or user.id != binding.user_id or binding.expires <= datetime.now(timezone.utc).timestamp():
         raise ForbiddenException("access_session_inactive")
-    if legacy_subject(user).mode is AccessMode.MANAGED:
-        if not await live_session(db, user, binding, lock=True):
-            raise ForbiddenException("access_session_inactive")
-    elif (user.access_version != binding.version or legacy_subject(user).mode is not AccessMode.LEGACY
-          or not await db.scalar(select(RefreshTokenFamily.id).where(
-              RefreshTokenFamily.user_id == user.id, RefreshTokenFamily.family_id == binding.family_id,
-              RefreshTokenFamily.revoked.is_(False),
-          ).with_for_update())):
-        raise ForbiddenException("access_session_inactive")
-    if (legacy_subject(user).mode is AccessMode.LEGACY and binding.method == "oidc"
-            and not await oidc_session_active(db, user.id, binding.family_id, lock=True)):
-        raise ForbiddenException("access_session_inactive")
+    family, required = await lock_effect_family(db, user, binding, managed_only=False)
+    if required:
+        from app.services.family_assurance import require_runtime
+
+        await require_runtime(db, user, binding.family_id, binding.method, datetime.now(timezone.utc),
+                              locked_family=family)
 
 
 async def current_policy(db: AsyncSession) -> AccessPolicy:
@@ -243,7 +236,8 @@ async def choices(db: AsyncSession, actor: User, binding: SessionBinding) -> Cho
                    may_enroll=actor.local_recovery_ready and binding.method == "password")
 
 
-async def enrollment(db: AsyncSession, actor: User, binding: SessionBinding, request: Enrollment) -> dict:
+async def enrollment(db: AsyncSession, actor: User, binding: SessionBinding, request: Enrollment,
+                     *, receipt_token: str | None = None) -> dict:
     policy = await current_policy(db)
     if request.revision != policy.revision or policy.protected_enrollment:
         raise ConflictException("access_policy_revision_conflict")
@@ -265,8 +259,11 @@ async def enrollment(db: AsyncSession, actor: User, binding: SessionBinding, req
         return {"preview_digest": digest, "remaining": remaining, "revision": request.revision}
     if not hmac.compare_digest(digest, request.preview_digest):
         raise ConflictException("access_preview_mismatch")
+    from app.services.session_receipts import AdministrativeEffect
+
     async with policy_change(db, actor_id=actor.id, expected_revision=request.revision, operation="enroll",
-                             audit_details={"protected_enrollment": True, "preview_digest": digest}) as revision:
+                             audit_details={"protected_enrollment": True, "preview_digest": digest},
+                             confirmation=AdministrativeEffect(binding, "enrollment", request, receipt_token)) as revision:
         policy.protected_enrollment = True
         if not await _entitled(service):
             raise ForbiddenException("access_entitlement_required")

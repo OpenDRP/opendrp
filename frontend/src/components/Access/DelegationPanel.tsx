@@ -1,5 +1,6 @@
 import { formatDateTime, localEquivalent, TIME_ZONE_HINT } from "@/lib/datetime";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AdministrativePrompt, confirmationRequired } from "./ConfirmationPrompt";
 import { Button } from "@/components/ui/button";
 import { delegationHttp } from "@/lib/accessHttp";
 import type { Grant, Limit, Review } from "@/types/access";
@@ -53,13 +54,14 @@ function Editor({admin,revision}:{admin?: AdminData;revision:number}) {
   const [selected,setSelected]=useState("");
   const [error,setError]=useState("");
   const [review,setReview]=useState<Review>();
+  const [pending,setPending]=useState<Record<string,unknown>>();
   const [busy,setBusy]=useState(false);
   const start=useAccessOperation();
   const heading=useRef<HTMLHeadingElement>(null);
   const origin=useRef<HTMLElement|null>(null);
   const local=!!admin;
 
-  function clear(){setReview(undefined);setPeople([]);setSelected("");setGrants([]);setLimits(undefined);}
+  function clear(){setPending(undefined);setReview(undefined);setPeople([]);setSelected("");setGrants([]);setLimits(undefined);}
   useEffect(()=>{
     const c=new AbortController();
     void Promise.all([list<Limit>(local?"limits":"me",revision,c.signal),
@@ -78,20 +80,31 @@ function Editor({admin,revision}:{admin?: AdminData;revision:number}) {
     return ()=>c.abort();
   },[selected,revision,local,refresh]);
   useEffect(()=>{if(review)heading.current?.focus();},[review]);
-  async function send(change?:Record<string,unknown>){
+  async function send(change?:Record<string,unknown>, receipt?:string){
     if(!change&&!review)return;
     if(change)origin.current=document.activeElement as HTMLElement;
     const c=start();setBusy(true);setError("");
+    let command:Record<string,unknown>|undefined;
+    if(!change && review){
+      const {effect,...body}=review;
+      command=pending ?? {...body,request_id:crypto.randomUUID()};
+    }
     try{
       if(change){
         const result=await delegationHttp.preview(local,{revision,change},c.signal);
         if(!c.signal.aborted)setReview(result);
       }else if(review){
-        const {effect,...body}=review;
-        await delegationHttp.apply(local,{...body,request_id:crypto.randomUUID()},c.signal);
+        if(receipt)await delegationHttp.apply(local,command,c.signal,receipt);
+        else await delegationHttp.apply(local,command,c.signal);
         if(!c.signal.aborted){clear();refresh?.();}
       }
-    }catch(e){if(!c.signal.aborted){clear();setError(accessMessage(e));refresh?.();}}
+    }catch(e){
+      if(command && !receipt && await confirmationRequired(e)){
+        if(!c.signal.aborted)setPending(command);
+        return;
+      }
+      if(!c.signal.aborted){clear();setError(accessMessage(e));refresh?.();}
+    }
     finally{if(!c.signal.aborted)setBusy(false);}
   }
   function submit(e:FormEvent<HTMLFormElement>){
@@ -141,8 +154,10 @@ function Editor({admin,revision}:{admin?: AdminData;revision:number}) {
         <p>Remaining sources · {Object.keys(delta.after.sources).join(", ")||"None"}</p>
       </div>)}
       <p>Other independent assignments may remain. Confirm by {formatDateTime(review.valid_until)} UTC.</p>
-      <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={()=>void send()}>Confirm decision</Button>
-      <Button disabled={busy} variant="outline" onClick={()=>{setReview(undefined);requestAnimationFrame(()=>origin.current?.focus());}}>Cancel</Button></div>
+      {pending && <AdministrativePrompt operation={local?"delegation-limit":"delegation-grant"} command={pending}
+        proceed={receipt=>void send(undefined,receipt)} cancel={()=>{setPending(undefined);setReview(undefined);}}/>}
+      <div className="flex flex-wrap gap-2"><Button disabled={busy||!!pending} onClick={()=>void send()}>Confirm decision</Button>
+      <Button disabled={busy} variant="outline" onClick={()=>{setPending(undefined);setReview(undefined);requestAnimationFrame(()=>origin.current?.focus());}}>Cancel</Button></div>
     </section>}
   </div>;
 }

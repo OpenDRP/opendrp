@@ -140,10 +140,14 @@ def _lines(paths: tuple[str, ...]):
 # "legacy" is the persisted name of a current access mode, not an old wire
 # format. Only these reviewed exact lines use the term for that mechanism.
 _EAM_MODE_LINES = frozenset((
+    ('backend/app/services/session_policy_drafts.py', 'User.role == "admin", User.access_mode == AccessMode.LEGACY.value,'),
+    ('backend/app/services/session_policy_drafts.py', 'query = query.where(User.access_mode == AccessMode.LEGACY.value, User.role == command.role)'),
+    ('backend/app/services/session_policies.py', 'elif user.access_mode == AccessMode.LEGACY.value:'),
     ('backend/app/api/deps.py', 'elif getattr(user, "access_mode", None) == AccessMode.LEGACY.value:'),
     ('backend/app/api/v1/routers/auth_oidc.py', 'if (legacy_subject(user).mode is AccessMode.LEGACY and (settings.OIDC_GROUP_ROLE_MAP or "").strip()'),
-    ('backend/app/services/access_portal.py', 'if (legacy_subject(user).mode is AccessMode.LEGACY and binding.method == "oidc"'),
-    ('backend/app/services/access_portal.py', 'elif (user.access_version != binding.version or legacy_subject(user).mode is not AccessMode.LEGACY'),
+    ('backend/app/services/access_sessions.py', 'or (mode is not AccessMode.MANAGED and (managed_only or mode is not AccessMode.LEGACY))):'),
+    ('frontend/src/components/Access/LegacyConfirmation.test.tsx', 'profile: async () => ({subject:user.id, installation:"local", mode:"legacy", revision:1,'),
+    ('frontend/src/components/Access/LegacyConfirmation.tsx', 'const enabled = access.kind === "ready" && access.profile.mode === "legacy";'),
     ('backend/app/services/access_portal.py', 'admin = user.access_mode == "legacy" and user.role == UserRole.admin'),
     ('backend/app/services/access_portal.py', 'if result.mode is AccessMode.LEGACY or not await _entitled(service):'),
     ('backend/app/services/access_portal.py', '.where(User.access_mode == "legacy", User.is_active.is_(True)).order_by(User.id))'),
@@ -240,9 +244,10 @@ def test_the_removed_machinery_is_not_back_under_the_same_name() -> None:
 def test_addon_revision_extends_the_published_baseline() -> None:
     versions = _ROOT / "backend" / "alembic" / "versions"
     revisions = sorted(path.stem for path in versions.glob("*.py") if not path.name.startswith("__"))
-    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive", "0007_delegation", "0008_access_reviews", "0009_external_identity"]
+    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive", "0007_delegation", "0008_access_reviews", "0009_external_identity", "0010_session_policies"]
     assert 'down_revision = "0006_report_archive"' in (versions / "0007_delegation.py").read_text()
     assert 'down_revision = "0007_delegation"' in (versions / "0008_access_reviews.py").read_text()
+    assert 'down_revision = "0009_external_identity"' in (versions / "0010_session_policies.py").read_text()
     archive = (versions / "0006_report_archive.py").read_text(encoding="utf8")
     assert 'down_revision = "0005_access_management"' in archive
     access = (versions / "0005_access_management.py").read_text(encoding="utf8")

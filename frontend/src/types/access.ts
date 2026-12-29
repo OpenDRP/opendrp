@@ -87,26 +87,32 @@ export type ArchiveRequest = { group: string; recipients: string[]; sensitive: b
  * decision is accepted from the browser. Fresh server context and abort support
  * are required of the adapter. The ordinary entry point stays disconnected.
  */
+export type LocalReceipt = { receipt: string; expires_at: string };
+
 export interface AccessClient {
-  enroll?(revision: number, digest: string | undefined, signal: AbortSignal): Promise<{ revision: number; preview_digest?: string; remaining?: GlobalAccess }>;
+    confirmExport?(query: AccessQuery, password: string, code: string, signal: AbortSignal): Promise<LocalReceipt>;
+    confirmSensitive?(operation: "page" | "detail" | "facets", query: AccessQuery, item: string | undefined, password: string, code: string, signal: AbortSignal): Promise<LocalReceipt>;
+    confirmReportSubmit?(request: ArchiveRequest, revision: number, password: string, code: string, signal: AbortSignal): Promise<LocalReceipt>;
+    confirmReportDownload?(id: string, password: string, code: string, signal: AbortSignal): Promise<LocalReceipt>;
+  enroll?(revision: number, digest: string | undefined, signal: AbortSignal, receipt?: string): Promise<{ revision: number; preview_digest?: string; remaining?: GlobalAccess }>;
   profile(signal: AbortSignal): Promise<OwnAccess>;
   choices(signal: AbortSignal): Promise<AccessChoices>;
   actions(signal: AbortSignal): Promise<{ action: AccessAction; requires: AccessAction[] }[]>;
   list(kind: ObjectKind, offset: number, signal: AbortSignal): Promise<{ revision: number; items: (NamedObject | Assignment)[]; has_more: boolean }>;
   preview(revision: number, change: AccessChange, signal: AbortSignal): Promise<AccessPreview>;
-  apply(revision: number, change: AccessChange, digest: string, signal: AbortSignal): Promise<{ revision: number; preview_digest: string }>;
+  apply(revision: number, change: AccessChange, digest: string, signal: AbortSignal, receipt?: string): Promise<{ revision: number; preview_digest: string }>;
   effective(subject: string, signal: AbortSignal): Promise<Effective>;
-  page(query: AccessQuery, signal: AbortSignal): Promise<ScopedPage>;
-  detail(query: AccessQuery, id: string, signal: AbortSignal): Promise<ScopedRow>;
-  facets(query: AccessQuery, signal: AbortSignal): Promise<{ revision: number; statuses: Record<string, number>; suggestions: string[] }>;
+  page(query: AccessQuery, signal: AbortSignal, receipt?: string): Promise<ScopedPage>;
+  detail(query: AccessQuery, id: string, signal: AbortSignal, receipt?: string): Promise<ScopedRow>;
+  facets(query: AccessQuery, signal: AbortSignal, receipt?: string): Promise<{ revision: number; statuses: Record<string, number>; suggestions: string[] }>;
   dashboard(signal: AbortSignal): Promise<ScopedDashboard>;
-  export(query: AccessQuery, signal: AbortSignal): Promise<string>;
+  export(query: AccessQuery, signal: AbortSignal, receipt?: string): Promise<string>;
   triage(dataset: "findings" | "breaches" | "exposure", ids: string[], status: string, revision: number, signal: AbortSignal): Promise<number>;
   reportCapabilities(signal: AbortSignal): Promise<ArchiveCapability[]>;
   reports(signal: AbortSignal): Promise<RestrictedEntry[]>;
   jobs(signal: AbortSignal): Promise<PrivateJob[]>;
-  submit(request: ArchiveRequest, signal: AbortSignal, revision: number): Promise<string>;
-  download(id: string, signal: AbortSignal): Promise<Blob>;
+  submit(request: ArchiveRequest, signal: AbortSignal, revision: number, receipt?: string): Promise<string>;
+  download(id: string, signal: AbortSignal, receipt?: string): Promise<Blob>;
   remove(id: string, signal: AbortSignal): Promise<void>;
 }
 

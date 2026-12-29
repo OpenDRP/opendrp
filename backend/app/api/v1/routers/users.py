@@ -649,6 +649,8 @@ async def bulk_update_users(
             # Already in the requested state: reported as skipped, not written,
             # so the count answers "what did this action change".
             continue
+        if hasattr(request.app.state, "access_queue"):
+            user.access_version += 1
         user.is_active = desired_active
         # A lockout belongs to signing in, not to being active, so both
         # directions clear it: a revived account must not come back with the
@@ -809,6 +811,15 @@ async def update_user(
         notifications.append("deactivated")
 
     try:
+        if hasattr(request.app.state, "access_queue") and (password_reset or active_changed or "role" in changed):
+            from app.services.session_policies import ensure_policy_recovery
+
+            user.access_version += 1
+            await db.flush()
+            if user.local_recovery_ready:
+                await ensure_policy_recovery(db)
+            if "role" in changed and not password_reset and not active_changed:
+                revoked_families = await revoke_refresh_families(db, user.id, reason="role_changed")
         if password_reset:
             revoked_families = await revoke_refresh_families(db, user.id, reason="password_reset")
         if active_changed and not user.is_active:
@@ -1043,6 +1054,10 @@ async def revoke_user_sessions(
             "Use the sessions page to end your own sessions: it keeps the browser you are using."
         )
 
+    if hasattr(request.app.state, "access_queue"):
+        await lock_active_admin_set(db)
+        await db.refresh(user, with_for_update=True)
+        user.access_version += 1
     revoked = await revoke_refresh_families(db, user.id, reason="admin_revoked")
     await AuditLogger.emit(
         db,
@@ -1099,6 +1114,14 @@ async def reset_user_mfa(
     if user.totp_enabled_at is None and not user.totp_secret:
         raise ConflictException("No second factor is configured for this account")
 
+    if hasattr(request.app.state, "access_queue"):
+        from app.services.session_policies import ensure_policy_recovery
+
+        await lock_active_admin_set(db)
+        await db.refresh(user, with_for_update=True)
+        if user.local_recovery_ready:
+            await ensure_policy_recovery(db, excluded=frozenset({user.id}))
+        user.access_version += 1
     was_enabled = user.totp_enabled_at is not None
     user.totp_secret = None
     user.totp_enabled_at = None

@@ -30,6 +30,7 @@ class JobService:
             title=title,
             task_id=task_id,
             params=params,
+            session_authority=self.db.info.get("legacy_authority"),
         )
         if status == JobStatus.running:
             job.started_at = datetime.now(timezone.utc)

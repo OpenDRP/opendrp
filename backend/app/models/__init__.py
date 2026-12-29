@@ -35,6 +35,7 @@ from app.models.service_token import ServiceApiToken
 from app.models.settings import SystemSettings
 from app.models.source_observation import SourceObservation
 from app.models.suppression import SuppressionRule
+from app.models.session_policy import FamilyAssurance, ProviderAssuranceProfile, SessionPolicy, SessionProofReceipt
 from app.models.token import RefreshTokenFamily
 from app.models.user import User, UserRole
 
@@ -96,4 +97,8 @@ __all__ = [
     "AuditLog",
     "ScheduleOccurrence",
     "RefreshTokenFamily",
+    "FamilyAssurance",
+    "ProviderAssuranceProfile",
+    "SessionPolicy",
+    "SessionProofReceipt",
 ]

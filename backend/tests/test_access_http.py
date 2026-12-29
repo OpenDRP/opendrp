@@ -22,6 +22,10 @@ ADMIN = {
     "GET /delegation/limits", "POST /delegation/limits/preview", "POST /delegation/limits/apply",
     "GET /choices", "POST /enrollment", "GET /actions", "GET /objects/{kind}",
     "GET /effective/{subject}", "POST /preview", "POST /apply", "DELETE /reports/{item}",
+    "GET /session-policies", "POST /session-policies/preview", "POST /session-policies/apply",
+    "GET /session-policies/provider", "POST /session-policies/provider/preview",
+    "POST /session-policies/provider/apply", "POST /reauth/provider-assurance",
+    "POST /session-policies/transition/preview", "POST /session-policies/transition/apply", "POST /reauth/policy-transition",
 }
 
 
@@ -44,7 +48,13 @@ def test_only_explicit_isolated_composition(monkeypatch):
     api = target.openapi()["paths"]
     gates = route_capabilities(target)
     assert set(gates) == {f"{method.upper()} {path}" for path, methods in api.items() for method in methods}
-    assert len(gates) == 36
+    confirmation = f"POST {PREFIX}/reauth/global"
+    assert gates[confirmation] == {Capability.SELF_SERVICE}
+    assert len(set(gates) - {confirmation}) == 54
+    from app.services.session_policy_routes import classified
+
+    assert all(classified(*key.split(" ", 1)) for key in gates)
+    assert {f'POST {PREFIX}/reauth/export', f'POST {PREFIX}/reauth/report-download'} <= set(gates)
     assert all(Capability.SELF_SERVICE in values for values in gates.values())
     assert {key.replace(PREFIX, "") for key, values in gates.items() if Capability.ADMINISTER in values} == ADMIN
     for path, method, mime in (("/reports/{item}/pdf", "get", "application/pdf"), ("/export", "post", "text/csv")):

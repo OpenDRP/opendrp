@@ -247,12 +247,21 @@ class IdentityAdministration:
             await nested.rollback()
             await self.db.rollback()
 
-    async def apply(self, request: IdentityApply) -> dict:
+    async def apply(self, request: IdentityApply, *, receipt_token: str | None = None) -> dict:
         actor = await self._actor(recovery=request.change.kind in ("bind", "quarantine"))
+        from app.services.session_receipts import AdministrativeEffect
+
+        assert self.binding is not None
         async with policy_change(self.db, expected_revision=request.revision, actor_id=actor.id,
                                  operation=f"identity_{request.change.kind}",
-                                 audit_details={"target_id": str(request.change.id)}) as revision:
+                                 audit_details={"target_id": str(request.change.id)},
+                                 confirmation=AdministrativeEffect(self.binding, "identity", request, receipt_token)) as revision:
             result = await self._plan(actor, request)
             if not hmac.compare_digest(result["preview_digest"], request.preview_digest):
                 raise ConflictException("access_preview_changed")
+            from app.services.session_policies import enforce_transition_expansion
+
+            expanded = {UUID(identifier) for identifier, change in result["affected"].items()
+                        if change["added"] or change["global_added"]}
+            await enforce_transition_expansion(self.db, expanded, actor_id=actor.id, at=datetime.now(timezone.utc))
         return {**result, "revision": revision}

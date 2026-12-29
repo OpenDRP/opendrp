@@ -44,7 +44,7 @@ def _password_bytes(password: str) -> bytes:
 
 
 def create_access_token(
-    data: dict, expires_delta: Optional[timedelta] = None
+    data: dict, expires_delta: Optional[timedelta] = None, *, deadline: datetime | None = None
 ) -> tuple[str, int]:
     to_encode = data.copy()
     if expires_delta:
@@ -53,7 +53,9 @@ def create_access_token(
         expire = datetime.now(timezone.utc) + timedelta(
             minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES
         )
-    expires_in = int((expire - datetime.now(timezone.utc)).total_seconds())
+    if deadline is not None:
+        expire = min(expire, deadline)
+    expires_in = max(0, int((expire - datetime.now(timezone.utc)).total_seconds()))
     to_encode.update(
         {
             "exp": expire,
@@ -68,13 +70,15 @@ def create_access_token(
 
 
 def create_refresh_token(
-    data: dict, *, family_id: str | None = None
+    data: dict, *, family_id: str | None = None, deadline: datetime | None = None
 ) -> tuple[str, int, str, str]:
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + timedelta(
         days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS
     )
-    expires_in = int((expire - datetime.now(timezone.utc)).total_seconds())
+    if deadline is not None:
+        expire = min(expire, deadline)
+    expires_in = max(0, int((expire - datetime.now(timezone.utc)).total_seconds()))
     jti = str(uuid4())
     fid = family_id or str(uuid4())
     to_encode.update(

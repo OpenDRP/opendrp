@@ -57,6 +57,9 @@ _ONBOARDING_MFA_ALLOWED = frozenset(
         "/api/v1/auth/mfa/setup",
         "/api/v1/auth/mfa/qr",
         "/api/v1/auth/mfa/enable",
+        "/api/v1/access/reauth/oidc/start",
+        "/api/v1/access/reauth/oidc/complete",
+        "/api/v1/access/reauth/oidc/enroll",
     }
 )
 
@@ -293,6 +296,64 @@ async def get_current_user(
         # Old JWTs have no version. This binding is only valid for a current
         # global session and cannot authorize a later conversion to managed.
         request.state.access_session = binding_from_verified(user, {**payload, "access_version": user.access_version})
+    if hasattr(request.app.state, "access_queue"):
+        from datetime import datetime, timezone
+        from app.core.session_policy import SessionStatus
+        from app.services.family_assurance import lock_policy_read, runtime_decision
+
+        await lock_policy_read(db)
+        await db.refresh(user, with_for_update={"read": True})
+        if not user.is_active:
+            raise UnauthorizedException("User is inactive")
+        try:
+            family_id = uuid.UUID(str(payload.get("family_id")))
+        except (ValueError, TypeError):
+            family_id = None
+        assurance_result = await runtime_decision(
+            db, user, family_id, method, datetime.now(timezone.utc), record_terminal=True,
+        )
+        # Persist the floor/terminal state before the handler acquires policy
+        # write locks. Nothing from the handler has been staged yet.
+        await db.commit()
+        if assurance_result is not None:
+            decision, assurance = assurance_result
+            # Only the existing, individually protected personal credential
+            # entry points remain reachable during factor recovery.
+            recovery = (request.method, request.url.path) in {
+                ("GET", "/api/v1/auth/me"), ("GET", "/api/v1/auth/mfa"),
+                ("POST", "/api/v1/auth/mfa/setup"), ("GET", "/api/v1/auth/mfa/qr"),
+                ("POST", "/api/v1/auth/mfa/enable"), ("POST", "/api/v1/auth/password"),
+                ("GET", "/api/v1/auth/sessions"), ("POST", "/api/v1/auth/sessions/revoke-others"),
+                ("GET", "/api/v1/auth/security-activity"),
+                ("POST", "/api/v1/access/reauth/oidc/start"),
+                ("POST", "/api/v1/access/reauth/oidc/complete"),
+                ("POST", "/api/v1/access/reauth/oidc/enroll"),
+            } or (
+                request.method == "DELETE" and "family_id" in request.path_params
+                and request.url.path == f"/api/v1/auth/sessions/{request.path_params['family_id']}"
+            )
+            if not decision.allowed and not (
+                assurance is not None and decision.status is SessionStatus.FACTOR_REQUIRED and recovery
+            ):
+                if decision.status in (SessionStatus.IDLE_EXPIRED, SessionStatus.ABSOLUTE_EXPIRED,
+                                       SessionStatus.REVOKED):
+                    raise UnauthorizedException(decision.status.value)
+                raise ForbiddenException(decision.status.value)
+            from app.services.session_policy_routes import classified, require_classified
+
+            from app.services.legacy_effects import operation_key
+
+            template = getattr(request.scope.get("route"), "path", "")
+            route = template if classified(request.method, template) else operation_key(request)[1]
+            if not classified(request.method, route):
+                parts = request.url.path.split("/")
+                for name, value in request.path_params.items():
+                    if str(value) in parts:
+                        parts[parts.index(str(value))] = "{" + name + "}"
+                route = "/".join(parts)
+            require_classified(assurance, request.method, route)
+            if assurance is not None and assurance.floor and request.state.access_session is None:
+                raise ForbiddenException("access_session_inactive")
     await _enforce_request_rate_limit(request, user, db)
     await _enforce_credential_onboarding(request, user, db)
     return user
@@ -544,6 +605,26 @@ async def _refuse_role(
     raise ForbiddenException(detail)
 
 
+async def _legacy_effect(
+    request: Request, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+) -> AsyncGenerator[None, None]:
+    if not hasattr(request.app.state, "access_queue"):
+        yield
+        return
+    from app.services.legacy_effects import authorize_legacy, operation_key
+    from app.services.session_policy_routes import GLOBAL_OPERATIONS
+
+    key = operation_key(request)
+    rule = GLOBAL_OPERATIONS.get(key)
+    binding = getattr(request.state, "access_session", None)
+    # Unavailable capabilities are refused by the original audited dependency.
+    if rule is None or binding is None or not decide_legacy(legacy_subject(current_user), rule.capability).allowed:
+        yield
+        return
+    async with authorize_legacy(request, db, binding, key):
+        yield
+
+
 def require_capability(capability: Capability):
     """Build the dependency that enforces one capability.
 
@@ -558,6 +639,7 @@ def require_capability(capability: Capability):
         request: Request,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
+        _effect: None = Depends(_legacy_effect, scope="function"),
     ) -> User:
         subject = legacy_subject(current_user)
         if (
@@ -602,6 +684,7 @@ async def require_admin(
     request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _effect: None = Depends(_legacy_effect, scope="function"),
 ) -> User:
     """Admin-only gate (``Capability.ADMINISTER``), with the second factor on top.
 

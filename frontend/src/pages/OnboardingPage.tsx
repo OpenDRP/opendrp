@@ -6,6 +6,7 @@ import { api, describeApiError, endpoints } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { useAccess } from "@/components/Access/AccessContext";
 import { MfaEnrolment } from "@/components/Auth/MfaEnrolment";
+import { isOidcSession, OidcEnrollment } from "@/components/Access/OidcContinuation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,7 @@ export default function OnboardingPage() {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const access = useAccess();
+  const oidc = useAuthStore(s=>isOidcSession(s.token));
   const legacySetup = access.kind === "inactive" || (access.kind === "ready" && access.profile.mode === "legacy");
   const setUser = useAuthStore((s) => s.setUser);
   const setSession = useAuthStore((s) => s.setSession);
@@ -407,7 +409,7 @@ export default function OnboardingPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <MfaEnrolment onEnrolled={finishMfaStep} autoFocusCode />
+              {access.kind !== "inactive" && oidc ? <OidcEnrollment/> : <MfaEnrolment onEnrolled={finishMfaStep} autoFocusCode />}
             </CardContent>
           </Card>
         ) : (

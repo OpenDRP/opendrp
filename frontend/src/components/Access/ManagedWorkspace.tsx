@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { APP_NAME } from "@/lib/appMeta";
 import { useAuthStore } from "@/store/auth";
 import { accessMessage, saveAccessFile, useAccessOperation, useAccess } from "./AccessContext";
+import { ConfirmationPrompt, confirmationRequired } from "./ConfirmationPrompt";
 import { DelegationPanel } from "./DelegationPanel";
 import { RestrictedReports } from "./RestrictedReports";
 import type { AccessClient, AccessQuery, Dataset, OwnAccess, ScopedDashboard, ScopedPage, ScopedRow } from "@/types/access";
@@ -108,6 +109,7 @@ function ScopedResults({client,profile,query,id,onStatus,onOffset,onVisible}:{cl
   const [facets,setFacets]=useState<Record<string,number>>({});
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [confirmation,setConfirmation]=useState<"export" | "sensitive">();
   const [reload,setReload]=useState(0);
   const start=useAccessOperation();
   const access=useAccess();
@@ -115,21 +117,52 @@ function ScopedResults({client,profile,query,id,onStatus,onOffset,onVisible}:{cl
   function clear(){setPage(undefined);setDetail(undefined);setFacets({});onVisible?.(false);}
   const serialized=JSON.stringify(query);
   useEffect(()=>{
-    const c=new AbortController();clear();setError("");
+    const c=new AbortController();clear();setError("");setConfirmation(undefined);
     const request=JSON.parse(serialized) as AccessQuery;
     const load=id?client.detail(request,id,c.signal).then(item=>{if(!c.signal.aborted){setDetail(item);onVisible?.(true);}}):
-      Promise.all([client.page(request,c.signal), client.facets(request,c.signal)]).then(([p,f])=>{
+      Promise.all([client.page(request,c.signal), client.facets(request.sensitive?{...request,sensitive:false}:request,c.signal)]).then(([p,f])=>{
         if(c.signal.aborted)return;
         if(p.revision!==request.revision||f.revision!==request.revision)throw {response:{status:409}};
         setPage(p);setFacets(f.statuses);
       });
-    void load.catch(e=>{if(!c.signal.aborted){clear();setError(accessMessage(e));refresh?.();}});
+    void load.catch(async e=>{
+      const confirm = request.sensitive && client.confirmSensitive && await confirmationRequired(e);
+      if (!c.signal.aborted) {
+        clear();
+        if (confirm) setConfirmation("sensitive");
+        else {setError(accessMessage(e));refresh?.();}
+      }
+    });
     return ()=>c.abort();
   },[client,id,serialized,reload,refresh,onVisible]);
-  async function exportRows(){
-    const c=start();setError("");
-    try{const csv=await client.export({...query,offset:0},c.signal);if(!c.signal.aborted)saveAccessFile(new Blob([csv],{type:"text/csv"}),"restricted.csv");}
-    catch(e){if(!c.signal.aborted){clear();setError(accessMessage(e));refresh?.();}}
+  async function exportRows(receipt?: string){
+    const c=start();setError("");setConfirmation(undefined);
+    try{const csv=await (receipt?client.export({...query,offset:0},c.signal,receipt):client.export({...query,offset:0},c.signal));if(!c.signal.aborted)saveAccessFile(new Blob([csv],{type:"text/csv"}),"restricted.csv");}
+    catch(e){
+      const confirm=client.confirmExport && await confirmationRequired(e);
+      if(!c.signal.aborted){
+        if(confirm)setConfirmation("export");
+        else{clear();setError(accessMessage(e));refresh?.();}
+      }
+    }
+  }
+  async function showSensitive(receipt: string) {
+    const c=start();setConfirmation(undefined);setError("");clear();
+    try {
+      if(id){
+        const row=await client.detail(query,id,c.signal,receipt);
+        if(!c.signal.aborted){setDetail(row);onVisible?.(true);}
+      }else{
+        const [p,f]=await Promise.all([client.page(query,c.signal,receipt),
+          client.facets({...query,sensitive:false},c.signal)]);
+        if(c.signal.aborted)return;
+        if(p.revision!==query.revision||f.revision!==query.revision)throw {response:{status:409}};
+        setPage(p);setFacets(f.statuses);
+      }
+    }catch(e){
+      const confirm=client.confirmSensitive && await confirmationRequired(e);
+      if(!c.signal.aborted){if(confirm)setConfirmation("sensitive");else{setError(accessMessage(e));refresh?.();}}
+    }
   }
   async function triage(row:ScopedRow,status:string){
     const dataset=query.dataset;
@@ -143,6 +176,12 @@ function ScopedResults({client,profile,query,id,onStatus,onOffset,onVisible}:{cl
       {!id && page && onStatus && <label className="text-sm">Status<select className={field} value={query.status??""} onChange={e=>onStatus(e.target.value)}><option value="">All</option>{[...new Set([...Object.keys(facets),...(query.status?[query.status]:[])])].map(s=><option key={s} value={s}>{s}</option>)}</select></label>}
       {!id && page && profile.actions.includes("exports.create") && ["assets","breaches","dns","phishing"].includes(query.dataset) && <Button size="sm" variant="outline" onClick={()=>void exportRows()}>Export CSV</Button>}
     </div>
+    {confirmation==="export" && client.confirmExport && <ConfirmationPrompt title="Confirm CSV export" oidc={{operation:"export",command:{...query,offset:0}}}
+      issue={(password,code,signal)=>client.confirmExport!({...query,offset:0},password,code,signal)}
+      proceed={receipt=>void exportRows(receipt)} cancel={()=>setConfirmation(undefined)}/>}
+    {confirmation==="sensitive" && client.confirmSensitive && <ConfirmationPrompt title="Confirm sensitive data access" oidc={{operation:id?"sensitive-detail":"sensitive-page",command:{query,item:id}}}
+      issue={(password,code,signal)=>client.confirmSensitive!(id?"detail":"page",query,id,password,code,signal)}
+      proceed={receipt=>void showSensitive(receipt)} cancel={()=>{setConfirmation(undefined);setError("Sensitive data hidden.");}}/>}
     {error?<p role="alert">{error}</p>:detail?<Row item={detail}/>:page?<><p className="text-sm" role="status">{page.total} visible records</p>
       {!page.items.length && <p className="text-sm text-muted-foreground">No records in your available scope.</p>}
       <div className="divide-y">{page.items.map(i=><div key={i.id} className="py-3"><Row item={i} assetLink={query.dataset==="assets"}/>

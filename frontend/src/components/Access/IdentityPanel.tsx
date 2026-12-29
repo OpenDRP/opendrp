@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AdministrativePrompt, confirmationRequired } from "./ConfirmationPrompt";
 import { Button } from "@/components/ui/button";
 import { identityHttp, type IdentityCommand, type IdentityInventory, type IdentityPlan } from "@/lib/accessHttp";
 import type { Choice } from "@/types/access";
@@ -19,6 +20,7 @@ function Inventory({revision,users,groups,entitled,refresh}:{
 }) {
   const [data,setData] = useState<IdentityInventory>();
   const [plan,setPlan] = useState<IdentityPlan>();
+  const [needsProof,setNeedsProof] = useState(false);
   const [command,setCommand] = useState<IdentityCommand>();
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
@@ -39,20 +41,27 @@ function Inventory({revision,users,groups,entitled,refresh}:{
   async function preview(change:IdentityCommand) {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const c = start();
-    setBusy(true);setError("");setPlan(undefined);setCommand(change);
+    setBusy(true);setError("");setNeedsProof(false);setPlan(undefined);setCommand(change);
     try {
       const result=await identityHttp.preview(revision,change,c.signal);
       if(!c.signal.aborted)setPlan(result);
     } catch(e) {if(!c.signal.aborted)setError(accessMessage(e));}
     finally {if(!c.signal.aborted)setBusy(false);}
   }
-  async function apply() {
+  async function apply(receipt?:string) {
     if(!plan||!command)return;
     const c=start();setBusy(true);setError("");
     try {
-      await identityHttp.apply(plan.revision,command,plan.preview_digest,c.signal);
-      if(!c.signal.aborted){setPlan(undefined);setCommand(undefined);setData(undefined);refresh();}
-    } catch(e) {if(!c.signal.aborted){setError(accessMessage(e));setPlan(undefined);setCommand(undefined);refresh();}}
+      if(receipt) await identityHttp.apply(plan.revision,command,plan.preview_digest,c.signal,receipt);
+      else await identityHttp.apply(plan.revision,command,plan.preview_digest,c.signal);
+      if(!c.signal.aborted){setNeedsProof(false);setPlan(undefined);setCommand(undefined);setData(undefined);refresh();}
+    } catch(e) {
+      if(!receipt && await confirmationRequired(e)){
+        if(!c.signal.aborted)setNeedsProof(true);
+        return;
+      }
+      if(!c.signal.aborted){setNeedsProof(false);setError(accessMessage(e));setPlan(undefined);setCommand(undefined);refresh();}
+    }
     finally {if(!c.signal.aborted)setBusy(false);}
   }
   function bind(e:FormEvent<HTMLFormElement>) {
@@ -120,8 +129,11 @@ function Inventory({revision,users,groups,entitled,refresh}:{
         <p>Lost: {Object.entries(delta.lost).map(([action,ids])=>action+" ("+ids.length+")").join(", ")||"None"}</p>
       </div>)}
       {Object.keys(plan.affected).length===0&&<p>No current effective permission change.</p>}
-      <div className="flex gap-2 flex-wrap"><Button disabled={busy} onClick={()=>void apply()}>Confirm change</Button>
-        <Button variant="outline" disabled={busy} onClick={()=>{setPlan(undefined);setCommand(undefined);trigger.current?.focus();}}>Cancel</Button></div>
+      {needsProof && command && <AdministrativePrompt operation="identity"
+        command={{revision:plan.revision,change:command,preview_digest:plan.preview_digest}}
+        proceed={receipt=>void apply(receipt)} cancel={()=>{setNeedsProof(false);setPlan(undefined);setCommand(undefined);}}/>}
+      <div className="flex gap-2 flex-wrap"><Button disabled={busy||needsProof} onClick={()=>void apply()}>Confirm change</Button>
+        <Button variant="outline" disabled={busy} onClick={()=>{setNeedsProof(false);setPlan(undefined);setCommand(undefined);trigger.current?.focus();}}>Cancel</Button></div>
     </section>}
   </div>;
 }

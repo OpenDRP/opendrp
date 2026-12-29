@@ -1,6 +1,6 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0009_external_identity.
+-- Schema baseline 0001_initial_schema through head 0010_session_policies.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
@@ -331,6 +331,7 @@ CREATE TABLE jobs (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     connector_id uuid,
     schedule_key character varying(128),
+    session_authority json,
     CONSTRAINT ck_jobs_job_type_len CHECK (((char_length((job_type)::text) >= 1) AND (char_length((job_type)::text) <= 50))),
     CONSTRAINT ck_jobs_status_len CHECK (((char_length((status)::text) >= 1) AND (char_length((status)::text) <= 32)))
 );
@@ -1449,3 +1450,125 @@ CREATE TABLE eam_identity_providers (
 );
 ALTER TABLE ONLY eam_identity_providers
     ADD CONSTRAINT eam_identity_providers_pkey PRIMARY KEY (installation_id, provider_key);
+
+-- Session policy foundations. No policy is seeded by this migration.
+CREATE TABLE eam_session_policies (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    version bigint NOT NULL,
+    selector character varying(16) NOT NULL,
+    selector_id uuid,
+    legacy_role character varying(16),
+    phase character varying(16) NOT NULL,
+    idle_minutes integer NOT NULL,
+    absolute_hours integer NOT NULL,
+    proof_minutes integer NOT NULL,
+    factors json NOT NULL,
+    operations json NOT NULL,
+    effective_at timestamp with time zone NOT NULL,
+    transition_end timestamp with time zone NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    approval_license_version bigint,
+    approval_grace_end timestamp with time zone,
+    approved_by uuid,
+    approved_at timestamp with time zone,
+    retired_by uuid,
+    retired_at timestamp with time zone,
+    CONSTRAINT ck_eam_session_policy_version CHECK (version >= 1),
+    CONSTRAINT ck_eam_session_policy_selector CHECK (selector IN ('installation','managed','legacy_role','manual_group','user')),
+    CONSTRAINT ck_eam_session_policy_target CHECK (
+        (selector IN ('installation','managed') AND selector_id IS NULL AND legacy_role IS NULL) OR
+        (selector IN ('manual_group','user') AND selector_id IS NOT NULL AND legacy_role IS NULL) OR
+        (selector = 'legacy_role' AND selector_id IS NULL AND legacy_role IS NOT NULL AND legacy_role IN ('admin','analyst','viewer'))
+    ),
+    CONSTRAINT ck_eam_session_policy_phase CHECK (phase IN ('draft','scheduled','enforced','retired')),
+    CONSTRAINT ck_eam_session_policy_limits CHECK (
+        idle_minutes BETWEEN 5 AND 60 AND absolute_hours BETWEEN 1 AND 24
+        AND idle_minutes < absolute_hours * 60 AND proof_minutes BETWEEN 1 AND 15
+    ),
+    CONSTRAINT ck_eam_session_policy_transition CHECK (transition_end >= effective_at),
+    CONSTRAINT ck_eam_session_policy_approval CHECK (
+        (approval_license_version IS NULL AND approval_grace_end IS NULL AND approved_by IS NULL AND approved_at IS NULL) OR
+        (approval_license_version IS NOT NULL AND approval_license_version >= 1 AND approval_grace_end IS NOT NULL AND approval_grace_end > transition_end AND approved_by IS NOT NULL AND approved_at IS NOT NULL)
+    ),
+    CONSTRAINT ck_eam_session_policy_scheduled CHECK (phase <> 'scheduled' OR approval_license_version IS NOT NULL),
+    CONSTRAINT ck_eam_session_policy_retirement CHECK (
+        (phase = 'retired' AND retired_at IS NOT NULL AND retired_by IS NOT NULL) OR
+        (phase <> 'retired' AND retired_at IS NULL AND retired_by IS NULL)
+    )
+);
+CREATE INDEX ix_eam_session_policy_installation ON eam_session_policies (installation_id, phase);
+
+CREATE TABLE eam_family_assurance (
+    family_id uuid NOT NULL REFERENCES drp_refresh_families(family_id) ON DELETE CASCADE,
+    installation_id uuid NOT NULL,
+    method character varying(16) NOT NULL,
+    version bigint NOT NULL,
+    factor character varying(16),
+    verified_at timestamp with time zone,
+    valid_until timestamp with time zone,
+    authenticated_at timestamp with time zone NOT NULL,
+    last_activity timestamp with time zone NOT NULL,
+    absolute_until timestamp with time zone,
+    floor json,
+    access_version bigint NOT NULL,
+    provider_key character varying(64),
+    provider_version bigint,
+    CONSTRAINT ck_eam_family_assurance_version CHECK (version >= 1 AND access_version >= 1),
+    CONSTRAINT ck_eam_family_assurance_provider CHECK ((provider_key IS NULL AND provider_version IS NULL) OR (provider_key IS NOT NULL AND provider_version >= 1)),
+    CONSTRAINT ck_eam_family_assurance_method CHECK (method IN ('password','oidc')),
+    CONSTRAINT ck_eam_family_assurance_factor CHECK (factor IS NULL OR factor IN ('local_totp','verified_idp')),
+    CONSTRAINT ck_eam_family_assurance_evidence CHECK (
+        (factor IS NULL AND verified_at IS NULL AND valid_until IS NULL) OR
+        (factor IS NOT NULL AND verified_at IS NOT NULL AND (valid_until IS NULL OR valid_until > verified_at))
+    ),
+    CONSTRAINT ck_eam_family_assurance_time CHECK (last_activity >= authenticated_at AND
+        (absolute_until IS NULL OR absolute_until > authenticated_at))
+);
+
+CREATE TABLE eam_provider_assurance_profiles (
+    installation_id uuid NOT NULL,
+    provider_key character varying(64) NOT NULL,
+    version bigint NOT NULL,
+    issuer character varying(512) NOT NULL,
+    client_id character varying(255) NOT NULL,
+    accepted_acr json NOT NULL,
+    required_amr json NOT NULL,
+    max_age_seconds integer NOT NULL,
+    enabled boolean NOT NULL,
+    changed_at timestamp with time zone NOT NULL,
+    approved_by uuid NOT NULL,
+    CONSTRAINT ck_eam_provider_assurance_version_age CHECK (version >= 1 AND max_age_seconds BETWEEN 1 AND 900)
+);
+
+
+CREATE TABLE eam_session_proof_receipts (
+    receipt_hash character varying(64) NOT NULL,
+    family_id uuid NOT NULL REFERENCES drp_refresh_families(family_id) ON DELETE CASCADE,
+    installation_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    purpose character varying(32) NOT NULL,
+    request_hash character varying(64) NOT NULL,
+    policy_revision bigint NOT NULL,
+    access_version bigint NOT NULL,
+    assurance_version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone,
+    CONSTRAINT ck_eam_session_receipt_versions CHECK (policy_revision >= 1 AND access_version >= 1 AND assurance_version >= 1),
+    CONSTRAINT ck_eam_session_receipt_time CHECK (expires_at > created_at AND (consumed_at IS NULL OR consumed_at >= created_at))
+);
+CREATE INDEX ix_eam_session_receipt_family ON eam_session_proof_receipts (family_id);
+
+ALTER TABLE ONLY eam_session_policies
+    ADD CONSTRAINT eam_session_policies_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY eam_family_assurance
+    ADD CONSTRAINT eam_family_assurance_pkey PRIMARY KEY (family_id);
+
+ALTER TABLE ONLY eam_provider_assurance_profiles
+    ADD CONSTRAINT eam_provider_assurance_profiles_pkey PRIMARY KEY (installation_id, provider_key);
+
+ALTER TABLE ONLY eam_session_proof_receipts
+    ADD CONSTRAINT eam_session_proof_receipts_pkey PRIMARY KEY (receipt_hash);

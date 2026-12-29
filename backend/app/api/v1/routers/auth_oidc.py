@@ -20,6 +20,7 @@ from app.api.v1.routers.auth_common import (
     _mfa_is_locked, _record_mfa_failure,
 )
 from app.core import totp
+from app.core.session_policy import Evidence, Factor
 from app.core.access import AccessMode, legacy_subject
 from app.services.access_sessions import prepare_new_account
 from app.services.admin_invariants import lock_active_admin_set
@@ -30,6 +31,7 @@ from app.core.request_rate_limit import RequestRateLimiter
 from app.core.security import hash_password_async
 from app.models.user import User, UserRole, role_name
 from app.models.identity import IdentityLink
+from app.models.session_policy import ProviderAssuranceProfile
 from app.schemas.user import TokenResponse
 from app.services import invitations, identity
 
@@ -74,7 +76,7 @@ async def oidc_config() -> OidcConfigResponse:
 
 
 @router.get("/oidc/login", response_model=OidcLoginStartResponse)
-async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
+async def oidc_login_start(request: Request, db: AsyncSession = Depends(get_db)) -> OidcLoginStartResponse:
     from app.services.oidc_service import (
         build_oidc_authorization_url,
         discover_oidc_metadata,
@@ -101,12 +103,22 @@ async def oidc_login_start(request: Request) -> OidcLoginStartResponse:
     try:
         metadata = await discover_oidc_metadata()
         redirect_uri = _resolve_oidc_redirect_uri(request)
+        max_age = None
+        acr_values = None
+        if hasattr(request.app.state, "access_queue"):
+            from app.services.session_policies import current_provider_profile
+
+            profile = await current_provider_profile(db)
+            if profile is not None:
+                max_age = profile.max_age_seconds
+                acr_values = " ".join(sorted(profile.accepted_acr))
         auth_url = await build_oidc_authorization_url(
             metadata,
             state=state,
             nonce=nonce,
             code_challenge=code_challenge,
             redirect_uri=redirect_uri,
+            max_age=max_age, acr_values=acr_values,
         )
     except Exception as exc:
         log.warning("oidc_login_start_failed", err=type(exc).__name__, ip=ip)
@@ -219,6 +231,7 @@ async def oidc_login_callback(
 
     if link is None:
         raise UnauthorizedException("OIDC identity is unavailable")
+    verified_local_factor = False
     if user.totp_enabled_at is not None:
         code = body.totp_code.get_secret_value() if body.totp_code else None
         if code is None:
@@ -234,7 +247,28 @@ async def oidc_login_callback(
             })
             raise HTTPException(401, "Second factor required", headers={"X-OIDC-Challenge": challenge})
         await _verify_factor(db, user, code, ip)
-    return await _finish_oidc(db, response, user, link, proof, resolved_role, ip)
+        verified_local_factor = True
+    record_assurance = hasattr(request.app.state, "access_queue")
+    assurance_profile = None
+    provider_evidence = None
+    if record_assurance and user.totp_enabled_at is None and link.state == "approved":
+        from app.core.mfa_policy import mfa_required_by_policy
+        from app.services.session_policies import current_provider_profile, verified_idp_evidence
+
+        if not mfa_required_by_policy(user.role, user.totp_enabled_at) and not user.must_enrol_mfa:
+            profile = await current_provider_profile(db)
+            if profile is not None:
+                provider_evidence = verified_idp_evidence(
+                    claims, profile=profile, installation_id=link.installation_id,
+                    expected_issuer=link.issuer, expected_subject=link.subject, at=datetime.now(timezone.utc),
+                )
+                if provider_evidence is not None:
+                    assurance_profile = profile
+    return await _finish_oidc(
+        db, response, user, link, proof, resolved_role, ip,
+        record_assurance=record_assurance, verified_local_factor=verified_local_factor,
+        provider_evidence=provider_evidence, assurance_profile=assurance_profile,
+    )
 
 
 async def _verify_factor(db: AsyncSession, user: User, code: str, ip: str) -> None:
@@ -288,11 +322,17 @@ async def oidc_mfa(body: OidcMfaRequest, request: Request, response: Response,
     if proof.valid_until <= datetime.now(timezone.utc):
         raise UnauthorizedException("OIDC sign-in challenge expired")
     await _verify_factor(db, user, body.totp_code.get_secret_value(), ip)
-    return await _finish_oidc(db, response, user, link, proof, UserRole(saved["role"]), ip)
+    return await _finish_oidc(
+        db, response, user, link, proof, UserRole(saved["role"]), ip,
+        record_assurance=hasattr(request.app.state, "access_queue"), verified_local_factor=True,
+    )
 
 
 async def _finish_oidc(db: AsyncSession, response: Response, user: User, link: IdentityLink,
-                       proof: identity.VerifiedProof, resolved_role: UserRole, ip: str) -> TokenResponse:
+                       proof: identity.VerifiedProof, resolved_role: UserRole, ip: str, *,
+                       record_assurance: bool = False, verified_local_factor: bool = False,
+                       provider_evidence: Evidence | None = None,
+                       assurance_profile: ProviderAssuranceProfile | None = None) -> TokenResponse:
     now = datetime.now(timezone.utc)
     if proof.valid_until <= now or link.provider_key != identity.configured_provider():
         raise UnauthorizedException("OIDC authentication expired")
@@ -308,7 +348,11 @@ async def _finish_oidc(db: AsyncSession, response: Response, user: User, link: I
     if user.access_mode == AccessMode.MANAGED.value:
         await identity.sync_memberships(db, link, proof)
     user.last_login_at = now
-    session, refresh_fid = await _issue_session(response, user, db, now, method="oidc")
+    evidence = Evidence(Factor.LOCAL_TOTP, now) if verified_local_factor else provider_evidence
+    session, refresh_fid = await _issue_session(
+        response, user, db, now, method="oidc", record_assurance=record_assurance, evidence=evidence,
+        assurance_profile=assurance_profile if not verified_local_factor else None,
+    )
     await identity.attach_session(db, link, UUID(refresh_fid))
     await AuditLogger.emit(
         db,

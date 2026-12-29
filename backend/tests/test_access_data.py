@@ -5,7 +5,7 @@ import io
 import json
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -435,3 +435,52 @@ async def test_hidden_derived_values_and_bounded_export(world):
         await svc.export(q)
     assert error.value.status_code == 422
     assert (await svc.page(q)).total == 1004
+
+
+
+async def test_scoped_regulated_page_stays_within_sql_budget(world):
+    from sqlalchemy import event
+    from app.core.session_policy import Evidence, Factor
+    from app.models.session_policy import SessionPolicy
+    from app.models.token import RefreshTokenFamily
+    from app.services.family_assurance import stage_new_family
+
+    db, svc = world.h.db, world.svc
+    binding = svc.binding
+    installed = await db.get(InstallationLicense, 1)
+    installation_id = UUID(installed.deployment_id)
+    now = datetime.now(timezone.utc)
+    user = await db.get(User, binding.user_id)
+    family = await db.scalar(select(RefreshTokenFamily).where(RefreshTokenFamily.family_id == binding.family_id))
+    user.totp_enabled_at = now - timedelta(minutes=1)
+    family.created_at = now
+    family.last_issued_at = now
+    db.add(SessionPolicy(
+        installation_id=installation_id, selector="user", selector_id=user.id, phase="enforced",
+        idle_minutes=30, absolute_hours=8, proof_minutes=10, factors=["local_totp"], operations=["export"],
+        effective_at=now, transition_end=now, created_by=world.h.admin_id, created_at=now,
+    ))
+    await db.flush()
+    await stage_new_family(
+        db, user=user, family_id=binding.family_id, installation_id=installation_id,
+        method="password", authenticated_at=now, evidence=Evidence(Factor.LOCAL_TOTP, now),
+    )
+    await db.commit()
+    # Measure a steady-state, authorized read, as in the historical benchmark.
+    await svc.page(Query(dataset="assets"))
+    count = 0
+
+    def track(*args):
+        nonlocal count
+        count += 1
+
+    bind = db.get_bind()
+    event.listen(bind, "before_cursor_execute", track)
+    try:
+        for dataset in ("assets", "breaches"):
+            count = 0
+            page = await svc.page(Query(dataset=dataset))
+            assert world.samples[dataset][OTHER] not in {row["id"] for row in page.items}
+            assert count <= 15
+    finally:
+        event.remove(bind, "before_cursor_execute", track)

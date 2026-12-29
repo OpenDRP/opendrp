@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime, TIME_ZONE_HINT } from "@/lib/datetime";
 import { accessMessage, saveAccessFile, useAccess, useAccessOperation } from "./AccessContext";
+import { ConfirmationPrompt, confirmationRequired } from "./ConfirmationPrompt";
 import type { AccessClient, ArchiveCapability, ArchiveRequest, OwnAccess, PrivateJob, RestrictedEntry } from "@/types/access";
 
 const field = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
@@ -17,6 +18,7 @@ export function RestrictedReports({client,profile}: {client:AccessClient;profile
   const [busy,setBusy]=useState(false);
   const [reload,setReload]=useState(0);
   const [removal,setRemoval]=useState<string>();
+  const [confirmation,setConfirmation]=useState<{operation:"submit"; request:ArchiveRequest} | {operation:"download"; id:string}>();
   const access=useAccess();
   const refresh=access.kind==="ready"?access.refresh:undefined;
   const start=useAccessOperation();
@@ -33,21 +35,27 @@ export function RestrictedReports({client,profile}: {client:AccessClient;profile
     return ()=>c.abort();
   },[client,admin,profile.revision,reload,refresh]);
   useEffect(()=>{
-    const timer=window.setInterval(()=>{if(!busy && jobs.some(j=>j.status==="queued"))setReload(n=>n+1);},5000);
+    const timer=window.setInterval(()=>{if(!busy && !confirmation && jobs.some(j=>j.status==="queued"))setReload(n=>n+1);},5000);
     return ()=>window.clearInterval(timer);
-  },[busy,jobs]);
+  },[busy,jobs,confirmation]);
   function failed(e:unknown){
-    setEntries(undefined);setCaps([]);setJobs([]);setRemoval(undefined);setError(accessMessage(e));refresh?.();
+    setEntries(undefined);setCaps([]);setJobs([]);setRemoval(undefined);setConfirmation(undefined);setError(accessMessage(e));refresh?.();
   }
-  async function submit(request:ArchiveRequest){
-    const c=start();setBusy(true);setError("");setMessage("");
-    try{await client.submit(request,c.signal,profile.revision);if(!c.signal.aborted){setMessage("Report requested. Access will be checked again during generation.");setReload(n=>n+1);}}
-    catch(e){if(!c.signal.aborted)failed(e);}finally{if(!c.signal.aborted)setBusy(false);}
+  async function submit(request:ArchiveRequest, receipt?:string){
+    const c=start();setBusy(true);setError("");setMessage("");setConfirmation(undefined);
+    try{await (receipt?client.submit(request,c.signal,profile.revision,receipt):client.submit(request,c.signal,profile.revision));if(!c.signal.aborted){setMessage("Report requested. Access will be checked again during generation.");setReload(n=>n+1);}}
+    catch(e){
+      const confirm=client.confirmReportSubmit && await confirmationRequired(e);
+      if(!c.signal.aborted){if(confirm)setConfirmation({operation:"submit",request});else failed(e);}
+    }finally{if(!c.signal.aborted)setBusy(false);}
   }
-  async function download(id:string){
-    const c=start();setBusy(true);setError("");
-    try{const blob=await client.download(id,c.signal);if(!c.signal.aborted)saveAccessFile(blob,"restricted-"+id+".pdf");}
-    catch(e){if(!c.signal.aborted)failed(e);}finally{if(!c.signal.aborted)setBusy(false);}
+  async function download(id:string, receipt?:string){
+    const c=start();setBusy(true);setError("");setConfirmation(undefined);
+    try{const blob=await (receipt?client.download(id,c.signal,receipt):client.download(id,c.signal));if(!c.signal.aborted)saveAccessFile(blob,"restricted-"+id+".pdf");}
+    catch(e){
+      const confirm=client.confirmReportDownload && await confirmationRequired(e);
+      if(!c.signal.aborted){if(confirm)setConfirmation({operation:"download",id});else failed(e);}
+    }finally{if(!c.signal.aborted)setBusy(false);}
   }
   async function remove(){
     if(!removal)return;
@@ -58,7 +66,16 @@ export function RestrictedReports({client,profile}: {client:AccessClient;profile
   return <section className="space-y-4">
     <div className="flex flex-wrap justify-between items-center gap-2"><h2 className="text-lg font-semibold">Restricted reports</h2><Button variant="outline" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh reports</Button></div>
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-    {!admin && entries && caps.some(cap=>cap.generate) && <ArchiveForm key={JSON.stringify(caps)} caps={caps.filter(c=>c.generate)} profile={profile} busy={busy} submit={submit}/>}
+    {confirmation?.operation==="submit" && client.confirmReportSubmit && <ConfirmationPrompt
+      title={`Confirm report request · ${confirmation.request.recipients.length} recipient account(s)`}
+      oidc={{operation:"report-submit",command:{request:confirmation.request,revision:profile.revision}}}
+      issue={(password,code,signal)=>client.confirmReportSubmit!(confirmation.request,profile.revision,password,code,signal)}
+      proceed={receipt=>void submit(confirmation.request,receipt)} cancel={()=>setConfirmation(undefined)}/>}
+    {confirmation?.operation==="download" && client.confirmReportDownload && <ConfirmationPrompt
+      title="Confirm restricted PDF download" oidc={{operation:"report-download",command:{report:confirmation.id}}}
+      issue={(password,code,signal)=>client.confirmReportDownload!(confirmation.id,password,code,signal)}
+      proceed={receipt=>void download(confirmation.id,receipt)} cancel={()=>setConfirmation(undefined)}/>}
+    {!confirmation && !admin && entries && caps.some(cap=>cap.generate) && <ArchiveForm key={JSON.stringify(caps)} caps={caps.filter(c=>c.generate)} profile={profile} busy={busy} submit={submit}/>}
     {!admin && entries && !caps.some(c=>c.generate) && <p className="text-sm text-muted-foreground">Your current access does not allow report generation.</p>}
     <Card><CardHeader><CardTitle as="h3">Available documents</CardTitle><p className="text-xs text-muted-foreground">{TIME_ZONE_HINT}</p></CardHeader><CardContent className="space-y-2">
       {!entries&&!error&&<p role="status">Loading reports…</p>}

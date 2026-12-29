@@ -24,7 +24,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0009_external_identity"
+NEW = "0010_session_policies"
 EAM_TABLES = {
     "eam_policy",
     "eam_roles",
@@ -45,6 +45,10 @@ EAM_TABLES = {
     "eam_identity_mappings",
     "eam_identity_memberships",
     "eam_identity_sessions",
+    "eam_session_policies",
+    "eam_family_assurance",
+    "eam_provider_assurance_profiles",
+    "eam_session_proof_receipts",
 }
 POSTGRES = "postgres:17-alpine"
 LIMIT = 512 * 1024**2
@@ -81,7 +85,7 @@ DIFF = {
     "service_api_tokens": ["revoked_at"],
     "drp_refresh_families": ["revoked", "revoked_at", "revoked_reason"],
     "alert_recipient_state": ["lease_token", "lease_expires_at"],
-    "jobs": ["lease_token", "lease_expires_at"],
+    "jobs": ["lease_token", "lease_expires_at", "session_authority"],
     "alert_deliveries": ["lease_token", "locked_at"],
     "alembic_version": ["version_num"],
     "reports": ["template", "sections", "branding_version"],
@@ -566,7 +570,7 @@ def verify_closed(cid):
         "drp_refresh_families": "not revoked",
         "service_api_tokens": "revoked_at is null",
         "alert_recipient_state": "lease_token is not null or lease_expires_at is not null",
-        "jobs": "lease_token is not null or lease_expires_at is not null",
+        "jobs": "lease_token is not null or lease_expires_at is not null or session_authority is not null",
         "alert_deliveries": "lease_token is not null or locked_at is not null",
     }
     rows = sql(

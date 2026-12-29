@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import AccessContext, AccessMode, Action, Subject, SubjectKind, decide_scoped, legacy_subject
 from app.core.audit import AuditLogger
 from app.core.config import settings
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, ForbiddenException
 from app.core.mfa_policy import mfa_required_by_policy
 from app.licensing.service import LicenseService
 from app.licensing.verifier import LicenseError
@@ -66,6 +66,7 @@ class _Manifest(BaseModel):
     binding: SessionBinding
     sources: dict[str, dict[str, str]]
     branding: str | None
+    confirmation_hash: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
     @property
     def assets(self) -> frozenset[UUID]:
@@ -157,6 +158,20 @@ async def _covers(db: AsyncSession, uid: UUID, context: AccessContext, m: _Manif
                 and (not m.request.sensitive or m.assets <= scope.sensitive_asset_ids))
 
 
+def report_confirmation_target(request: Request, revision: int | None) -> str:
+    from app.services.session_receipts import request_digest
+
+    payload = request.model_dump(mode="json")
+    payload["recipients"] = sorted(payload["recipients"])
+    return request_digest("access.report.submit", {"request": payload, "revision": revision})
+
+
+def download_confirmation_target(rid: UUID) -> str:
+    from app.services.session_receipts import request_digest
+
+    return request_digest("access.report.download", {"report": str(rid)})
+
+
 class Archive:
     def __init__(self, db: AsyncSession, license_service: LicenseService | None = None):
         self.db = db
@@ -234,13 +249,17 @@ class Archive:
                                              bool(can and write and ids <= write.sensitive_asset_ids)))
         return result
 
-    async def submit(self, binding: SessionBinding, request: Request, *, revision: int | None = None) -> UUID:
+    async def submit(self, binding: SessionBinding, request: Request, *, revision: int | None = None,
+                     receipt_token: str | None = None) -> UUID:
         """Return only after commit. Dispatch by this UUID, including on broker retry."""
         rid = uuid4()
         _require(_session(binding))
+        if receipt_token is not None and revision is None:
+            raise ForbiddenException("access_revision_required")
         async with authorized_collection(
             self.db, binding, Action.REPORTS_GENERATE, target_id=rid,
             sensitive=request.sensitive, license_service=self.license, expected_revision=revision,
+            receipt_token=receipt_token, receipt_target=report_confirmation_target(request, revision),
         ) as use:
             # The installation row is locked by authorized_collection. Serialize
             # admissions without exposing a shared queue count or job row.
@@ -268,6 +287,7 @@ class Archive:
                 request=request, installation=UUID((await self.license.row()).deployment_id),
                 report=rid, revision=use.revision, instant=now, binding=binding,
                 sources=data.evidence(rows), branding=_brand_hash(presentation),
+                confirmation_hash=use.confirmation_hash,
             )
             await self._audience(m, use.revision)
             self.db.add(Report(
@@ -331,6 +351,8 @@ class Archive:
         async with authorized_use(
             self.db, expected.binding, Action.REPORTS_GENERATE, target_id=rid,
             linked_assets=expected.assets, sensitive=expected.request.sensitive, license_service=self.license,
+            receipt_target=report_confirmation_target(expected.request, expected.revision),
+            work_confirmation_hash=expected.confirmation_hash,
         ) as use:
             stored = await self._load(rid, write=True)
             _require(stored.file.phase == "queued" and stored.manifest == expected)
@@ -393,7 +415,7 @@ class Archive:
 
     @asynccontextmanager
     async def _access(
-        self, binding: SessionBinding, rid: UUID, operation: str,
+        self, binding: SessionBinding, rid: UUID, operation: str, *, receipt_token: str | None = None,
     ) -> AsyncIterator[tuple[bool, AccessContext]]:
         db = self.db
         if db.dirty or db.new or db.deleted or db.in_nested_transaction():
@@ -420,6 +442,28 @@ class Archive:
                     _require(family is not None)
             else:
                 _require(await live_session(db, user, binding, lock=True))
+            from app.services.family_assurance import require_runtime
+            from app.services.session_receipts import consume_receipt, receipt_still_current, selected_operations
+
+            assurance_operation = "restricted_report" if operation == "download" else None
+            classes: frozenset[str] = frozenset()
+            if assurance_operation:
+                sensitive_report = await db.scalar(select(AccessReportProof.sensitive).where(
+                    AccessReportProof.report_id == rid,
+                ))
+                _require(sensitive_report is not None)
+                classes = frozenset({assurance_operation, "sensitive"} if sensitive_report else {assurance_operation})
+            assurance = await require_runtime(db, user, binding.family_id, binding.method, datetime.now(timezone.utc),
+                                              operation=classes)
+            assurance_row = assurance[1] if assurance is not None else None
+            confirmation = None
+            if assurance_operation and selected_operations(assurance_row, classes):
+                assert assurance_row is not None
+                confirmation = await consume_receipt(
+                    db, row=assurance_row, user_id=user.id, purpose=assurance_operation,
+                    target_hash=download_confirmation_target(rid), revision=policy.revision,
+                    token=receipt_token, at=datetime.now(timezone.utc),
+                )
             row = await self.license.row(lock=True)
             context = AccessContext(UUID(row.deployment_id), policy.revision, await _entitled(self.license))
             _require(admin or context.feature_available)
@@ -429,6 +473,13 @@ class Archive:
             await self._audit(user.id, rid, operation, context.revision)
             _require(_session(binding) and (admin or await _entitled(self.license)))
             _require(not deadlines or edges.now() < min(deadlines))
+            current = await require_runtime(db, user, binding.family_id, binding.method, datetime.now(timezone.utc),
+                                            operation=classes)
+            if confirmation is not None and (
+                current is None or current[1] is None
+                or not receipt_still_current(confirmation, current[1], datetime.now(timezone.utc))
+            ):
+                raise ForbiddenException("reauthentication_required")
             await db.commit()
         except HTTPException:
             await db.rollback()
@@ -506,8 +557,8 @@ class Archive:
             entry = self._entry(await self._visible(rid, binding.user_id, admin, context))
         return entry
 
-    async def download(self, binding: SessionBinding, rid: UUID) -> bytes:
-        async with self._access(binding, rid, "download") as (admin, context):
+    async def download(self, binding: SessionBinding, rid: UUID, *, receipt_token: str | None = None) -> bytes:
+        async with self._access(binding, rid, "download", receipt_token=receipt_token) as (admin, context):
             stored = await self._visible(rid, binding.user_id, admin, context)
             payload = stored.file.payload
             if not payload or stored.file.phase != "ready":
