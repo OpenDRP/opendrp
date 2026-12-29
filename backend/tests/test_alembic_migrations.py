@@ -1164,7 +1164,7 @@ async def test_session_policy_foundation_upgrade_and_downgrade_guard(monkeypatch
         await asyncio.to_thread(_run_migration, "downgrade", "base")
         await asyncio.to_thread(_run_migration, "upgrade", "0009_external_identity")
         previous = await _table_names(engine)
-        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "upgrade", "0010_session_policies")
         added = {"eam_session_policies", "eam_family_assurance", "eam_provider_assurance_profiles", "eam_session_proof_receipts"}
         assert (await _table_names(engine)) - previous == added
         async with engine.begin() as connection:
@@ -1197,6 +1197,68 @@ async def test_session_policy_foundation_upgrade_and_downgrade_guard(monkeypatch
             await connection.execute(text("DELETE FROM jobs WHERE id=:id"), {"id": job_id})
         await asyncio.to_thread(_run_migration, "downgrade", "0009_external_identity")
         assert await _table_names(engine) == previous
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_scim_schema_interrupt_retry_and_history_guard(monkeypatch):
+    from uuid import uuid4
+    from alembic.operations import Operations
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    parent = "0010_session_policies"
+    names = {
+        "eam_scim_" + suffix for suffix in (
+            "sources", "credentials", "users", "groups", "members", "anchors", "periods",
+            "bindings", "mappings", "evidence", "changes", "incidents", "impacts",
+            "outbox", "reconciliations",
+        )
+    }
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        before = await _table_names(engine)
+        original = Operations.create_table
+
+        def interrupt(operations, name, *args, **kwargs):
+            result = original(operations, name, *args, **kwargs)
+            if name == "eam_scim_users":
+                raise RuntimeError("synthetic interruption")
+            return result
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(Operations, "create_table", interrupt)
+            with pytest.raises(RuntimeError, match="synthetic interruption"):
+                await asyncio.to_thread(_run_migration, "upgrade", "0011_scim_provisioning")
+        assert await _table_names(engine) == before
+        for _ in range(2):
+            await asyncio.to_thread(_run_migration, "upgrade", "0011_scim_provisioning")
+        assert await _table_names(engine) == before | names
+        key = uuid4()
+        async with engine.begin() as connection:
+            for table in sorted(names):
+                assert (await connection.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
+            await connection.execute(text("""
+                INSERT INTO eam_scim_sources
+                    (id, installation_id, version, created_at, updated_at, name, state,
+                     provider_key, issuer, client_id, org, profile, trust_version,
+                     generation, sequence, configuration, baseline)
+                VALUES (:id, :iid, 1, now(), now(), 'Synthetic', 'draft',
+                        'fixture', 'https://example.invalid', 'local', 'test', 'standard',
+                        1, :generation, 0, '{}', 0)
+            """), {"id": key, "iid": uuid4(), "generation": uuid4()})
+        with pytest.raises(RuntimeError, match="provisioning history"):
+            await asyncio.to_thread(_run_migration, "downgrade", parent)
+        async with engine.begin() as connection:
+            assert (await connection.execute(text(
+                "SELECT name FROM eam_scim_sources WHERE id=:id"
+            ), {"id": key})).scalar_one() == "Synthetic"
+            await connection.execute(text("DELETE FROM eam_scim_sources WHERE id=:id"), {"id": key})
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before
         await asyncio.to_thread(_run_migration, "upgrade", "head")
     finally:
         await engine.dispose()

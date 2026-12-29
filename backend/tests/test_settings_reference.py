@@ -51,7 +51,19 @@ _TEMPLATE_GAPS = {
     # changing either.
     "ALERT_RECIPIENT_INTERVAL_SECONDS",
     "DB_APPLICATION_NAME",
+    # Only the isolated provisioning application accepts these values.
+    # Keep both out of the ordinary Compose template and service environment.
+    "SCIM_BASE_URL",
+    "SCIM_PEPPER",
 }
+
+
+def test_provisioning_settings_are_isolated() -> None:
+    root = _PAGE.parent.parent
+    for name in ("SCIM_BASE_URL", "SCIM_PEPPER"):
+        assert name in _PAGE.read_text(encoding="utf-8")
+        for file in (root / ".env.example", root / "docker-compose.yml"):
+            assert name not in file.read_text(encoding="utf-8")
 
 
 def test_the_page_carries_a_generated_section() -> None:

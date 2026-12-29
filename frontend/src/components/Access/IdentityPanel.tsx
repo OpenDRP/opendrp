@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdministrativePrompt, confirmationRequired } from "./ConfirmationPrompt";
+import { ProvisioningPanel } from "./ProvisioningPanel";
 import { Button } from "@/components/ui/button";
 import { identityHttp, type IdentityCommand, type IdentityInventory, type IdentityPlan } from "@/lib/accessHttp";
 import type { Choice } from "@/types/access";
@@ -12,6 +13,7 @@ export function IdentityPanel({revision, users, groups, entitled, refresh}:{
   const [open,setOpen] = useState(false);
   return <section className="rounded-lg border bg-card p-4 text-sm [overflow-wrap:anywhere]">
     <Button variant="outline" aria-expanded={open} onClick={()=>setOpen(!open)}>External identity</Button>
+    {open && <ProvisioningPanel key={"scim-"+revision} refresh={refresh}/>}
     {open && <Inventory key={revision} revision={revision} users={users} groups={groups} entitled={entitled} refresh={refresh}/>}
   </section>;
 }

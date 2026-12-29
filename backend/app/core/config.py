@@ -209,6 +209,8 @@ class Settings(BaseSettings):
     OIDC_CLIENT_ID: str = Field(default="")
     OIDC_CLIENT_SECRET: str = Field(default="")
     OIDC_REDIRECT_URI: str = Field(default="")
+    SCIM_BASE_URL: str = Field(default="")
+    SCIM_PEPPER: str = Field(default="", repr=False)
     OIDC_SCOPES: str = Field(default="openid email profile")
     OIDC_PROVIDER_NAME: str = Field(default="SSO")
     OIDC_DEFAULT_ROLE: str = Field(default="viewer")

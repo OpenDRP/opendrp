@@ -43,7 +43,7 @@ python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PR
 python3 scripts/migrate_v010.py "$MANIFEST" --backend "$BACKEND" --old-keys "$PRIVATE/old.keys" --new-key "$PRIVATE/new.key" --output "$PRIVATE/converted"
 ```
 
-3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0010_session_policies` for a checkout with the session policy schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
+3. Stop on any discrepancy. Require a completed output manifest with the exact target version and revision `0011_scim_provisioning` for a checkout with the provisioning schema, and a successful rehearsal restore. Restore the converted database and report archive together into **new** volumes with a separate project, fresh broker, scheduler state and signing secrets. Configure the new encryption key before starting the target. Keep notifications, scheduling and external traffic closed during verification.
 4. Check accounts, roles, MFA, assets, findings, history, audit and downloaded PDF checksums. Sign in again. Connector tokens, provider credentials and approvals, notification credentials and active sessions do not transfer. Reconfigure channels and test with a private sink. Issue fresh credentials for the three [base functions](../README.md#first-party-connectors). Explicitly review and enable each eligible optional integration separately. Review schedules before allowing work.
 5. Before admitting writes, either switch traffic once or stop the target and restore the original v0.10.0 stack with its original keys, data and files. Never run both schedulers. Later writes require manual reconciliation. There is no reverse migration.
 
@@ -690,3 +690,12 @@ local sign-in. It retires only the selected policy, revokes the administrator's
 families and records the decision. It does not remove the factor or issue
 a session. Keep ingress closed until a fresh local MFA sign-in and policy
 reconciliation have succeeded.
+
+### Development revision 0011_scim_provisioning
+
+This revision adds empty directory and security history tables after
+0010_session_policies. It leaves existing accounts and permissions alone.
+Provisioning is confined to the isolated access application. Stop writers,
+workers and old binaries before upgrading. Rehearse on an isolated restore.
+Downgrade refuses any directory history. Never clear it to force rollback.
+See [the provisioning runbook](scim.md) before restoring an earlier backup.

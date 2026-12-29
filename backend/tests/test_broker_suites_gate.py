@@ -59,13 +59,14 @@ _BROKER_FIXTURE = "live_redis"
 #: opening one has to go.
 _CLIENT_FILES: dict[str, str] = {
     "test_celery_boundary.py": "the scheduler tests take the live_redis fixture",
+    "test_scim.py": "the shared provisioning slots test uses live_redis",
     "test_source_intelligence.py": "the quota-script test takes the live_redis fixture",
     "test_production_integrations.py": "module-level gate on INTEGRATION_REDIS_URL",
 }
 
 #: The files whose client tests must take the fixture, rather than gate themselves
 #: at module level the way `test_production_integrations.py` does.
-_FIXTURE_GATED_FILES = ("test_celery_boundary.py", "test_source_intelligence.py")
+_FIXTURE_GATED_FILES = ("test_celery_boundary.py", "test_scim.py", "test_source_intelligence.py")
 
 #: The CI jobs that must each have a broker: the suite job (a skip here would hide
 #: the tests from the only run that executes them) and the integration job.

@@ -11,7 +11,7 @@ const pathId = (id: string) => {
 
 const proofHeaders = (receipt?: string) => receipt ? {"X-Reauthentication-Receipt": receipt} : undefined;
 
-export type AdministrativeOperation = "enrollment" | "access" | "delegation-limit" | "delegation-grant" | "review" | "identity";
+export type AdministrativeOperation = "enrollment" | "access" | "delegation-limit" | "delegation-grant" | "review" | "identity" | "scim";
 export const confirmLegacy = async (command: {purpose: string; challenge: string},
   password: string, code: string, signal: AbortSignal) =>
   (await api.post<LocalReceipt>("/access/reauth/global", {
@@ -237,4 +237,32 @@ export const oidcReauthHttp = {
     (await api.post<LocalReceipt|OidcEnrollmentTicket>("/access/reauth/oidc/complete",{state,code,totp_code},{signal})).data,
   enroll: async (enrollment:string,totp_code:string,signal:AbortSignal) =>
     (await api.post<{recovery_codes:string[];sign_in_required:true}>("/access/reauth/oidc/enroll",{enrollment,totp_code},{signal})).data,
+};
+
+export type DirectoryRow = Record<string,string|number|boolean|null>;
+export type ProvisioningView = {
+  revision:number; available:boolean; sources:(DirectoryRow & {id:string;name:string;state:string})[];
+  credentials?:DirectoryRow[]; people?:DirectoryRow[]; groups?:DirectoryRow[]; mappings?:DirectoryRow[];
+  edges?:DirectoryRow[]; history?:DirectoryRow[]; incidents?:DirectoryRow[]; snapshot?:[number,string];
+};
+export type ProvisioningCommand = {
+  action:string; source?:string; targets:string[]; linked?:string; revision:number;
+  owner:boolean; automatic:boolean; profile:string; organization:string; name:string;
+  scopes:string; days:number; reference:string; expected?:string;
+  fragment?:{generation:string;sequence:number;count:number;ordinal:number;rows:DirectoryRow[]};
+};
+export type DirectoryImpact = {
+  preview_digest:string; deadline:number; action:string; affected:number; scope:string; will_revoke:boolean;
+};
+export type ProvisioningApply = Pick<DirectoryImpact,"preview_digest"|"deadline"> & {
+  command:ProvisioningCommand; request_id:string;
+};
+export const provisioningHttp = {
+  list: async (source:string|undefined,offset:number,signal:AbortSignal) =>
+    (await api.get<ProvisioningView>("/access/scim",{params:{source,offset},signal})).data,
+  preview: async (command:ProvisioningCommand,signal:AbortSignal) =>
+    (await api.post<DirectoryImpact>("/access/scim/preview",command,{signal})).data,
+  apply: async (body:ProvisioningApply,signal:AbortSignal,receipt:string) =>
+    (await api.post<{source:string;revision:number;secret?:string;replay?:boolean}>("/access/scim/apply",body,
+      {signal,headers:proofHeaders(receipt)})).data,
 };

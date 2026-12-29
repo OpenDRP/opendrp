@@ -316,6 +316,8 @@ validation, which for a free-text value such as `MFA_ISSUER` is the honest answe
 | `OIDC_CLIENT_ID` | *(empty)* | type only |
 | `OIDC_CLIENT_SECRET` | *(empty)* | type only |
 | `OIDC_REDIRECT_URI` | *(empty)* | type only |
+| `SCIM_BASE_URL` | *(empty)* | type only |
+| `SCIM_PEPPER` | *(empty)* | type only |
 | `OIDC_SCOPES` | `openid email profile` | type only |
 | `OIDC_PROVIDER_NAME` | `SSO` | type only |
 | `OIDC_DEFAULT_ROLE` | `viewer` | type only |

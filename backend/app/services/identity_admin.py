@@ -177,6 +177,10 @@ class IdentityAdministration:
                     raise ConflictException("access_identity_unavailable")
                 if user.access_mode == "managed" and not await _entitled(self.license, lock=True):
                     raise ForbiddenException("access_entitlement_required")
+                from app.models.scim import Binding
+
+                if await db.scalar(select(Binding.id).where(Binding.link_id == link.id, Binding.mode != "membership")):
+                    raise ConflictException("scim_review_required")
                 link.state, link.approved_by = "approved", actor.id
             else:
                 link.state = "revoked"

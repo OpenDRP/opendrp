@@ -43,7 +43,16 @@ async def quarantine_restored_session_state(db: AsyncSession, installation_id: U
         RefreshTokenFamily.revoked.is_(False),
     ).values(revoked=True, revoked_at=at, revoked_reason="restore_quarantine")
         .returning(RefreshTokenFamily.family_id))).all()
+    from app.models.scim import Source
+    from app.services.scim.lifecycle import quarantine
+
+    # Invalidate all pre-restore human epochs before a source records its
+    # quarantine barrier. Never claim a prior independent local suspension.
     await db.execute(update(User).values(access_version=User.access_version + 1))
+    for source in await db.scalars(select(Source).where(Source.state != "retired").with_for_update()):
+        if source.installation_id != installation_id:
+            raise ConflictException("access_installation_mismatch")
+        await quarantine(db, source, at)
     await db.execute(update(FamilyAssurance).where(FamilyAssurance.installation_id == installation_id)
                      .values(version=FamilyAssurance.version + 1))
     links = (await db.scalars(select(IdentityLink).where(

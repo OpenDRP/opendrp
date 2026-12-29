@@ -1,6 +1,6 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0010_session_policies.
+-- Schema baseline 0001_initial_schema through head 0011_scim_provisioning.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
@@ -1572,3 +1572,404 @@ ALTER TABLE ONLY eam_provider_assurance_profiles
 
 ALTER TABLE ONLY eam_session_proof_receipts
     ADD CONSTRAINT eam_session_proof_receipts_pkey PRIMARY KEY (receipt_hash);
+
+CREATE TABLE eam_scim_sources (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    name varchar(128) NOT NULL,
+    state varchar(16) NOT NULL,
+    provider_key varchar(64) NOT NULL,
+    issuer varchar(512) NOT NULL,
+    client_id varchar(255) NOT NULL,
+    org varchar(128) NOT NULL,
+    profile varchar(32) NOT NULL,
+    trust_version bigint NOT NULL,
+    generation uuid NOT NULL,
+    sequence bigint NOT NULL,
+    configuration json NOT NULL,
+    last_success timestamp with time zone,
+    reconciled_at timestamp with time zone,
+    baseline bigint NOT NULL,
+    cutoff timestamp with time zone,
+    CONSTRAINT uq_scim_sources_0 UNIQUE (installation_id,id),
+    CONSTRAINT uq_scim_sources_1 UNIQUE (installation_id,name),
+    CONSTRAINT ck_scim_sources_2 CHECK (state IN ('draft','active','incident','quarantined','retired') AND baseline>=0 AND trust_version>0),
+    CONSTRAINT ck_scim_sources_3 CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_scim_sources
+    ADD CONSTRAINT eam_scim_sources_pkey PRIMARY KEY (id);
+
+CREATE TABLE eam_scim_credentials (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    key_id varchar(64) NOT NULL,
+    digest varchar(64) NOT NULL,
+    scopes varchar(32) NOT NULL,
+    epoch bigint NOT NULL,
+    generation uuid NOT NULL,
+    trust_version bigint NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone,
+    last_used timestamp with time zone,
+    CONSTRAINT uq_scim_credentials_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_credentials_1 UNIQUE (key_id),
+    CONSTRAINT ck_scim_credentials_3 CHECK (ends_at>starts_at AND epoch>0),
+    CONSTRAINT fk_scim_credentials_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_credentials_5 CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_scim_credentials
+    ADD CONSTRAINT eam_scim_credentials_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_credentials_2 ON eam_scim_credentials (source_id,revoked_at);
+
+CREATE TABLE eam_scim_users (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    user_name varchar(255) NOT NULL,
+    comparison_key varchar(255) NOT NULL,
+    external_id varchar(255),
+    active boolean NOT NULL,
+    profile json NOT NULL,
+    work_mail varchar(254),
+    deleted_at timestamp with time zone,
+    CONSTRAINT uq_scim_users_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT ck_scim_users_3 CHECK (length(user_name)>0),
+    CONSTRAINT fk_scim_users_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_users_5 CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_scim_users
+    ADD CONSTRAINT eam_scim_users_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX uq_scim_users_1 ON eam_scim_users (installation_id,source_id,comparison_key) WHERE deleted_at IS NULL;
+CREATE INDEX ix_scim_users_2 ON eam_scim_users (installation_id,source_id,external_id);
+
+CREATE TABLE eam_scim_groups (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    display_name varchar(255) NOT NULL,
+    comparison_key varchar(768) NOT NULL,
+    external_id varchar(255),
+    deleted_at timestamp with time zone,
+    CONSTRAINT uq_scim_groups_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT ck_scim_groups_3 CHECK (length(display_name)>0),
+    CONSTRAINT fk_scim_groups_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_groups_5 CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_scim_groups
+    ADD CONSTRAINT eam_scim_groups_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX uq_scim_groups_1 ON eam_scim_groups (installation_id,source_id,comparison_key) WHERE deleted_at IS NULL;
+CREATE INDEX ix_scim_groups_2 ON eam_scim_groups (installation_id,source_id,external_id);
+
+CREATE TABLE eam_scim_members (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    group_id uuid NOT NULL,
+    person_id uuid NOT NULL,
+    requested boolean NOT NULL,
+    state varchar(16) NOT NULL,
+    positive_after timestamp with time zone NOT NULL,
+    generation uuid NOT NULL,
+    last_removed_version bigint,
+    CONSTRAINT uq_scim_members_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_members_1 UNIQUE (group_id,person_id),
+    CONSTRAINT ck_scim_members_3 CHECK (state IN ('eligible','withdrawn','requested','retired')),
+    CONSTRAINT fk_scim_members_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_members_5 CHECK (version >= 1),
+    CONSTRAINT fk_scim_members_6 FOREIGN KEY (installation_id,source_id,group_id) REFERENCES eam_scim_groups (installation_id,source_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_scim_members_7 FOREIGN KEY (installation_id,source_id,person_id) REFERENCES eam_scim_users (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_members
+    ADD CONSTRAINT eam_scim_members_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_members_2 ON eam_scim_members (person_id,group_id);
+
+CREATE TABLE eam_scim_periods (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    person_id uuid NOT NULL,
+    sequence bigint NOT NULL,
+    state varchar(24) NOT NULL,
+    generation uuid NOT NULL,
+    reason varchar(64) NOT NULL,
+    local_deny boolean NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    paused_at timestamp with time zone,
+    ended_at timestamp with time zone,
+    CONSTRAINT uq_scim_periods_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_periods_1 UNIQUE (person_id,sequence),
+    CONSTRAINT ck_scim_periods_3 CHECK (state IN ('prepared','verified','enabled','suspended','return_pending','ended','quarantined') AND sequence>0),
+    CONSTRAINT fk_scim_periods_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_periods_5 CHECK (version >= 1),
+    CONSTRAINT fk_scim_periods_6 FOREIGN KEY (installation_id,source_id,person_id) REFERENCES eam_scim_users (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_periods
+    ADD CONSTRAINT eam_scim_periods_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX uq_scim_periods_2 ON eam_scim_periods (person_id) WHERE ended_at IS NULL;
+
+CREATE TABLE eam_scim_anchors (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    org varchar(128) NOT NULL,
+    provider_key varchar(64) NOT NULL,
+    digest varchar(64) NOT NULL,
+    person_id uuid NOT NULL,
+    state varchar(16) NOT NULL,
+    retired_at timestamp with time zone,
+    CONSTRAINT uq_scim_anchors_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT fk_scim_anchors_3 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_anchors_4 CHECK (version >= 1),
+    CONSTRAINT fk_scim_anchors_5 FOREIGN KEY (installation_id,source_id,person_id) REFERENCES eam_scim_users (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_anchors
+    ADD CONSTRAINT eam_scim_anchors_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_anchors_1 ON eam_scim_anchors (installation_id,provider_key,digest);
+CREATE UNIQUE INDEX uq_scim_anchors_2 ON eam_scim_anchors (installation_id,provider_key,digest) WHERE state = 'verified';
+
+CREATE TABLE eam_scim_bindings (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    period_id uuid NOT NULL,
+    user_id uuid REFERENCES users(id) ON DELETE RESTRICT,
+    link_id uuid REFERENCES eam_identity_links(id) ON DELETE RESTRICT,
+    link_version bigint,
+    user_version bigint,
+    mode varchar(16) NOT NULL,
+    admission varchar(16) NOT NULL,
+    approved_by uuid,
+    approval_version bigint,
+    rule_version bigint NOT NULL,
+    anchor_id uuid,
+    subject_digest varchar(64),
+    barrier timestamp with time zone NOT NULL,
+    CONSTRAINT uq_scim_bindings_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_bindings_1 UNIQUE (period_id),
+    CONSTRAINT ck_scim_bindings_4 CHECK (mode IN ('owner','link','membership') AND admission IN ('pending','approved','blocked','ended')),
+    CONSTRAINT fk_scim_bindings_5 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_bindings_6 CHECK (version >= 1),
+    CONSTRAINT fk_scim_bindings_7 FOREIGN KEY (installation_id,source_id,period_id) REFERENCES eam_scim_periods (installation_id,source_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_scim_bindings_8 FOREIGN KEY (installation_id,source_id,anchor_id) REFERENCES eam_scim_anchors (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_bindings
+    ADD CONSTRAINT eam_scim_bindings_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX uq_scim_bindings_2 ON eam_scim_bindings (installation_id,user_id) WHERE mode = 'owner' AND admission <> 'ended';
+CREATE INDEX ix_scim_bindings_3 ON eam_scim_bindings (link_id);
+
+CREATE TABLE eam_scim_mappings (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    group_id uuid NOT NULL,
+    identity_mapping_id uuid NOT NULL REFERENCES eam_identity_mappings(id) ON DELETE RESTRICT,
+    mapping_version bigint NOT NULL,
+    target_id uuid NOT NULL REFERENCES eam_user_groups(id) ON DELETE RESTRICT,
+    provider_key varchar(64) NOT NULL,
+    state varchar(16) NOT NULL,
+    barrier timestamp with time zone NOT NULL,
+    actor_id uuid NOT NULL,
+    generation uuid NOT NULL,
+    CONSTRAINT uq_scim_mappings_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT fk_scim_mappings_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_mappings_5 CHECK (version >= 1),
+    CONSTRAINT fk_scim_mappings_6 FOREIGN KEY (installation_id,source_id,group_id) REFERENCES eam_scim_groups (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_mappings
+    ADD CONSTRAINT eam_scim_mappings_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX uq_scim_mappings_1 ON eam_scim_mappings (installation_id,identity_mapping_id) WHERE state = 'active';
+CREATE INDEX ix_scim_mappings_2 ON eam_scim_mappings (group_id);
+CREATE INDEX ix_scim_mappings_3 ON eam_scim_mappings (identity_mapping_id);
+
+CREATE TABLE eam_scim_evidence (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    binding_id uuid NOT NULL,
+    mapping_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    membership_id uuid NOT NULL REFERENCES eam_identity_memberships(id) ON DELETE RESTRICT,
+    membership_version bigint NOT NULL,
+    binding_version bigint NOT NULL,
+    mapping_version bigint NOT NULL,
+    member_version bigint NOT NULL,
+    period_version bigint NOT NULL,
+    generation uuid NOT NULL,
+    trust_version bigint NOT NULL,
+    license_version bigint NOT NULL,
+    challenge_at timestamp with time zone NOT NULL,
+    issued_at timestamp with time zone NOT NULL,
+    verified_at timestamp with time zone NOT NULL,
+    valid_until timestamp with time zone NOT NULL,
+    CONSTRAINT uq_scim_evidence_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_evidence_1 UNIQUE (membership_id,membership_version),
+    CONSTRAINT ck_scim_evidence_3 CHECK (valid_until>verified_at),
+    CONSTRAINT fk_scim_evidence_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_evidence_5 CHECK (version >= 1),
+    CONSTRAINT fk_scim_evidence_6 FOREIGN KEY (installation_id,source_id,binding_id) REFERENCES eam_scim_bindings (installation_id,source_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_scim_evidence_7 FOREIGN KEY (installation_id,source_id,mapping_id) REFERENCES eam_scim_mappings (installation_id,source_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_scim_evidence_8 FOREIGN KEY (installation_id,source_id,member_id) REFERENCES eam_scim_members (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_evidence
+    ADD CONSTRAINT eam_scim_evidence_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_evidence_2 ON eam_scim_evidence (binding_id,valid_until);
+
+CREATE TABLE eam_scim_changes (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    sequence bigint NOT NULL,
+    actor_kind varchar(16) NOT NULL,
+    actor_id uuid,
+    key_id varchar(64),
+    generation uuid NOT NULL,
+    operation varchar(64) NOT NULL,
+    target_id uuid,
+    digest varchar(64) NOT NULL,
+    operation_id varchar(128),
+    revision bigint NOT NULL,
+    outcome varchar(32) NOT NULL,
+    correlation varchar(64) NOT NULL,
+    effect json NOT NULL,
+    CONSTRAINT uq_scim_changes_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_changes_1 UNIQUE (source_id,sequence),
+    CONSTRAINT uq_scim_changes_2 UNIQUE (source_id,generation,operation_id),
+    CONSTRAINT fk_scim_changes_4 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_changes_5 CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_scim_changes
+    ADD CONSTRAINT eam_scim_changes_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_changes_3 ON eam_scim_changes (target_id,created_at);
+
+CREATE TABLE eam_scim_impacts (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    change_id uuid NOT NULL,
+    target_id uuid NOT NULL,
+    kind varchar(32) NOT NULL,
+    prior bigint NOT NULL,
+    current bigint NOT NULL,
+    CONSTRAINT uq_scim_impacts_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT fk_scim_impacts_3 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_impacts_4 CHECK (version >= 1),
+    CONSTRAINT fk_scim_impacts_5 FOREIGN KEY (installation_id,source_id,change_id) REFERENCES eam_scim_changes (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_impacts
+    ADD CONSTRAINT eam_scim_impacts_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_impacts_1 ON eam_scim_impacts (installation_id,created_at,target_id);
+CREATE INDEX ix_scim_impacts_2 ON eam_scim_impacts (source_id,created_at,target_id);
+
+CREATE TABLE eam_scim_incidents (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    change_id uuid NOT NULL,
+    reason varchar(64) NOT NULL,
+    state varchar(16) NOT NULL,
+    baseline bigint NOT NULL,
+    threshold bigint NOT NULL,
+    targets json NOT NULL,
+    resolved_by uuid,
+    resolved_at timestamp with time zone,
+    CONSTRAINT uq_scim_incidents_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT fk_scim_incidents_2 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_incidents_3 CHECK (version >= 1),
+    CONSTRAINT fk_scim_incidents_4 FOREIGN KEY (installation_id,source_id,change_id) REFERENCES eam_scim_changes (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_incidents
+    ADD CONSTRAINT eam_scim_incidents_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_incidents_1 ON eam_scim_incidents (source_id,state);
+
+CREATE TABLE eam_scim_reconciliations (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    generation uuid NOT NULL,
+    sequence bigint NOT NULL,
+    reference varchar(128) NOT NULL,
+    digest varchar(64) NOT NULL,
+    total bigint NOT NULL,
+    ordinal bigint NOT NULL,
+    entries bigint NOT NULL,
+    phase varchar(16) NOT NULL,
+    verified_by uuid NOT NULL,
+    approved_at timestamp with time zone,
+    baseline bigint NOT NULL,
+    CONSTRAINT uq_scim_reconciliations_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_reconciliations_1 UNIQUE (source_id,generation,reference,ordinal),
+    CONSTRAINT ck_scim_reconciliations_2 CHECK (total>0 AND ordinal>=0 AND ordinal<total),
+    CONSTRAINT fk_scim_reconciliations_3 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_reconciliations_4 CHECK (version >= 1)
+);
+ALTER TABLE ONLY eam_scim_reconciliations
+    ADD CONSTRAINT eam_scim_reconciliations_pkey PRIMARY KEY (id);
+
+CREATE TABLE eam_scim_outbox (
+    id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    version bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    change_id uuid NOT NULL,
+    subject_id uuid NOT NULL,
+    generation uuid NOT NULL,
+    action varchar(32) NOT NULL,
+    effect_version bigint NOT NULL,
+    state varchar(16) NOT NULL,
+    attempts bigint NOT NULL,
+    next_at timestamp with time zone NOT NULL,
+    CONSTRAINT uq_scim_outbox_0 UNIQUE (installation_id,source_id,id),
+    CONSTRAINT uq_scim_outbox_1 UNIQUE (change_id,action,subject_id),
+    CONSTRAINT fk_scim_outbox_3 FOREIGN KEY (installation_id,source_id) REFERENCES eam_scim_sources (installation_id,id) ON DELETE RESTRICT,
+    CONSTRAINT ck_scim_outbox_4 CHECK (version >= 1),
+    CONSTRAINT fk_scim_outbox_5 FOREIGN KEY (installation_id,source_id,change_id) REFERENCES eam_scim_changes (installation_id,source_id,id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY eam_scim_outbox
+    ADD CONSTRAINT eam_scim_outbox_pkey PRIMARY KEY (id);
+CREATE INDEX ix_scim_outbox_2 ON eam_scim_outbox (state,next_at);

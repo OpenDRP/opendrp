@@ -31,6 +31,7 @@ _SAFE = frozenset({
     ("GET", "/access/delegation/candidates"), ("GET", "/access/delegation/issued"),
     ("POST", "/access/delegation/limits/preview"), ("POST", "/access/delegation/grants/preview"),
     ("GET", "/access/reviews"), ("GET", "/access/reviews/options"), ("POST", "/access/reviews/preview"),
+    ("GET", "/access/scim"), ("POST", "/access/scim/preview"), ("POST", "/access/scim/apply"),
     ("GET", "/access/identity"), ("POST", "/access/identity/preview"),
     ("GET", "/access/session-policies"), ("POST", "/access/session-policies/preview"),
     ("POST", "/access/session-policies/apply"), ("GET", "/access/session-policies/provider"),
