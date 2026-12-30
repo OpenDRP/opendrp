@@ -99,8 +99,7 @@ Security-critical asset and user-account mutations commit together with the audi
 {"detail": "The audit trail could not record this change, so it was not applied. Retry shortly.", "code": "audit_unavailable"}
 ```
 
-The response is `503` with `Retry-After: 5`, which is worth alerting on for the
-same reason `audit.chain.broken` is: it means the platform refused to act rather
+The response is `503` with `Retry-After: 5`, which indicates the platform refused to act rather
 than acting without evidence, and a sustained run of it means the audit sink (or
 the transaction) is failing. Reads are unaffected — `asset.list` and `asset.view`
 stay best-effort background writes, because a read is not a change to the evidence
@@ -109,7 +108,7 @@ list's first page only, `asset.findings.list` on the first page of each module t
 and `asset.view` once per opening of an asset's page (the card reads `GET
 /assets/{id}` once; switching tabs asks a different question and does not re-read
 the record). Scrolling a list or paging through a tab therefore does not grow the
-chain, while each distinct read still leaves a row. Transactional audit stdout events are emitted only after the owning transaction commits; rollback discards the pending export as well. Authentication likewise does not return an access token or set refresh/CSRF cookies unless the refresh-family row has been durably saved. Session-family persistence failure rolls back and returns a retryable `503` with `Retry-After: 5`, without creating a client-side partial session. The login-success audit event is emitted after session issuance succeeds; it is not a substitute for the durable family row.
+journal, while each distinct read still leaves a row. Transactional audit stdout events are emitted only after the owning transaction commits; rollback discards the pending export as well. Authentication likewise does not return an access token or set refresh/CSRF cookies unless the refresh-family row has been durably saved. Session-family persistence failure rolls back and returns a retryable `503` with `Retry-After: 5`, without creating a client-side partial session. The login-success audit event is emitted after session issuance succeeds; it is not a substitute for the durable family row.
 
 For a user update that also resets a password, the trail contains the separate `user.password_reset` event and a `user.updated` summary; only the target identity, changed field names and safe before/after values are recorded. Password material and MFA secrets are excluded. Read events remain best-effort and do not make a read fail when audit persistence is unavailable.
 
@@ -380,16 +379,9 @@ leaves every existing row holding a number computed under the old table. It repo
 how many scores moved and writes nothing when none did, so a quiet run is visible in
 the task result rather than in the trail.
 
-The purge row is written after the deletions commit, in its own session, because a
-sweep that has already removed rows must not be rolled back by a failure to
-describe them — and the deletion of audit rows is itself atomic with the
-`retired_through_seq` watermark, so the *chain* can never show a gap. The residual
-window is narrow and stated here rather than implied: if the worker dies between
-the commit and that row, the retirement is still visible from the chain watermark
-and `/audit/integrity`, but the single `audit.retention.purged` line a SIEM rule
-keys on is absent for that sweep, and a retry finds nothing left to delete and
-therefore writes nothing either. Read the watermark, not only the purge rows, when
-the question is "what did retention remove on the night of the 14th".
+The sweep summary follows the batch commits. A crash between these steps can
+leave a missing summary. Check the batch records and external inventory.
+A local database cannot independently establish continuity across restores.
 
 Note the asymmetry — the product trims its own table while the SIEM keeps
 whatever you tell it to keep. That is deliberate: the SIEM copy is the one you
@@ -448,18 +440,8 @@ without adding a request or a second `dashboard.view` audit row. A page that
 needs three requests to be told the audit trail is failing is a page that tells
 an operator too late.
 
-The page loads that summary, connector health and channel health through one
-request, `GET /api/v1/dashboard/overview`. The three sections are built by the
-same functions the standalone endpoints call, and the load writes one
-`dashboard.view` row whose `details.sections` lists `summary`, `connectors` and
-`channels`. Before this, one glance cost three requests, three transactions and
-three audit rows — and because the chain lock is `pg_advisory_xact_lock` taken by
-the row's transaction, three lock acquisitions as well. One row in one
-transaction is one acquisition. A probe the outbound policy refuses still adds its
-own `outbound.blocked` row: that is a security event, not a view, and absorbing
-it into the page's single row would hide it. `/dashboard/stats`,
-`/connectors/health` and `/alerts/health` keep answering for their own callers
-(the DNS page reads the second) and keep their own audit actions.
+Dashboard requests do not prove that a person read the result. A refused probe
+can independently record an outbound policy denial.
 
 ### What each dashboard number counts
 
@@ -636,10 +618,6 @@ alert that does not is an alert that gets muted.
 | The API is failing | `rate(opendrp_http_requests_total{status_class="5xx"}[5m]) > 0` | Correlate by `X-Request-ID` with the log stream; a `database_busy` body means the statement timeout, which `DB_STATEMENT_TIMEOUT_MS` bounds |
 | Mutations are being refused | `opendrp_audit_persistence_degraded == 1` | This replica answered `503 audit_unavailable`: audit writes are failing, so it deliberately refuses changes it cannot record. Check database connectivity and the `audit.db_error` lines |
 
-The audit-chain rows are the ones to write first. Everything else degrades the
-platform's answers; a chain that stopped being verified is the platform's answers
-becoming unverifiable.
-
 ## Suggested detections
 
 | Rule | Logic |
@@ -652,7 +630,6 @@ becoming unverifiable.
 | Exfiltration by readers | `audit.log.view` or `report.download` volume from one `user.id` |
 | Trail maintenance | `audit.retention.purged` outside the nightly window, or with an unexpected `deleted_rows` |
 | Audit persistence degraded | `audit_persisted: false` in the stdout stream or `opendrp_audit_persistence_degraded == 1` — audit writes are failing against PostgreSQL and required mutations are being refused (`503 audit_unavailable`). Check PostgreSQL health and backend logs. |
-| Verification stopped running | no `audit.chain.verified` for more than 25 h: the check is only worth as much as its schedule |
 | A role was asked for and refused | `authz.denied` — an authenticated account reached a route its role does not hold. `details.required` names the capability, `details.role` the account's role, `details.path`/`details.method` the route. It is written **once per account, method and route per five-minute window**, so a script looping on a `403` is one row rather than a flood: count distinct `details.path` values, not rows. A second factor refused by policy is still `auth.mfa.required` rather than this action |
 | Second factor bypassed | `auth.mfa.required` — an account whose role the deployment requires a factor from was refused a route while it had none enrolled (`REQUIRE_MFA_ROLES`, or `REQUIRE_MFA_FOR_ADMINS` for administrators; `details.reason == "require_mfa"`). Since the policy became a step of the credential gate this fires on *any* route rather than on admin routes only, so a handful of rows around one login is the normal shape of an administrator who has just signed in and is being sent to the enrolment page; a sustained run of them is a client that is not the application, or one being driven past the page. Adjacent to the login that produced it, either way, this is the shape of a stolen admin password |
 | A shared credential was replaced | `auth.password.changed` from an account whose login was recently preceded by a `user.password_reset`/`user.created` for the same `user.id`: the temporary password was used as intended. The same action with `details.was_required=false` is a voluntary change, and worth a glance if it follows a `auth.login.failure` burst — someone changing the password they just guessed |
@@ -665,3 +642,5 @@ becoming unverifiable.
 | An account was released from onboarding by hand | `user.onboarding.cleared` — `manage_admin onboarding-off` is the escape hatch, and every `manage_admin` command now writes its row. The row has `details.source == "cli"`, `details.actor` naming the operating-system user that ran it, and `details.target_user_id`/`details.target_email` naming the account; `user_id` is null because a host operator is not a platform account, so a rule that reads the trail by `user.id` will not see it — filter on the action, not on the actor column. `details.was_change_pw`/`details.was_enrol_mfa` say what was actually cleared, and a cleared password means the shared secret stays in force, so the shape to watch is this row followed by no `auth.password.changed` for the same account |
 | Discovery turned inward | `outbound.blocked` grouped by `details.host`: a destination the platform refused. `settings.test_email_*`/`settings.test_telegram_*` from the same operator are the benign explanation; repeated attempts at loopback or `169.254.169.254` are not |
 | Artifact row rewritten | `report.artifact.rejected` — a stored `file_path` that is not an artifact name. Nothing the platform writes looks like that |
+
+See [Audit evidence](audit-evidence.md) for event semantics, protected handling and recovery in isolated integrations.

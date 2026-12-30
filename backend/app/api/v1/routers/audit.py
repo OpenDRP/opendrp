@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import extract_ip, get_db, require_admin
 from app.core.audit import AUDIT_ALLOWED_ACTIONS, AuditLogger
 from app.models.audit import AuditLog
+from app.core.audit_semantics import result_expression, classify
 from app.models.user import User
 from app.schemas.common import MAX_PAGE_SIZE, PaginatedResponse
 
@@ -213,6 +214,8 @@ async def list_audit_logs(
     request_id: str | None = Query(None, max_length=128),
     job_id: uuid.UUID | None = None,
     outcome: str | None = Query(None, pattern="^(success|failure)$"),
+    classification: str | None = Query(None, pattern="^(pending|unknown|denied)$"),
+    include_stage: bool = False,
     user_id: uuid.UUID | None = None,
     user_email: str | None = None,
     search: str | None = None,
@@ -231,8 +234,10 @@ async def list_audit_logs(
     if job_id:
         conditions.append(AuditLog.details["job_id"].as_string() == str(job_id))
     if outcome:
-        failure = or_(AuditLog.action.like("%.failed"), AuditLog.action.like("%.failure"), AuditLog.action == "license.rejected")
-        conditions.append(failure if outcome == "failure" else ~failure)
+        result = result_expression()
+        conditions.append(result.in_(("failed","denied")) if outcome == "failure" else result == outcome)
+    if classification:
+        conditions.append(result_expression() == classification)
     if action:
         allowed = [a for a in AUDIT_ALLOWED_ACTIONS if a.lower() == action.lower()]
         if allowed:
@@ -240,9 +245,11 @@ async def list_audit_logs(
         else:
             conditions.append(AuditLog.action == action)
 
+    person = or_(AuditLog.actor_kind.is_(None), AuditLog.actor_kind == "human")
     if user_id is not None:
-        conditions.append(AuditLog.user_id == user_id)
+        conditions.extend((person, AuditLog.user_id == user_id))
     elif user_email:
+        conditions.append(person)
         raw_email = user_email.strip()[:255]
         escaped_email = raw_email.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
         like = f"%{escaped_email}%"
@@ -292,7 +299,7 @@ async def list_audit_logs(
 
     stmt = (
         select(AuditLog, User.email.label("user_email"))
-        .outerjoin(User, AuditLog.user_id == User.id)
+        .outerjoin(User, and_(person, AuditLog.user_id == User.id))
         .where(where_clause)
         .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
         .offset(skip)
@@ -306,15 +313,18 @@ async def list_audit_logs(
                 id=str(log_row.id),
                 timestamp=log_row.timestamp,
                 user_id=str(log_row.user_id) if log_row.user_id else None,
-                user_email=(log_row.details or {}).get("actor_email") or email,
+                user_email=((log_row.details or {}).get("actor_email") or email) if log_row.actor_kind in {None,"human"} else None,
                 actor_identity_source=(
+                    "technical" if log_row.user_id is not None and log_row.actor_kind not in {None, "human"} else
                     "snapshot"
                     if (log_row.details or {}).get("actor_email")
                     else "current_user_lookup"
                 ),
                 action=log_row.action,
                 ip_address=log_row.ip_address,
-                details=log_row.details or {},
+                details={**(log_row.details or {}), "event_stage": log_row.stage or "unattributed",
+                         "event_outcome": log_row.outcome or classify(log_row.action, log_row.details or {})}
+                         if include_stage else log_row.details or {},
             )
         )
 

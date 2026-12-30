@@ -84,6 +84,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   logout: () => {
     get().clearAuth();
+    // Only explicit logout broadcasts. A peer must not log the new user out
+    // at the server, send credentials or start a second refresh.
+    logoutChannel?.postMessage("logout");
   },
 
   setUser: (user: User) => set({ user }),
@@ -144,6 +147,22 @@ registerSession({
   },
   clear: () => useAuthStore.getState().clearAuth(),
 });
+
+function listenForLogout() {
+  if (typeof window === "undefined" || !window.BroadcastChannel) return;
+  try {
+    const channel = new window.BroadcastChannel("opendrp.logout.v1");
+    channel.onmessage = ({ data }) => {
+      if (data === "logout") useAuthStore.getState().clearAuth();
+    };
+    return channel;
+  } catch {
+    // Restricted contexts can disable messaging. Server-side revocation and
+    // the normal session checks on focus still apply.
+    return;
+  }
+}
+const logoutChannel = listenForLogout();
 
 export const useShowcase = () => useAuthStore((s) => s.user?.is_showcase === true);
 export const useIsAdmin = () => useAuthStore((s) => s.user?.role === "admin");

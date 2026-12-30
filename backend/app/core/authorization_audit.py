@@ -54,6 +54,12 @@ _REDIS_PREFIX = "rl:authz:"
 #: without bound in a process that has lost Redis.
 _LOCAL_MAX_ENTRIES = 1024
 _local_claims: dict[str, float] = {}
+_counts = {"suppressed": 0, "local_windows": 0, "write_errors": 0}
+
+
+def sampling_status() -> dict[str, int]:
+    """Approximate counters for this process lifetime only, never per identity."""
+    return {"window_seconds": _WINDOW_SECONDS, **_counts}
 
 
 def _purge_local(now: float) -> None:
@@ -83,8 +89,9 @@ async def _claim_window(key: str) -> bool:
             )
             return bool(claimed)
         except Exception as e:
-            log.warning("authorization_audit_redis_error", err=str(e)[:200])
+            log.warning("authorization_audit_redis_error", err=type(e).__name__)
             RateLimiter._reset_client()
+    _counts["local_windows"] += 1
     return _claim_locally(key, time.monotonic())
 
 
@@ -111,6 +118,7 @@ async def audit_denied_authorization(
     key = f"{user.id}:{method}:{path}"
     try:
         if not await _claim_window(key):
+            _counts["suppressed"] += 1
             return
         details: dict[str, object] = {
             "path": path,
@@ -135,14 +143,17 @@ async def audit_denied_authorization(
                 details["target_id"] = None
         elif target_id:
             details["target_id"] = target_id
-        await AuditLogger.emit(
+        persisted = await AuditLogger.emit(
             db,
             action="authz.denied",
             ip_address=ip_address,
             user_id=user.id,
             details=details,
         )
+        if not persisted:
+            _counts["write_errors"] += 1
     except Exception as e:  # pragma: no cover - depends on database health
+        _counts["write_errors"] += 1
         log.warning("authorization_audit_write_failed", err=type(e).__name__)
 
 

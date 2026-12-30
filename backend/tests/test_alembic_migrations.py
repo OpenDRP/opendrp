@@ -941,6 +941,16 @@ async def test_license_migration_and_concurrent_replacement(monkeypatch):
                 "AND user_id IN (:first, :second)"
             ), {"first": actors[0], "second": actors[1]})).scalar_one()
             assert count == 1
+        with pytest.raises(RuntimeError, match="Structured audit rows"):
+            await asyncio.to_thread(_run_migration, "downgrade", "0011_scim_provisioning")
+        # Only these two synthetic actors belong to this fixture. Prove that the
+        # refused downgrade preserved their single effect before disposing of it.
+        async with engine.begin() as connection:
+            affected = (await connection.execute(text(
+                "DELETE FROM drp_audit_logs WHERE action='license.activated' "
+                "AND user_id IN (:first, :second) AND envelope_version=1 RETURNING id"
+            ), {"first": actors[0], "second": actors[1]})).all()
+            assert len(affected) == 1
     finally:
         # This suite uses the dedicated migration database. Restore its fresh
         # Community state for the subsequent PostgreSQL-only suites.
@@ -1257,6 +1267,57 @@ async def test_scim_schema_interrupt_retry_and_history_guard(monkeypatch):
                 "SELECT name FROM eam_scim_sources WHERE id=:id"
             ), {"id": key})).scalar_one() == "Synthetic"
             await connection.execute(text("DELETE FROM eam_scim_sources WHERE id=:id"), {"id": key})
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_evidence_upgrade_interruption_and_guard(monkeypatch):
+    from alembic.operations import Operations
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    parent = "0011_scim_provisioning"
+    names = {"audit_" + name for name in (
+        "attempts", "bundles", "deliveries", "holds", "intents", "purges",
+        "scope_state", "case_items", "consents", "segment_items"
+    )}
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        before = await _table_names(engine)
+        original = Operations.create_table
+
+        def interrupt(operations, name, *args, **kwargs):
+            result = original(operations, name, *args, **kwargs)
+            if name == "audit_segment_items":
+                raise RuntimeError("synthetic interruption")
+            return result
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(Operations, "create_table", interrupt)
+            with pytest.raises(RuntimeError, match="synthetic interruption"):
+                await asyncio.to_thread(_run_migration, "upgrade", "head")
+        assert await _table_names(engine) == before
+        assert "outcome" not in await _column_names(engine, "drp_audit_logs")
+        for _ in range(2):
+            await asyncio.to_thread(_run_migration, "upgrade", "head")
+        assert await _table_names(engine) == before | names
+        k = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(text("""
+                INSERT INTO audit_holds(id,start,"end",version,released)
+                VALUES (:k,now(),now()+interval '1 day',1,false)
+            """), {"k": k})
+        with pytest.raises(RuntimeError, match="Audit evidence"):
+            await asyncio.to_thread(_run_migration, "downgrade", parent)
+        async with engine.begin() as connection:
+            assert await connection.scalar(text("SELECT id FROM audit_holds WHERE id=:k"), {"k": k}) == k
+            await connection.execute(text("DELETE FROM audit_holds WHERE id=:k"), {"k": k})
         await asyncio.to_thread(_run_migration, "downgrade", parent)
         assert await _table_names(engine) == before
         await asyncio.to_thread(_run_migration, "upgrade", "head")

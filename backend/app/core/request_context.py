@@ -157,6 +157,9 @@ class RequestContextMiddleware:
 
         incoming = Headers(scope=scope).get(REQUEST_ID_HEADER)
         request_id = sanitize_request_id(incoming) or new_request_id()
+        from app.core.audit_semantics import operation, service_actor
+        root = operation.set(uuid.uuid4())
+        technical = service_actor.set(None)
         token = _request_id_var.set(request_id)
         response_started = False
 
@@ -203,6 +206,8 @@ class RequestContextMiddleware:
             # variable's lifetime correct for reused contexts (tests, embedded
             # servers) instead of leaking one request's id into the next.
             _request_id_var.reset(token)
+            operation.reset(root)
+            service_actor.reset(technical)
 
 
 def install_request_context(app: Any) -> None:

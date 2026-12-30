@@ -27,12 +27,12 @@ export const confirmAdministrative = async (operation: AdministrativeOperation, 
 /** Used by the closed entry point only. No session, role or grant cache. */
 export const accessHttp: AccessClient = {
   async profile(signal) {
-    const p = (await api.get<OwnAccess>("/access/me", { signal })).data;
+    const { data: p, headers } = await api.get<OwnAccess>("/access/me", { signal });
     if (!["managed", "legacy"].includes(p.mode) || !Number.isSafeInteger(p.revision) ||
         !Array.isArray(p.actions) || !Array.isArray(p.scopes) || typeof p.administrator !== "boolean") {
       throw new Error("Invalid access context");
     }
-    return p;
+    return headers?.["x-audit-evidence"] === "1" ? { ...p, evidence: true } : p;
   },
   choices: async signal =>
     (await api.get<Reply<"choices">>("/access/choices", { signal })).data,
@@ -266,3 +266,51 @@ export const provisioningHttp = {
     (await api.post<{source:string;revision:number;secret?:string;replay?:boolean}>("/access/scim/apply",body,
       {signal,headers:proofHeaders(receipt)})).data,
 };
+
+export type EvidenceStatus = {
+  actions: string[]; revision: number; frozen: boolean; archiving: boolean; number: number;
+  holds: { id: string; start: string; end: string; category?: string; version: number }[];
+  bundles: { id: string; state: string; number?: number; expires?: string }[];
+  periods: Record<string, number>; checkpoint?: string; more_holds: boolean;
+  destinations: string[]; destination?: string; generation: number; paused: boolean; gap?: string;
+  usage: { bytes: number; count: number; warning: boolean; restricted: boolean };
+  queue: {state: string; count: number; since: string}[];
+  failures: {state: string; reason: string; id: string; tries: number}[];
+};
+export type EvidencePreview = {
+  preview_ref: string; count: number; prior_purges?: number; revision: number; digest: string;
+  expires_at: string; kind: string; scope: string;
+};
+export type EvidencePage = { next?: string; rows: {event: string; occurred_at: string; action: string; outcome: string;
+  actor_kind: string; stage: string; coverage: string; operation?: string}[] };
+
+export const evidenceStatus = (signal:AbortSignal) =>
+  api.get<EvidenceStatus>("/audit/evidence/status",{signal});
+export const evidenceQuery = (request:{ref:string;cursor?:string},signal:AbortSignal) =>
+  api.post<EvidencePage>("/audit/evidence/queries",request,{signal});
+export function evidencePreview(kind:string,values:object,signal:AbortSignal) {
+  const payload={kind,...values};
+  const options={signal};
+  switch(kind) {
+    case "case": return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/cases/preview",payload,options);
+    case "query": return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/queries/preview",payload,options);
+    case "download": return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/downloads/preview",payload,options);
+    case "segment": return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/segments/preview",payload,options);
+    case "revoke": return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/revocations/preview",payload,options);
+    case "reconcile": return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/reconciliation/preview",payload,options);
+    default: return api.post<Omit<EvidencePreview,"scope" | "kind">>("/audit/evidence/controls/preview",payload,options);
+  }
+}
+type EvidenceResult = {state:string;id:string};
+export function evidenceApply(kind:string,payload:{digest:string;preview_ref:string},receipt:string,signal:AbortSignal) {
+  const options={signal,headers:proofHeaders(receipt)};
+  switch(kind) {
+    case "case": return api.post<EvidenceResult>("/audit/evidence/cases/apply",payload,options);
+    case "query": return api.post<EvidenceResult>("/audit/evidence/queries/apply",payload,options);
+    case "download": return api.post<Blob>("/audit/evidence/downloads/apply",payload,{...options,responseType:"blob"});
+    case "segment": return api.post<Blob>("/audit/evidence/segments/apply",payload,{...options,responseType:"blob"});
+    case "revoke": return api.post<EvidenceResult>("/audit/evidence/revocations/apply",payload,options);
+    case "reconcile": return api.post<EvidenceResult>("/audit/evidence/reconciliation/apply",payload,options);
+    default: return api.post<EvidenceResult>("/audit/evidence/controls/apply",payload,options);
+  }
+}

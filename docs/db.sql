@@ -1,11 +1,11 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0011_scim_provisioning.
+-- Schema baseline 0001_initial_schema through head 0012_audit_evidence.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
 -- observations, DNS Security inventory and expiry monitoring, reports, settings,
--- the tamper-evident audit trail with its archive bookkeeping, and the durable
+-- the structured audit trail with its archive bookkeeping, and the durable
 -- alert delivery queue.
 --
 -- This file is a reference snapshot for reading, not a migration source. The
@@ -158,6 +158,15 @@ CREATE TABLE dns_security_observations (
 );
 
 CREATE TABLE drp_audit_logs (
+    envelope_version INTEGER,
+    operation_id UUID,
+    cause_id UUID,
+    recorded_at TIMESTAMP WITH TIME ZONE,
+    actor_kind VARCHAR(24),
+    stage VARCHAR(32),
+    outcome VARCHAR(16),
+    event_class VARCHAR(48),
+    context JSON,
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     "timestamp" timestamp with time zone NOT NULL,
     user_id uuid,
@@ -1973,3 +1982,161 @@ CREATE TABLE eam_scim_outbox (
 ALTER TABLE ONLY eam_scim_outbox
     ADD CONSTRAINT eam_scim_outbox_pkey PRIMARY KEY (id);
 CREATE INDEX ix_scim_outbox_2 ON eam_scim_outbox (state,next_at);
+
+-- 0012 Audit evidence
+CREATE TABLE audit_attempts (
+	event UUID NOT NULL,
+	generation BIGINT NOT NULL,
+	epoch UUID NOT NULL,
+	at TIMESTAMP WITH TIME ZONE NOT NULL,
+	result VARCHAR(32) NOT NULL,
+	id UUID NOT NULL
+);
+
+ALTER TABLE ONLY audit_attempts
+    ADD CONSTRAINT audit_attempts_pkey PRIMARY KEY (id);
+
+CREATE TABLE audit_bundles (
+	epoch UUID NOT NULL,
+	owner UUID,
+	number BIGINT,
+	state VARCHAR(32) NOT NULL,
+	digest VARCHAR(64) NOT NULL,
+	content BYTEA,
+	expires TIMESTAMP WITH TIME ZONE,
+	created TIMESTAMP WITH TIME ZONE NOT NULL,
+	receipt JSON,
+	id UUID NOT NULL,
+	CONSTRAINT uq_segment_serial UNIQUE (epoch, number)
+);
+
+ALTER TABLE ONLY audit_bundles
+    ADD CONSTRAINT audit_bundles_pkey PRIMARY KEY (id);
+
+CREATE TABLE audit_deliveries (
+	epoch UUID NOT NULL,
+	generation BIGINT NOT NULL,
+	event UUID NOT NULL,
+	state VARCHAR(32) NOT NULL,
+	available TIMESTAMP WITH TIME ZONE NOT NULL,
+	tries INTEGER NOT NULL,
+	reason VARCHAR(40),
+	lease UUID,
+	size INTEGER NOT NULL
+);
+
+ALTER TABLE ONLY audit_deliveries
+    ADD CONSTRAINT audit_deliveries_pkey PRIMARY KEY (epoch, generation, event);
+
+CREATE INDEX ix_delivery_ready ON audit_deliveries (generation, state, available);
+
+CREATE TABLE audit_holds (
+	category VARCHAR(48),
+	start TIMESTAMP WITH TIME ZONE NOT NULL,
+	"end" TIMESTAMP WITH TIME ZONE NOT NULL,
+	version BIGINT NOT NULL,
+	released BOOLEAN NOT NULL,
+	id UUID NOT NULL,
+	CONSTRAINT ck_audit_hold_range CHECK ("end" > start)
+);
+
+ALTER TABLE ONLY audit_holds
+    ADD CONSTRAINT audit_holds_pkey PRIMARY KEY (id);
+
+CREATE TABLE audit_intents (
+	epoch UUID NOT NULL,
+	actor UUID NOT NULL,
+	family UUID NOT NULL,
+	access_version BIGINT NOT NULL,
+	policy BIGINT NOT NULL,
+	license_version BIGINT NOT NULL,
+	revision BIGINT NOT NULL,
+	command JSON NOT NULL,
+	digest VARCHAR(64) NOT NULL,
+	proof_ref VARCHAR(64),
+	state VARCHAR(24) NOT NULL,
+	created TIMESTAMP WITH TIME ZONE NOT NULL,
+	expires TIMESTAMP WITH TIME ZONE NOT NULL,
+	result JSON NOT NULL,
+	id UUID NOT NULL
+);
+
+ALTER TABLE ONLY audit_intents
+    ADD CONSTRAINT audit_intents_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_evidence_jobs ON audit_intents (state, expires);
+
+CREATE TABLE audit_purges (
+	created TIMESTAMP WITH TIME ZONE NOT NULL,
+	revision BIGINT NOT NULL,
+	cutoff TIMESTAMP WITH TIME ZONE NOT NULL,
+	count INTEGER NOT NULL,
+	digest VARCHAR(64) NOT NULL,
+	id UUID NOT NULL
+);
+
+ALTER TABLE ONLY audit_purges
+    ADD CONSTRAINT audit_purges_pkey PRIMARY KEY (id);
+
+CREATE TABLE audit_scope_state (
+	id INTEGER NOT NULL,
+	installation UUID NOT NULL,
+	epoch UUID NOT NULL,
+	revision BIGINT NOT NULL,
+	frozen BOOLEAN NOT NULL,
+	archive BOOLEAN NOT NULL,
+	periods JSON NOT NULL,
+	destination VARCHAR(64),
+	generation BIGINT NOT NULL,
+	paused BOOLEAN NOT NULL,
+	gap TIMESTAMP WITH TIME ZONE,
+	since TIMESTAMP WITH TIME ZONE,
+	checkpoint VARCHAR(64),
+	number BIGINT NOT NULL,
+	CONSTRAINT ck_audit_singleton CHECK (id = 1 AND revision > 0)
+);
+
+ALTER TABLE ONLY audit_scope_state
+    ADD CONSTRAINT audit_scope_state_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_audit_class_time ON drp_audit_logs (event_class, timestamp, id);
+
+CREATE INDEX ix_audit_operation ON drp_audit_logs (operation_id);
+
+CREATE TABLE audit_case_items (
+	operation UUID NOT NULL,
+	event UUID NOT NULL,
+	ordinal INTEGER NOT NULL,
+	CONSTRAINT uq_audit_position UNIQUE (operation, ordinal),
+	FOREIGN KEY(operation) REFERENCES audit_intents (id)
+);
+
+ALTER TABLE ONLY audit_case_items
+    ADD CONSTRAINT audit_case_items_pkey PRIMARY KEY (operation, event);
+
+CREATE INDEX ix_case_event ON audit_case_items (event);
+
+CREATE TABLE audit_consents (
+	hold_id UUID NOT NULL,
+	version BIGINT NOT NULL,
+	actor UUID NOT NULL,
+	intent UUID NOT NULL,
+	FOREIGN KEY(hold_id) REFERENCES audit_holds (id),
+	UNIQUE (intent),
+	FOREIGN KEY(intent) REFERENCES audit_intents (id)
+);
+
+ALTER TABLE ONLY audit_consents
+    ADD CONSTRAINT audit_consents_pkey PRIMARY KEY (hold_id, version, actor);
+
+CREATE TABLE audit_segment_items (
+	epoch UUID NOT NULL,
+	event UUID NOT NULL,
+	segment UUID NOT NULL,
+	FOREIGN KEY(segment) REFERENCES audit_bundles (id)
+);
+
+ALTER TABLE ONLY audit_segment_items
+    ADD CONSTRAINT audit_segment_items_pkey PRIMARY KEY (epoch, event);
+
+CREATE INDEX ix_audit_segment_items_segment ON audit_segment_items (segment);

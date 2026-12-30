@@ -251,6 +251,8 @@ async def get_current_user(
         if auth_pair is None:
             raise UnauthorizedException("Invalid, expired, or revoked API token")
         _token_row, principal = auth_pair
+        from app.core.audit_semantics import service_actor
+        service_actor.set(principal.id)
         await _enforce_request_rate_limit(request, principal, db)
         return principal
 

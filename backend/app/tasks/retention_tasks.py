@@ -137,9 +137,14 @@ async def purge_table(
             .order_by(timestamp_column)
             .limit(batch_size)
         )
-        outcome = await db.execute(delete(model).where(primary_key.in_(subquery)))
+        from app.models.audit import AuditLog
+        if model is AuditLog:
+            from app.services.evidence.retention import prune
+            deleted = await prune(db, cutoff, batch_size)
+        else:
+            outcome = await db.execute(delete(model).where(primary_key.in_(subquery)))
+            deleted = int(outcome.rowcount or 0)
         await db.commit()
-        deleted = int(outcome.rowcount or 0)
         if deleted == 0:
             return result
         result.batches += 1

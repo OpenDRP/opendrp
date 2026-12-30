@@ -247,3 +247,5 @@ surface above, so they are documented where a connector author will look for the
 - [security.md](security.md) — authentication, auditing and the controls that
   bound each endpoint.
 - [observability.md](observability.md) — what to watch while these routes run.
+
+See [Audit evidence](audit-evidence.md) for event semantics, protected handling and recovery in isolated integrations.

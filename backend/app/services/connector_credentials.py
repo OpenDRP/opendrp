@@ -152,6 +152,11 @@ class ConnectorCredentials:
         connector.token_created_at = datetime.now(timezone.utc)
         connector.token_last_used_at = None
         if commit:
+            from app.core.audit import AuditLogger
+            await AuditLogger.emit(self.db, action=("connector.token.revoked" if not connector.token_hash
+                                   else "connector.token.rotated" if rotated else "connector.token.issued"),
+                                   ip_address=None,details={"source":"cli","connector_id":str(connector.id)},
+                                   require_persistence=True,commit=False)
             await self.db.commit()
             await self.db.refresh(connector)
         else:
@@ -171,6 +176,10 @@ class ConnectorCredentials:
         connector.token_created_at = None
         connector.token_last_used_at = None
         if commit:
+            from app.core.audit import AuditLogger
+            await AuditLogger.emit(self.db, action="connector.token.revoked",
+                                   ip_address=None,details={"source":"cli","connector_id":str(connector.id)},
+                                   require_persistence=True,commit=False)
             await self.db.commit()
         else:
             await self.db.flush()

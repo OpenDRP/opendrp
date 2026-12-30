@@ -305,3 +305,5 @@ source again. A fresh verified login is required for a new lease. Where
 later evidence is incomplete, retain the quarantine. Manual permissions
 also require the existing independent recovery checks. Never restore
 external group evidence directly into manual membership.
+
+See [Audit evidence](audit-evidence.md) for event semantics, protected handling and recovery in isolated integrations.

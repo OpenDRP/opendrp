@@ -443,6 +443,11 @@ def check_client_routes(calls: Sequence[Call], paths: Mapping[str, Mapping[str, 
 
     isolated = FastAPI()
     isolated.include_router(router)
+    from app.api.v1.routers.evidence import _routes
+    from app.services.evidence.control import Runtime
+    from typing import cast
+    # Static inventory only. No credentials, application startup or task registration.
+    isolated.include_router(_routes(cast(Runtime,None)))
     closed = isolated.openapi()["paths"]
     common_calls = [call for call in calls if call.source != "lib/accessHttp.ts"]
     access_calls = [call for call in calls if call.source == "lib/accessHttp.ts"]

@@ -379,6 +379,9 @@ async def _finish_oidc(db: AsyncSession, response: Response, user: User, link: I
             "provider": settings.OIDC_PROVIDER_NAME,
             "refresh_family_id": refresh_fid,
         },
+        verified={"method": "oidc", "access_version": user.access_version,
+                  "factor": "totp" if verified_local_factor else "verified_idp" if evidence else "primary",
+                  "profile_version": assurance_profile.version if assurance_profile and not verified_local_factor else None},
         require_persistence=True,
         commit=False,
     )
