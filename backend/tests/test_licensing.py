@@ -180,7 +180,8 @@ async def test_lifecycle(client, db_session, auth_headers_admin, signer, test_li
     assert renewed.status_code == 200
     assert renewed.json()["edition"] == "mssp"
     assert renewed.json()["features"] == [
-        "access.asset_scopes", "access.custom_roles", "access.scim", "access.session_policies", "access.user_groups", "reports.executive_brief",
+        "access.asset_scopes", "access.custom_roles", "access.scim", "access.session_policies", "access.user_groups",
+        "audit.advanced", "audit.archiving", "audit.integrity", "audit.siem_delivery", "reports.executive_brief",
     ]
 
 

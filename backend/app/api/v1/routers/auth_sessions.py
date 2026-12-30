@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import uuid as _uuid_mod
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import extract_ip, get_db, require_self_service
@@ -289,7 +289,9 @@ async def security_activity(
     rows = (
         await db.execute(
             select(AuditLog)
-            .where(AuditLog.user_id == current_user.id, AuditLog.action.in_(security_actions))
+            .where(AuditLog.user_id == current_user.id,
+                   or_(AuditLog.actor_kind.is_(None), AuditLog.actor_kind == "human"),
+                   AuditLog.action.in_(security_actions))
             .order_by(desc(AuditLog.timestamp))
             .limit(50)
         )

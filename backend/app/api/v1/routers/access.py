@@ -89,8 +89,11 @@ router = APIRouter(prefix="/api/v1/access", tags=["Access"], route_class=Private
 
 
 @router.get("/me")
-async def profile(db: DB, actor: Human, binding: Binding) -> portal.Profile:
-    return await portal.profile(db, actor, binding)
+async def profile(db: DB, actor: Human, binding: Binding, request: Request, response: Response) -> portal.Profile:
+    result = await portal.profile(db, actor, binding)
+    if result.administrator and result.mode != "managed" and hasattr(request.app.state, "evidence"):
+        response.headers["X-Audit-Evidence"] = "1"
+    return result
 
 
 @router.get("/choices")

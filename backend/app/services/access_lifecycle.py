@@ -227,6 +227,7 @@ async def _transaction(
         await db.flush()
         await AuditLogger.emit(
             db, user_id=binding.user_id, action="access.use", ip_address=None,
+            verified={"family_id": str(binding.family_id), "access_version": user.access_version},
             details={**await event_context(db, binding.user_id), "method": binding.method,
                      "target_id": str(target_id), "operation": action.value, "sensitive": sensitive,
                      "revision": revision, "reason": "granted", "result": "allowed"},

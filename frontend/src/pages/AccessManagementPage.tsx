@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdministrativePrompt, confirmationRequired } from "@/components/Access/ConfirmationPrompt";
+import { EvidencePanel } from "@/components/Access/EvidencePanel";
 import { IdentityPanel } from "@/components/Access/IdentityPanel";
 import { SessionPolicyPanel } from "@/components/Access/SessionPolicyPanel";
 import { ReviewsPanel } from "@/components/Access/ReviewsPanel";
@@ -140,6 +141,7 @@ function Management({ client, profile, refresh }: { client: AccessClient; profil
     </header>
     {error && <div className="rounded-md border border-destructive/40 p-3 text-sm" role="alert">{error} <Button size="sm" variant="outline" onClick={() => { setPreview(undefined); setEffective(undefined); setError(""); setReload(n => n + 1); refresh(); }}>Refresh</Button></div>}
     {message && <p role="status">{message}</p>}
+    {profile.evidence && <EvidencePanel />}
     {!lists || !choices ? <p role="status">Loading access policy…</p> : <>
       {choices.may_enroll && choices.remaining?.oidc && <IdentityPanel revision={revision} users={Array.from(new Map([...choices.users,...choices.convertible,...choices.remaining.accounts].map(x=>[x.id,x])).values())} groups={lists.user_group.filter((x):x is NamedObject=>"name" in x).map(x=>({id:x.id,label:x.name}))} entitled={entitled} refresh={refresh}/>}
       {choices.may_enroll && <SessionPolicyPanel revision={revision} users={Array.from(new Map([...choices.users,...choices.convertible,...(choices.remaining?.accounts ?? [])].map(x=>[x.id,x])).values())} groups={lists.user_group.filter((x):x is NamedObject=>"name" in x).map(x=>({id:x.id,label:x.name}))} entitled={entitled} refresh={refresh}/>}

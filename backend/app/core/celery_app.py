@@ -397,7 +397,7 @@ def _task_request_id(sender) -> str | None:
 
 
 #: Periodic housekeeping tasks that run on a beat timer. Recording
-#: ``task.started`` / ``task.completed`` into the tamper-evident audit chain on
+#: ``task.started`` / ``task.completed`` into the audit log on
 #: every 15s/60s tick generates ~28,800 noise rows/day on an idle host.
 #: Failures (``task.failed``) and each task's own domain events are always
 #: recorded.
@@ -413,8 +413,16 @@ _QUIET_PERIODIC_TASKS: frozenset[str] = frozenset(
         "send_breach_digest",
         "rescore_phishing_candidates",
         "purge_expired_data",
+        "audit_evidence_tick",
     }
 )
+
+
+@signals.before_task_publish.connect
+def _audit_parent(headers=None, **kwargs):
+    from app.core.audit_semantics import operation
+    if isinstance(headers, dict) and operation.get():
+        headers["audit_operation"] = str(operation.get())
 
 
 @signals.task_prerun.connect
@@ -423,6 +431,13 @@ def _on_task_prerun(sender=None, task_id=None, args=None, kwargs=None, **_signal
     # Adopt the producer's id so the task's own log lines and audit rows join up
     # with the HTTP request that caused them.
     request_id = _task_request_id(sender)
+    from uuid import UUID, uuid4
+    from app.core.audit_semantics import cause, operation
+    operation.set(uuid4())
+    try:
+        cause.set(UUID(str((sender.request.headers or {}).get("audit_operation"))))
+    except (AttributeError, ValueError):
+        cause.set(None)
     set_request_id(request_id)
     if name not in _QUIET_PERIODIC_TASKS:
         _sync_emit(
@@ -460,6 +475,9 @@ def _on_task_postrun(sender=None, task_id=None, args=None, kwargs=None, retval=N
     # Cleared on the way out. The variable lives in the worker's context, so
     # without this the *next* task — which may carry no headers at all — would
     # inherit this one's identifier and be attributed to it.
+    from app.core.audit_semantics import cause, operation
+    cause.set(None)
+    operation.set(None)
     set_request_id(None)
     if name != "generate_report" and (state or "SUCCESS") == "SUCCESS":
         result_summary = None
@@ -502,6 +520,9 @@ def _on_task_failure(sender=None, task_id=None, args=None, kwargs=None, exceptio
         error=err_msg,
         **_request_id_detail(current_request_id()),
     )
+    from app.core.audit_semantics import cause, operation
+    cause.set(None)
+    operation.set(None)
     set_request_id(None)
     if name != "generate_report":
         _sync_job_status("fail", task_id, error=err_msg)

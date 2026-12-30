@@ -96,7 +96,9 @@ export default function AuditPage() {
       request_id: requestId || undefined,
       job_id: jobId || undefined,
       user_id: actorId || undefined,
-      outcome: outcome || undefined,
+      include_stage: true,
+      ...(["pending", "denied", "unknown"].includes(outcome)
+        ? { classification: outcome } : { outcome: outcome || undefined }),
       user_email: debouncedUserEmail || undefined,
       from_date: buildUtcDate(fromDate),
       to_date: toDateUtc(),
@@ -292,7 +294,10 @@ export default function AuditPage() {
         return (
           <Badge variant="outline" className={catTone[cat] ?? catTone.system}>
             <Icon className="w-3 h-3 mr-1" />
-            <span>{auditActionLabel(r.action, actionsData?.labels ?? null)}</span>
+            <span>{auditActionLabel(r.action, actionsData?.labels ?? null)}
+              {r.details?.event_stage && typeof r.details.event_stage === "string" && typeof r.details.event_outcome === "string"
+                ? <small className="block">{r.details.event_stage} · {r.details.event_outcome}</small> : null}
+            </span>
           </Badge>
         );
       },
@@ -370,7 +375,7 @@ export default function AuditPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-3 mb-3"><Input aria-label="Audit request ID" placeholder="Exact request ID" value={requestId} onChange={(e) => { setRequestId(e.target.value); setPage(1); }} /><Input aria-label="Audit job UUID" placeholder="Exact job UUID" value={jobId} onChange={(e) => { setJobId(e.target.value); setPage(1); }} /><Input aria-label="Audit actor UUID" placeholder="Exact actor UUID" value={actorId} onChange={(e) => { setActorId(e.target.value); setPage(1); }} /><select aria-label="Audit outcome" className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }}><option value="">All outcomes</option><option value="success">Non-failure actions</option><option value="failure">Failure actions</option></select></div>
+          <div className="flex flex-wrap gap-3 mb-3"><Input aria-label="Audit request ID" placeholder="Exact request ID" value={requestId} onChange={(e) => { setRequestId(e.target.value); setPage(1); }} /><Input aria-label="Audit job UUID" placeholder="Exact job UUID" value={jobId} onChange={(e) => { setJobId(e.target.value); setPage(1); }} /><Input aria-label="Audit actor UUID" placeholder="Exact actor UUID" value={actorId} onChange={(e) => { setActorId(e.target.value); setPage(1); }} /><select aria-label="Audit outcome" className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }}><option value="">All outcomes</option><option value="success">Successful stage</option><option value="failure">Failures and denials</option><option value="denied">Denied</option><option value="pending">Pending</option><option value="unknown">Unknown outcome</option></select></div>
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
             <div className="relative lg:col-span-2">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />

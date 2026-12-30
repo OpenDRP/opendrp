@@ -44,6 +44,46 @@ describe("auth store", () => {
     useAuthStore.setState({ isHydrated: false });
   });
 
+  it("invalidates peer tabs without transferring session data or echoing a logout", async () => {
+    const send = vi.fn();
+    const channel = { postMessage: send, onmessage: (_e: { data: unknown }) => {} };
+    vi.stubGlobal("BroadcastChannel", class { constructor() { return channel; } });
+    try {
+      vi.resetModules();
+      const { useAuthStore: store } = await import("@/store/auth");
+      store.getState().setSession(tokenResponse);
+      const version = store.getState().sessionVersion;
+      channel.onmessage({ data: tokenResponse });
+      expect(store.getState().user).toEqual(user);
+      channel.onmessage({ data: "logout" });
+      expect(store.getState()).toMatchObject({
+        token: null, user: null, expiresAt: null, sessionVersion: version + 1,
+      });
+      expect(send).not.toHaveBeenCalled();
+      store.getState().setSession(tokenResponse);
+      store.getState().logout();
+      expect(send.mock.calls).toEqual([["logout"]]);
+      expect(store.getState().user).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("clears local state even when cross-tab notifications are unavailable", async () => {
+    vi.stubGlobal("BroadcastChannel", class { constructor() { throw new Error("disabled"); } });
+    try {
+      vi.resetModules();
+      const { useAuthStore: store } = await import("@/store/auth");
+      store.getState().setSession(tokenResponse);
+      store.getState().logout();
+      expect(store.getState().token).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("stores the access session in memory and returns the user", async () => {
     loginMock.mockResolvedValue(tokenResponse);
 

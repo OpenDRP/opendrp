@@ -22,6 +22,7 @@ from app.core.logging_config import (
 from app.core.request_context import current_request_id
 from app.core.safe_errors import sanitize_external_error
 from app.models.audit import AuditLog
+from app.core.audit_semantics import envelope, service_actor
 
 # Configuration lives in app/core/logging_config.py, which owns the renderer for
 # audit events, the stdout handler they need, and the reason the audit logger
@@ -73,14 +74,22 @@ def _publish_audit_event(event: dict[str, Any]) -> None:
 
 def _publish_deferred_audit_events(session: Session) -> None:
     """Publish `commit=False` events only after their caller commits the change."""
-    pending = session.info.pop("opendrp.pending_audit_events", [])
+    savepoint = session.get_nested_transaction()
+    if savepoint is not None:
+        parent = savepoint.parent
+        dest = parent if parent is not None and parent.nested else None
+        session.info.setdefault(("audit",dest), []).extend(session.info.pop(("audit",savepoint), []))
+        return
+    pending = session.info.pop(("audit",None), [])
+    if pending:
+        clear_audit_degraded()
     for event_payload in pending:
         _publish_audit_event(event_payload)
 
 
 def _discard_deferred_audit_events(session: Session) -> None:
     """Do not export an event whose accompanying transaction was rolled back."""
-    session.info.pop("opendrp.pending_audit_events", None)
+    session.info.pop(("audit",session.get_nested_transaction()), None)
 
 
 event.listen(Session, "after_commit", _publish_deferred_audit_events)
@@ -89,6 +98,9 @@ event.listen(Session, "after_rollback", _discard_deferred_audit_events)
 
 AUDIT_ALLOWED_ACTIONS = frozenset(
     {
+        "evidence.preview", "evidence.applied", "evidence.view", "evidence.download",
+        "evidence.sealed", "evidence.reconciled", "evidence.quarantine",
+        "evidence.failed", "report.intent", "host.keys.rewrapped",
         "auth.login.success",
         "auth.login.failure",
         "auth.login.locked",
@@ -416,20 +428,118 @@ _JSON_SPECIAL_TYPES = (uuid.UUID, _dt.datetime, _dt.date, _dt.time, _dt.timedelt
 #: ``password_changed``, ``api_key_hint`` are intentionally excluded.
 _SENSITIVE_DETAIL_KEY_RE = re.compile(
     r"(?i)^(?:password|new_password|current_password|passwd|pwd"
-    r"|secret|webhook_secret|totp_secret|client_secret"
+    r"|cookie|set-cookie|otp|totp|totp_code|receipt|claims|private_key|credentials?|jwt|authorization_code"
+    r"|idToken|accessToken|refreshToken|clientSecret|apiKey|passphrase|proxy-authorization|session_cookie|signing_key"
+    r"|secret|webhook_secret|totp_secret|client_secret|mfa_secret|signature|raw|headers|assertion|signed_document"
     r"|(?:[a-z0-9_-]+_)?token|api_key|apikey"
     r"|invitation_url|webhook_url|authorization"
     r"|x-api-key|recovery_code|recovery_codes)$"
 )
 
 
+# Community v1 event fields. Review new fields explicitly before publication.
+# The evidence and transport projections apply narrower, independent schemas.
+_DETAIL_FIELDS = frozenset(
+    """
+    accepted access_version account_id action action_filter action_name active active_families actor
+    actor_email actor_id actor_kind actor_type admin_id affected affected_subjects affected_users
+    alert_breach_digest_threshold alert_breach_noise_policy alert_candidate_change_notifications
+    alert_confidence_digest alert_confidence_direct alert_deliveries alert_email_user_ids
+    alert_no_channel_retry_hours alert_phishing_digest_enabled alert_phishing_digest_hour_utc
+    alert_recipient_email alert_recipient_state alerts already_exists api_key_hint api_version applied
+    approved arg_count artifact_cleanup_pending artifact_name artifact_removed asset asset_id asset_type
+    asset_value assets assignment assignment_id assurance_version attempt attempt_id attempted attempts
+    audit_attempts audit_bundles audit_case_items audit_consents audit_deliveries audit_holds audit_id
+    audit_intents audit_log_read audit_logs audit_persisted audit_purges audit_retention_days
+    audit_scope_state audit_segment_items auth_method authenticated_at batch batch_index batch_size
+    batch_total batches breach_catalogue breach_date breach_findings_deleted breach_id breach_name brief
+    cancelled_generation cascade cascade_findings change change_class changed changed_by changed_count
+    changed_fields changed_ids changes channel channels chat_id cleanup_refused command command_id computed
+    confidence config confirmed_only connector connector_id connector_type correlation count count_after
+    count_before created created_at created_by credential_epoch credential_id credential_ref_set criticality
+    cutoff data_classes data_scope dataset days deactivated decision decision_id dedup dedup_fields deleted
+    deleted_by deleted_count deleted_rows delivery_state delta demo dependencies description detail
+    details_truncated detection_source digest discarded dns_expiry_monitors dns_security_observations domain
+    drp_audit_logs drp_breaches drp_connectors drp_findings drp_modules drp_phishing_domains
+    drp_refresh_families duplicate duration_ms eam_asset_group_members eam_asset_groups eam_assignments
+    eam_candidates eam_delegated eam_family_assurance eam_identity_links eam_identity_mappings
+    eam_identity_memberships eam_identity_providers eam_identity_sessions eam_limits eam_paths eam_policy
+    eam_provider_assurance_profiles eam_receipts eam_report_assets eam_report_files eam_report_proofs
+    eam_report_recipients eam_review_decisions eam_reviews eam_role_actions eam_roles eam_scim_anchors
+    eam_scim_bindings eam_scim_changes eam_scim_credentials eam_scim_evidence eam_scim_groups
+    eam_scim_impacts eam_scim_incidents eam_scim_mappings eam_scim_members eam_scim_outbox eam_scim_periods
+    eam_scim_reconciliations eam_scim_sources eam_scim_users eam_session_policies eam_session_proof_receipts
+    eam_user_group_members eam_user_groups edition effective_actions effective_at email email_alerts_enabled
+    email_locked email_provided enabled enabled_at ended_at ends_at enrollment entity_id error error_type
+    event event_id event_key event_type evidence_id expected_version expiration expires_at expiry
+    exposure_kind failed failed_login_attempts failed_login_attempts_cleared families_revoked family_count
+    family_id fields file_name file_type final finding_id finding_ids finding_kind findings findings_deleted
+    fingerprint_prefix force_submit format fresh_until from from_date full_name generating_since_before
+    generation generic_findings_deleted got grant_id granted group_id had_directory_component has_findings
+    has_logo has_more has_password id identity_link_id incident_id ingestion_events installation_id
+    installation_license invalid ip_address ip_locked is_active is_enabled issue_id items job_id job_ids
+    job_ref job_type jobs key_id kind kwarg_keys label last_activity last_seen_at last_success
+    lease_expires_at license_version limit limit_minutes limit_per_minute limit_version line link_id links
+    locale lock_window_seconds locked locked_until_was mapping_id match_type matched_asset matched_domain
+    matched_email member_id membership_id memberships method mfa_enrolled mfa_lockout_cleared
+    mfa_lockout_untouched missing missing_count mode module module_label n name nested new_breach_rows
+    new_findings new_incidents new_jti new_records new_revision new_status note notifications now num_rows
+    object_id objects observation_id observation_type offline_connectors offset old_jti old_status
+    onboarding_required op_id operation operation_id operation_ref outcome owner owner_id package page
+    page_size password_changed path pattern period_end period_id period_start phase
+    phishing_candidate_signals phishing_domain phishing_findings_deleted policy policy_revision
+    presented_jti preview_digest previous_edition previous_revision previous_status previous_verdict
+    previous_version primary_domain prior_revision probe profile_id profile_version promoted_from protected
+    protected_enrollment provider purpose pwn_count rate_limit_minutes reason reason_code reason_key
+    received recipient recipient_group recipient_id recipient_key reconciled records records_added
+    records_processed reference refresh_families_revoked refresh_family_id refresh_tokens reissued rejected
+    rejected_count released removed removed_artifacts report report_artifact_cleanup report_audit_outbox
+    report_branding_profile report_branding_versions report_id report_ids report_name report_queue_control
+    report_retention_days report_truncated reports request_id request_scope requested requested_at
+    requested_count requeued_deliveries required requires_entitlement requires_onboarding resource_id result
+    result_count results retention retention_days retry_after_seconds retry_count review_id review_item_id
+    reviewer reviewer_id reviews revision revocation_count revoked_count revoked_reason role role_changed
+    role_id rotated row_count rows rows_deleted rows_requested rows_returned rule rule_id rules_created
+    sample_finding_ids scan_id scan_type scanned schedule_breaches schedule_dns_security schedule_error
+    schedule_exposure schedule_occurrences schedule_ok schedule_phishing scheduled scheduled_at schedules
+    scope scopes search_used sensitive sensitivity sent sequence service_api_tokens session_id
+    session_retention_days sessions severity sign_in signed signed_in singleton_key site_id size size_bytes
+    skip_reason skipped smtp_from_email smtp_host smtp_password smtp_port smtp_security_mode smtp_user
+    source source_accounts source_id source_ip source_kind source_observations source_version sources
+    starts_at status status_code step steps subject subject_id subject_type summary suppressed_existing
+    suppression_rules surface system_settings table tables target target_email target_emails target_id
+    target_user_id target_user_ids targets task task_id task_name telegram_alerts_enabled telegram_bot_token
+    telegram_chat_ids terminated text_len threat_id threat_type timeout_seconds timestamp title to to_date
+    token_id token_prefix total transition transition_families_revoked truncated trust_version trusted type
+    until updated updated_fields updated_findings urlscan_api_key user_email_filter user_id user_id_filter
+    user_type username users valid validation_failed value verdict verification_action version versions view
+    was_enabled was_required webhook_alerts_enabled webhook_format webhook_secret webhook_url window
+    """.split()
+)
+
+
+def _permitted_key(key: str) -> bool:
+    return key in _DETAIL_FIELDS or bool(_SENSITIVE_DETAIL_KEY_RE.fullmatch(key))
+
+
 def _redact_detail_value(key: str | None, value: Any) -> Any:
+    if key in {"smtp_password", "webhook_secret", "telegram_bot_token", "urlscan_api_key", "webhook_url"}:
+        if isinstance(value, dict) and set(value) == {"from", "to"} and all(
+            v in ("set", "unset") for v in value.values()
+        ):
+            return value
+        return "[REDACTED]"
     if key and _SENSITIVE_DETAIL_KEY_RE.match(key):
         return "[REDACTED]"
     if isinstance(value, dict):
-        return {str(k): _redact_detail_value(str(k), v) for k, v in value.items()}
-    if isinstance(value, list):
+        return {
+            str(k): _redact_detail_value(str(k), v)
+            for k, v in value.items() if _permitted_key(str(k))
+        }
+    if isinstance(value, (list, tuple, set, frozenset)):
         return [_redact_detail_value(None, item) for item in value]
+    if isinstance(value, str) and re.search(r"(?i)(?:^|\s)(?:bearer|basic)\s+\S+", value):
+        return "[REDACTED]"
     if isinstance(value, str) and (
         "token=" in value.lower()
         or "secret=" in value.lower()
@@ -578,10 +688,11 @@ class AuditLogger:
         normalized_action = AuditLogger._normalize_action(action)
         det = {
             str(k): _safe_jsonable(_redact_detail_value(str(k), v))
-            for k, v in (details or {}).items()
+            for k, v in (details or {}).items() if _permitted_key(str(k))
         }
+        removed = len(det) != len(details or {})
         det, cut = _fit_details(det)
-        if cut:
+        if cut or removed:
             det["details_truncated"] = True
         # Correlation goes *inside* details, never beside it: the five top-level
         # fields are a published contract (see logging_config.AUDIT_FIELDS), and a
@@ -610,6 +721,7 @@ class AuditLogger:
         timestamp: datetime | None = None,
         require_persistence: bool = False,
         commit: bool = True,
+        verified: dict[str, Any] | None = None,
     ) -> bool:
         """Write one audit event to the trail and to stdout.
 
@@ -642,7 +754,7 @@ class AuditLogger:
 
         persisted = False
         try:
-            if (uid is not None and not action.startswith("access.")
+            if (uid is not None and uid != service_actor.get() and not action.startswith(("access.","evidence."))
                     and not (action == "authz.denied" and "subject_id" in event["details"])
                     and "actor_email" not in event["details"]):
                 from app.models.user import User
@@ -658,13 +770,15 @@ class AuditLogger:
                 action=normalized_action,
                 ip_address=ip,
                 details=row_details,
+                **envelope(normalized_action, {**row_details, **(verified or {})}, uid, require_persistence),
             )
             await _persist_audit_row(db, row, commit=commit)
             persisted = True
             # A later successful write proves the audit path recovered. Keep
             # readiness degraded only while the failure is current, rather than
             # carrying a transient database/SQLite error forever in this worker.
-            clear_audit_degraded()
+            if commit:
+                clear_audit_degraded()
         except Exception as e:
             global _audit_degraded
             _audit_degraded = True
@@ -674,14 +788,15 @@ class AuditLogger:
                 pass
             log.error(
                 "audit_db_write_failed",
-                err=type(e).__name__ if action.startswith("access.") else sanitize_external_error(str(e), limit=300),
+                err=type(e).__name__,
                 audit_degraded=True,
             )
 
         event["details"]["audit_persisted"] = persisted
 
         if persisted and not commit:
-            db.sync_session.info.setdefault("opendrp.pending_audit_events", []).append(event)
+            sync = db.sync_session
+            sync.info.setdefault(("audit",sync.get_nested_transaction()), []).append(event)
             return True
 
         _publish_audit_event(event)

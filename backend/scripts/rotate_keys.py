@@ -191,6 +191,9 @@ async def rewrap_stored(db: AsyncSession) -> tuple[int, list[str]]:
         setattr(item.owner, item.attribute, rewrap_value(item.value))
         changed += 1
     if changed:
+        from app.core.audit import AuditLogger
+        await AuditLogger.emit(db,action="host.keys.rewrapped",ip_address=None,
+                               details={"source":"cli","changed":changed},commit=False,require_persistence=True)
         await db.commit()
 
     # Verified in memory after the write: the next documented step deletes a key,

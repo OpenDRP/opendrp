@@ -200,6 +200,7 @@ async def login(
         if not user.is_active or user.password_hash != verified_hash or _user_is_db_locked(user, now):
             raise UnauthorizedException("Invalid email or password")
     verified_factor = None
+    recovery_ok = False
     if user.totp_enabled_at is not None:
         supplied_code = (
             body.totp_code.get_secret_value()
@@ -300,6 +301,8 @@ async def login(
             "role": role_name(user.role),
             "refresh_family_id": refresh_fid,
         },
+        verified={"method": "password", "access_version": user.access_version,
+                  "factor": "recovery" if recovery_ok else "totp" if verified_factor else "primary"},
         require_persistence=True,
         commit=False,
     )

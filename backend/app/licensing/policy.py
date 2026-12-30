@@ -16,7 +16,12 @@ ACCESS_FEATURES: Mapping[str, Edition] = {
 }
 SCIM_FEATURE = "access.scim"
 SESSION_POLICY_FEATURE = "access.session_policies"
+AUDIT_FEATURES: Mapping[str, Edition] = {
+    "audit.advanced": "enterprise", "audit.integrity": "enterprise",
+    "audit.archiving": "enterprise", "audit.siem_delivery": "enterprise",
+}
 FEATURES: Mapping[str, Edition] = {
+    **AUDIT_FEATURES,
     EXECUTIVE_FEATURE: "enterprise", **ACCESS_FEATURES, SESSION_POLICY_FEATURE: "enterprise",
     SCIM_FEATURE: "enterprise",
 }

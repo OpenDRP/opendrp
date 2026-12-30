@@ -122,6 +122,9 @@ async def generate_report(
     job.task_id = str(uuid.uuid4())
     task_id = job.task_id
     job_id = job.id
+    await AuditLogger.emit(db,action="report.intent",user_id=u.id,ip_address=extract_ip(request),
+                           details={"report_id":str(r.id),"job_id":str(job_id)},
+                           commit=False,require_persistence=True)
     await db.commit()
     schedule_ok = True
     schedule_error = None

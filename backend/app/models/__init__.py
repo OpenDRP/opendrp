@@ -1,4 +1,4 @@
-from app.models import scim
+from app.models import scim, evidence
 from app.models.access import (
     AccessPolicy,
     AccessRole,
@@ -44,6 +44,7 @@ DrpPhishingDomain = PhishingDomain
 
 __all__ = [
     "scim",
+    "evidence",
     "AccessPolicy",
     "AccessRole",
     "AccessUserGroup",

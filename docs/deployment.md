@@ -139,7 +139,7 @@ Run the wizard interactively. This example uses the local candidate. For a relea
 python setup.py --public-url https://drp.example.com --version 0.12.2
 ```
 
-On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT, encryption and audit-chain secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.
+On Windows, use `py -3 setup.py` if `python` is not the Python 3 launcher. The wizard uses only the Python standard library. It generates database, JWT and encryption secrets with the operating system CSPRNG, and it writes one shape of file: the production one. No flag selects another, because an installation that differs from the one users reach is not one worth checking.
 
 `--public-url` is the origin users reach, and it is required: it becomes `CORS_ORIGINS` and the `issuer` shown in the authenticator entries. `https://` is what an installation needs; `http://localhost:<port>` is accepted so the same file can be used to check the installation on the machine that runs it (browsers treat `localhost` as a trustworthy origin, so the `Secure` cookie still works). Any other plain-HTTP origin is refused, with the reason. The prompt prints an example (`e.g. https://drp.example.com`) rather than offering a default: a guessed origin is worse than no answer, because the UI would be served from the real host and every request refused.
 

@@ -72,6 +72,14 @@ async def quarantine_restored_session_state(db: AsyncSession, installation_id: U
     ).values(suspended=True, version=IdentityProviderControl.version + 1, changed_at=at))
     policy.revision += 1
     policy.updated_at = at
+    from app.models.evidence import Scope
+    scope = await db.get(Scope, 1, populate_existing=True, with_for_update=True)
+    if scope is not None:
+        from uuid import uuid4
+        from app.services.evidence.archive import quarantine_scope
+        if scope.installation != installation_id:
+            raise ConflictException("access_installation_mismatch")
+        await quarantine_scope(db, scope, uuid4())
     return {"installation_id": str(installation_id), "previous_revision": expected_revision,
             "revision": policy.revision, "families_revoked": len(families), "links_quarantined": len(links)}
 

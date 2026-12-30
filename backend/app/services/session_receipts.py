@@ -125,6 +125,8 @@ async def issue_local_receipt(
     await AuditLogger.emit(
         db, action="auth.reauthentication.success", user_id=user.id, ip_address=None,
         details={"purpose": purpose, "family_id": str(binding.family_id), "revision": policy.revision},
+        verified={"access_version": user.access_version, "assurance_version": row.version,
+                  "proof_until": expiry.isoformat(), "method": binding.method},
         require_persistence=True, commit=False,
     )
     await db.commit()

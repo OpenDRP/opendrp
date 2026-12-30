@@ -24,7 +24,19 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0011_scim_provisioning"
+NEW = "0012_audit_evidence"
+EAC_TABLES = {
+    "audit_attempts",
+    "audit_bundles",
+    "audit_deliveries",
+    "audit_holds",
+    "audit_intents",
+    "audit_purges",
+    "audit_scope_state",
+    "audit_case_items",
+    "audit_consents",
+    "audit_segment_items",
+}
 EAM_TABLES = {
     "eam_scim_sources",
     "eam_scim_credentials",
@@ -93,6 +105,7 @@ RESET = [
 ]
 KEYS = ["credential_ref", "api_key_encrypted", "api_key_hint"]
 DIFF = {
+    "drp_audit_logs": ["envelope_version", "operation_id", "cause_id", "recorded_at", "actor_kind", "stage", "outcome", "event_class", "context"],
     "drp_connectors": RESET + ["status", "addon"],
     "source_accounts": KEYS + ["access_state", "policy"],
     "system_settings": CHANNEL + FLAGS,
@@ -388,7 +401,7 @@ def snapshot(cid, full=False):
     for table in tables:
         # New installation state has no counterpart in 0.10.0. Include every
         # new table and column in the exact restoration check (full=True).
-        if not full and table in ({"installation_license", "report_branding_profile", "report_branding_versions"} | EAM_TABLES):
+        if not full and table in ({"installation_license", "report_branding_profile", "report_branding_versions"} | EAM_TABLES | EAC_TABLES):
             continue
         require(re.fullmatch("[a-z_]+", table), "Unknown table name")
         omit = [] if full else DIFF.get(table, [])
@@ -560,6 +573,8 @@ def verify_closed(cid):
         and sql(cid, "select count(*) from users where access_mode <> 'legacy' or access_version <> 1 or local_recovery_ready") == "0",
         "Expected disabled access management with legacy accounts",
     )
+    for table in sorted(EAC_TABLES):
+        require(sql(cid, f"select count(*) from {table}") == "0", "Unexpected audit evidence")
     for table in sorted(EAM_TABLES - {"eam_policy"}):
         require(sql(cid, f"select count(*) from {table}") == "0", "Unexpected access management data")
     require(

@@ -9,6 +9,7 @@ export type ObjectKind = "role" | "user_group" | "asset_group" | "assignment";
 export type LicenseState = "community" | "active" | "grace" | "expired" | "unavailable";
 export type ActionsByAsset = Partial<Record<AccessAction, string[]>>;
 export interface OwnAccess {
+  evidence?: boolean;
   subject: string;
   installation: string;
   revision: number;
