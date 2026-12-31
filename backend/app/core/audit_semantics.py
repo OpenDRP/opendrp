@@ -39,7 +39,7 @@ KNOWN_STAGES = {
 }
 DENIED = frozenset(
     """
-operation.denied access.denied authz.denied auth.login.locked auth.mfa.required outbound.blocked
+mssp.denied operation.denied access.denied authz.denied auth.login.locked auth.mfa.required outbound.blocked
 rate_limit.manual_action_blocked rate_limit.request_blocked report.artifact.rejected
 source_account.quota_denied license.rejected
 """.split()

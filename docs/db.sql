@@ -1,6 +1,6 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0013_operations.
+-- Schema baseline 0001_initial_schema through head 0014_mssp_foundation.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
@@ -533,6 +533,8 @@ CREATE TABLE system_settings (
 );
 
 CREATE TABLE users (
+    mf_only boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_mf_managed CHECK (NOT mf_only OR (access_mode='managed' AND role='viewer' AND NOT local_recovery_ready)),
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
     email character varying(255) NOT NULL,
     password_hash character varying(255) NOT NULL,
@@ -2429,3 +2431,317 @@ CREATE TABLE ops_read_clock (
 
 ALTER TABLE ONLY ops_read_clock
     ADD CONSTRAINT ops_read_clock_pkey PRIMARY KEY (nonce);
+
+CREATE TABLE mf_link (
+    id UUID NOT NULL,
+    customer UUID NOT NULL,
+    provider UUID NOT NULL,
+    installation UUID NOT NULL,
+    incarnation UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    profile BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    confirmed TIMESTAMP WITH TIME ZONE,
+    accepted TIMESTAMP WITH TIME ZONE,
+    closed TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT ck_mf_link CHECK (epoch>=1 AND version>=1 AND profile>=1)
+);
+
+ALTER TABLE ONLY mf_link
+    ADD CONSTRAINT mf_link_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_link_customer ON mf_link (customer) WHERE closed IS NULL;
+
+CREATE UNIQUE INDEX ix_mf_link_installation ON mf_link (installation) WHERE closed IS NULL;
+
+CREATE TABLE mf_runtime (
+    singleton INTEGER NOT NULL,
+    mode VARCHAR(10) NOT NULL,
+    deployment UUID NOT NULL,
+    incarnation UUID NOT NULL,
+    provider UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    quarantine BOOLEAN NOT NULL,
+    checkpoint BIGINT NOT NULL,
+    CONSTRAINT ck_mf_runtime CHECK (singleton=1 AND mode IN ('provider','customer') AND epoch>=1 AND revision>=1)
+);
+
+ALTER TABLE ONLY mf_runtime
+    ADD CONSTRAINT mf_runtime_pkey PRIMARY KEY (singleton);
+
+CREATE TABLE mf_actor (
+    id UUID NOT NULL,
+    link UUID NOT NULL,
+    operator UUID NOT NULL,
+    person UUID NOT NULL,
+    employment BIGINT NOT NULL,
+    approval UUID NOT NULL,
+    kind VARCHAR(12) NOT NULL,
+    revoked TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT ck_mf_actor CHECK (kind='restricted'),
+    FOREIGN KEY(link) REFERENCES mf_link (id),
+    UNIQUE (person),
+    FOREIGN KEY(person) REFERENCES users (id)
+);
+
+ALTER TABLE ONLY mf_actor
+    ADD CONSTRAINT mf_actor_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_actor_link_operator ON mf_actor (link, operator);
+
+CREATE TABLE mf_assignment (
+    id UUID NOT NULL,
+    link UUID NOT NULL,
+    person UUID NOT NULL,
+    employment BIGINT NOT NULL,
+    team UUID NOT NULL,
+    operator UUID NOT NULL,
+    permission VARCHAR(18) NOT NULL,
+    starts TIMESTAMP WITH TIME ZONE NOT NULL,
+    ends TIMESTAMP WITH TIME ZONE NOT NULL,
+    version BIGINT NOT NULL,
+    revoked TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT ck_mf_assignment CHECK (ends>starts AND permission IN ('supervisor','operator')),
+    FOREIGN KEY(link) REFERENCES mf_link (id),
+    FOREIGN KEY(person) REFERENCES users (id),
+    UNIQUE (operator)
+);
+
+ALTER TABLE ONLY mf_assignment
+    ADD CONSTRAINT mf_assignment_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_assignment_link_person ON mf_assignment (link, person) WHERE revoked IS NULL;
+
+CREATE TABLE mf_checkpoint (
+    id UUID NOT NULL,
+    seq BIGINT NOT NULL,
+    incarnation UUID NOT NULL,
+    witnessed UUID NOT NULL,
+    operator UUID NOT NULL,
+    at TIMESTAMP WITH TIME ZONE NOT NULL,
+    result VARCHAR(16) NOT NULL,
+    CONSTRAINT ck_mf_checkpoint CHECK (seq>=1),
+    UNIQUE (seq),
+    FOREIGN KEY(operator) REFERENCES users (id)
+);
+
+ALTER TABLE ONLY mf_checkpoint
+    ADD CONSTRAINT mf_checkpoint_pkey PRIMARY KEY (id);
+
+CREATE TABLE mf_command (
+    id UUID NOT NULL,
+    actor UUID NOT NULL,
+    family UUID NOT NULL,
+    link UUID,
+    epoch BIGINT NOT NULL,
+    key UUID NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    target VARCHAR(64) NOT NULL,
+    version BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    license_version BIGINT NOT NULL,
+    until TIMESTAMP WITH TIME ZONE NOT NULL,
+    result VARCHAR(20) NOT NULL,
+    applied TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT ck_mf_command CHECK (version>=1),
+    FOREIGN KEY(actor) REFERENCES users (id)
+);
+
+ALTER TABLE ONLY mf_command
+    ADD CONSTRAINT mf_command_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_command_actor_key ON mf_command (actor, key);
+
+CREATE TABLE mf_customer (
+    id UUID NOT NULL,
+    code VARCHAR(24) NOT NULL,
+    owner UUID NOT NULL,
+    mandate UUID NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    version BIGINT NOT NULL,
+    CONSTRAINT ck_mf_customer CHECK (version>=1),
+    UNIQUE (code),
+    FOREIGN KEY(owner) REFERENCES users (id),
+    UNIQUE (mandate)
+);
+
+ALTER TABLE ONLY mf_customer
+    ADD CONSTRAINT mf_customer_pkey PRIMARY KEY (id);
+
+CREATE TABLE mf_inbox (
+    id UUID NOT NULL,
+    link UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    seq BIGINT NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    at TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT ck_mf_inbox CHECK (epoch>=1 AND seq>=1),
+    FOREIGN KEY(link) REFERENCES mf_link (id)
+);
+
+ALTER TABLE ONLY mf_inbox
+    ADD CONSTRAINT mf_inbox_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_inbox_link_epoch_seq ON mf_inbox (link, epoch, seq);
+
+CREATE TABLE mf_offer (
+    link UUID NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    until TIMESTAMP WITH TIME ZONE NOT NULL,
+    used TIMESTAMP WITH TIME ZONE,
+    version BIGINT NOT NULL,
+    CONSTRAINT ck_mf_offer CHECK (version>=1),
+    FOREIGN KEY(link) REFERENCES mf_link (id),
+    UNIQUE (digest)
+);
+
+ALTER TABLE ONLY mf_offer
+    ADD CONSTRAINT mf_offer_pkey PRIMARY KEY (link);
+
+CREATE TABLE mf_outbox (
+    id UUID NOT NULL,
+    link UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    seq BIGINT NOT NULL,
+    kind VARCHAR(24) NOT NULL,
+    payload JSON NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    retry_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    lease TIMESTAMP WITH TIME ZONE,
+    ack TIMESTAMP WITH TIME ZONE,
+    attempts INTEGER NOT NULL,
+    CONSTRAINT ck_mf_outbox CHECK (epoch>=1 AND seq>=1 AND attempts>=0),
+    FOREIGN KEY(link) REFERENCES mf_link (id)
+);
+
+ALTER TABLE ONLY mf_outbox
+    ADD CONSTRAINT mf_outbox_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_outbox_link_epoch_seq ON mf_outbox (link, epoch, seq);
+
+CREATE INDEX ix_mf_outbox_retry_at_lease ON mf_outbox (retry_at, lease) WHERE ack IS NULL;
+
+CREATE TABLE mf_peer (
+    seen TIMESTAMP WITH TIME ZONE,
+    id UUID NOT NULL,
+    link UUID NOT NULL,
+    pin VARCHAR(64) NOT NULL,
+    epoch BIGINT NOT NULL,
+    status VARCHAR(14) NOT NULL,
+    until TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT ck_mf_peer CHECK (epoch>=1),
+    FOREIGN KEY(link) REFERENCES mf_link (id),
+    UNIQUE (pin)
+);
+
+ALTER TABLE ONLY mf_peer
+    ADD CONSTRAINT mf_peer_pkey PRIMARY KEY (id);
+
+CREATE TABLE mf_request (
+    id UUID NOT NULL,
+    link UUID NOT NULL,
+    operator UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    purpose VARCHAR(16) NOT NULL,
+    version BIGINT NOT NULL,
+    opened TIMESTAMP WITH TIME ZONE NOT NULL,
+    ends TIMESTAMP WITH TIME ZONE NOT NULL,
+    state VARCHAR(24) NOT NULL,
+    minutes INTEGER NOT NULL,
+    CONSTRAINT ck_mf_request CHECK (version>=1 AND purpose IN ('review','urgent') AND minutes BETWEEN 1 AND 60 AND (purpose <> 'urgent' OR minutes<=15)),
+    FOREIGN KEY(link) REFERENCES mf_link (id)
+);
+
+ALTER TABLE ONLY mf_request
+    ADD CONSTRAINT mf_request_pkey PRIMARY KEY (id);
+
+CREATE TABLE mf_decision (
+    id UUID NOT NULL,
+    request UUID NOT NULL,
+    actor UUID NOT NULL,
+    stage VARCHAR(20) NOT NULL,
+    version BIGINT NOT NULL,
+    at TIMESTAMP WITH TIME ZONE NOT NULL,
+    evidence UUID NOT NULL,
+    CONSTRAINT ck_mf_decision CHECK (version>=1),
+    FOREIGN KEY(request) REFERENCES mf_request (id),
+    FOREIGN KEY(actor) REFERENCES users (id)
+);
+
+ALTER TABLE ONLY mf_decision
+    ADD CONSTRAINT mf_decision_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_decision_request_stage_version ON mf_decision (request, stage, version);
+
+CREATE TABLE mf_grant (
+    id UUID NOT NULL,
+    request UUID NOT NULL,
+    link UUID NOT NULL,
+    operator UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    person UUID NOT NULL,
+    family UUID,
+    peer_session UUID,
+    starts TIMESTAMP WITH TIME ZONE NOT NULL,
+    ends TIMESTAMP WITH TIME ZONE NOT NULL,
+    policy BIGINT NOT NULL,
+    credential BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    reason VARCHAR(24) NOT NULL,
+    incident UUID,
+    shape VARCHAR(64),
+    code UUID NOT NULL,
+    CONSTRAINT ck_mf_grant CHECK (ends>starts AND version>=1),
+    UNIQUE (request),
+    FOREIGN KEY(request) REFERENCES mf_request (id),
+    FOREIGN KEY(link) REFERENCES mf_link (id),
+    FOREIGN KEY(person) REFERENCES users (id),
+    FOREIGN KEY(incident) REFERENCES ops_incident (id),
+    UNIQUE (code)
+);
+
+ALTER TABLE ONLY mf_grant
+    ADD CONSTRAINT mf_grant_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_mf_grant_link_person_ends ON mf_grant (link, person, ends);
+
+CREATE TABLE mf_slot (
+    id UUID NOT NULL,
+    customer UUID NOT NULL,
+    link UUID NOT NULL,
+    installation UUID NOT NULL,
+    reserved TIMESTAMP WITH TIME ZONE NOT NULL,
+    released TIMESTAMP WITH TIME ZONE,
+    evidence UUID,
+    version BIGINT NOT NULL,
+    CONSTRAINT ck_mf_slot CHECK (version>=1 AND ((released IS NULL) = (evidence IS NULL))),
+    FOREIGN KEY(customer) REFERENCES mf_customer (id),
+    FOREIGN KEY(link) REFERENCES mf_link (id)
+);
+
+ALTER TABLE ONLY mf_slot
+    ADD CONSTRAINT mf_slot_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX ix_mf_slot_customer ON mf_slot (customer) WHERE released IS NULL;
+
+CREATE UNIQUE INDEX ix_mf_slot_installation ON mf_slot (installation) WHERE released IS NULL;
+
+CREATE UNIQUE INDEX ix_mf_slot_link ON mf_slot (link) WHERE released IS NULL;
+
+CREATE TABLE mf_meeting (
+    id UUID NOT NULL,
+    grant_id UUID NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    until TIMESTAMP WITH TIME ZONE NOT NULL,
+    used TIMESTAMP WITH TIME ZONE,
+    family UUID NOT NULL,
+    CONSTRAINT ck_mf_meeting CHECK (until IS NOT NULL),
+    FOREIGN KEY(grant_id) REFERENCES mf_grant (id),
+    UNIQUE (digest)
+);
+
+ALTER TABLE ONLY mf_meeting
+    ADD CONSTRAINT mf_meeting_pkey PRIMARY KEY (id);

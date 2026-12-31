@@ -20,6 +20,9 @@ AUDIT_FEATURES: Mapping[str, Edition] = {
     "audit.advanced": "enterprise", "audit.integrity": "enterprise",
     "audit.archiving": "enterprise", "audit.siem_delivery": "enterprise",
 }
+MF_FEATURES: Mapping[str, Edition] = {
+    "mssp.registry": "mssp", "mssp.service_access": "mssp",
+}
 FEATURES: Mapping[str, Edition] = {
     **AUDIT_FEATURES,
     "incidents.case_management": "enterprise", "incidents.sla": "enterprise",

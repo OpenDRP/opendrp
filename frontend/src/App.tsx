@@ -130,6 +130,10 @@ function AccessShell() {
   const { pathname } = useLocation();
   const user = useAuthStore(s => s.user);
   const sessionVersion = useAuthStore(s => s.sessionVersion);
+  if (access.kind === "ready" && access.profile.service && (access.profile.service !== "customer" || pathname === "/service")) {
+    if (pathname === "/security") return <Outlet />;
+    return null;
+  }
   if (access.kind === "ready" && access.profile.mode === "managed") {
     return <ManagedWorkspace profile={access.profile} client={access.client} />;
   }

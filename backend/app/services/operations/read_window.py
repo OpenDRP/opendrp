@@ -17,6 +17,10 @@ from app.core.session_policy import utc
 from app.models.evidence import now
 
 WINDOW = timedelta(seconds=30)
+# A moving dashboard must prove that no bucket changes during the entire
+# reuse interval. Limit that proof and the cached result to the same short
+# interval so an upcoming SLA transition need not disable reuse for 30 s.
+PANEL_WINDOW = timedelta(seconds=5)
 # All relations used by access_projection, collection_visible, the page,
 # queue, and K01-K14. Authorization itself is always queried afresh.
 _TABLES = (
@@ -84,9 +88,10 @@ class Window:
     markers: list
     at: datetime
     hit: dict | None = None
+    lifetime: timedelta = WINDOW
 
     async def retain(self, g, result):
-        if self.markers != await _stamp(g.db) or now() >= self.at + WINDOW:
+        if self.markers != await _stamp(g.db) or now() >= self.at + self.lifetime:
             return
         with _lock:
             entries = _engines.setdefault(g.db.get_bind(), OrderedDict())
@@ -114,13 +119,13 @@ async def lookup(g, q, operation, at):
            g.actor.role, g.actor.access_mode, g.binding.family_id, g.binding.method,
            frozenset((a, frozenset(v)) for a, v in g.rights.items()), frozenset(g.teams),
            operation, q.model_dump_json())
-    window = Window(key, markers, at)
+    window = Window(key, markers, at, lifetime=PANEL_WINDOW if operation == "metrics" else WINDOW)
     with _lock:
         prior = _engines.get(db.get_bind(), {}).get(key)
     if not prior:
         return window
     previous, then, values = prior
-    if markers != previous or not then <= at < then + WINDOW:
+    if markers != previous or not then <= at < then + window.lifetime:
         return window
     result = deepcopy(values)
     if operation == "metrics":

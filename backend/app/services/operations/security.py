@@ -54,6 +54,7 @@ class Gate:
     teams: set[UUID] = field(default_factory=set)
     verified: tuple | None = None
     batch: dict = field(default_factory=dict)
+    locked_license: object | None = field(default=None, repr=False)
 
     def assets(self, permission="read"):
         return self.rights.get("read", set()) & self.rights.get(permission, set())
@@ -171,7 +172,7 @@ async def rights(g, user, manual_only=False, *, incident=None, actions=None):
         by[key].update(assets if grouped else (assets,))
     if role_access:
         return dict(by)
-    if not sources.ready(user) or not g.core:
+    if not sources.ready(user, projection=manual_only and actions == ("read",)) or not g.core:
         return {}
     at = now()
     manual = defaultdict(set)
@@ -281,7 +282,13 @@ async def open_gate(db, b, rt, *, control=False, safety=False, read=False, load_
     if user.access_mode == "managed":
         require(await _entitled(service, locked_row=row), 403)
     g = Gate(db, b, rt, user, s, policy, row.version, core, sla, deadlines)
-    if not control and (core or history):
+    # Only the current transaction owns this row. A new gate is required
+    # after any network exchange, commit, rollback or change of authority.
+    if actions == ():
+        g.locked_license = row
+    # A gate opened with no actions cannot read EO data. A service
+    # projection subsequently derives only its independent manual scope.
+    if not control and (core or history) and actions != ():
         g.rights = await rights(g, user, incident=incident, actions=actions)
         if not load_teams:
             return g

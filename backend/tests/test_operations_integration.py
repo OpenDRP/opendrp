@@ -1435,17 +1435,18 @@ async def test_read_window_respects_live_projection_and_moving_boundaries(operat
     await check(0)
 
 
-async def test_rolling_panel_does_not_reuse_crossing_bucket(operations, monkeypatch):
+@pytest.mark.parametrize("seconds", [2, 6])
+async def test_rolling_panel_does_not_reuse_crossing_bucket(operations, monkeypatch, seconds):
     db, binding, rt, _ = operations
     uid = await create(operations)
     cycle = await db.scalar(select(Cycle).where(Cycle.incident == uid))
     instant = now()
-    cycle.opened = instant - timedelta(days=30) + timedelta(seconds=2)
+    cycle.opened = instant - timedelta(days=30) + timedelta(seconds=seconds)
     await db.commit()
     gate = await security.open_gate(db, binding, rt)
     monkeypatch.setattr(reporting, "now", lambda: instant)
     assert (await reporting.metrics(gate, Query()))["cohort"] == 1
-    instant += timedelta(seconds=2)
+    instant += timedelta(seconds=seconds)
     assert (await reporting.metrics(gate, Query()))["cohort"] == 1
     instant += timedelta(microseconds=1)
     assert (await reporting.metrics(gate, Query()))["cohort"] == 0

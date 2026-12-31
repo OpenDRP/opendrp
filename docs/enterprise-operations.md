@@ -1,5 +1,7 @@
 # Enterprise Operations in isolated integrations
 
+See [service administration](service-administration.md) for separate operator approvals in isolated integrations.
+
 ## Before opening an incident
 
 The normal application has no Operations router, scheduler or menu. The host of a test installation supplies the protected access composition, the evidence runtime and its own broker. The host attaches the operations router explicitly and registers the tasks on that worker only. Do not connect a test installation to customer services.

@@ -1028,11 +1028,11 @@ async def test_access_migration_legacy_data_and_pristine_roundtrip(monkeypatch):
         await asyncio.to_thread(_run_migration, "upgrade", "head")
         async with engine.connect() as conn:
             after = (await conn.execute(text(
-                "SELECT to_jsonb(u)-'access_mode'-'access_version'-'local_recovery_ready', "
-                "access_mode,access_version,local_recovery_ready FROM users u WHERE id=ANY(:ids) ORDER BY id"
+                "SELECT to_jsonb(u)-'access_mode'-'access_version'-'local_recovery_ready'-'mf_only', "
+                "access_mode,access_version,local_recovery_ready,mf_only FROM users u WHERE id=ANY(:ids) ORDER BY id"
             ), {"ids": ids})).all()
             assert [row[0] for row in after] == before
-            assert all(tuple(row[1:]) == ("legacy", 1, False) for row in after)
+            assert all(tuple(row[1:]) == ("legacy", 1, False, False) for row in after)
             assert tuple((await conn.execute(text(
                 "SELECT id,revision,protected_enrollment FROM eam_policy"
             ))).one()) == (1, 1, False)
@@ -1360,12 +1360,12 @@ async def test_operations_interruption_retry_and_nonempty_guard(monkeypatch):
         with monkeypatch.context() as patch:
             patch.setattr(Operations, "create_table", interrupted)
             with pytest.raises(RuntimeError, match="synthetic operations interruption"):
-                await asyncio.to_thread(_run_migration, "upgrade", "head")
+                await asyncio.to_thread(_run_migration, "upgrade", "0013_operations")
         assert await _table_names(engine) == before
         async with engine.begin() as conn:
             assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == parent
         for _ in range(2):
-            await asyncio.to_thread(_run_migration, "upgrade", "head")
+            await asyncio.to_thread(_run_migration, "upgrade", "0013_operations")
             assert await _table_names(engine) == before | names
         async with engine.begin() as conn:
             await conn.execute(text("""
@@ -1383,6 +1383,71 @@ async def test_operations_interruption_retry_and_nonempty_guard(monkeypatch):
         async with engine.begin() as conn:
             assert await conn.scalar(text("SELECT id FROM audit_holds WHERE id=:id"), {"id": hold}) == hold
             await conn.execute(text("DELETE FROM audit_holds WHERE id=:id"), {"id": hold})
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+async def test_mssp_interruption_retry_and_nonempty_guard(monkeypatch):
+    """Failure after DDL must leave the EO database and its history intact."""
+    from alembic.operations import Operations
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    parent = "0013_operations"
+    names = {"mf_" + name for name in (
+        "runtime", "customer", "link", "peer", "offer", "slot", "assignment", "actor",
+        "request", "decision", "grant", "meeting", "command", "outbox", "inbox", "checkpoint",
+    )}
+    permit, employee = uuid4(), uuid4()
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        before = await _table_names(engine)
+        assert not (names & before)
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                INSERT INTO ops_access(id,person,asset,action,mode,employment,revoked)
+                VALUES (:id,:person,:asset,'incidents.read','legacy',1,true)
+            """), {"id": permit, "person": employee, "asset": uuid4()})
+        original = Operations.create_table
+
+        def interrupted(operations, name, *args, **kwargs):
+            table = original(operations, name, *args, **kwargs)
+            if name == "mf_grant":
+                raise RuntimeError("synthetic MF interruption")
+            return table
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Operations, "create_table", interrupted)
+            with pytest.raises(RuntimeError, match="synthetic MF interruption"):
+                await asyncio.to_thread(_run_migration, "upgrade", "head")
+        assert await _table_names(engine) == before
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == parent
+            assert "mf_only" not in await conn.run_sync(
+                lambda sync: {c["name"] for c in inspect(sync).get_columns("users")}
+            )
+        for _ in range(2):
+            await asyncio.to_thread(_run_migration, "upgrade", "head")
+            assert await _table_names(engine) == before | names
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                INSERT INTO mf_runtime(singleton,mode,deployment,incarnation,provider,epoch,
+                                       revision,quarantine,checkpoint)
+                VALUES (1,'provider',:id,:inc,:p,1,1,true,0)
+            """), {"id": uuid4(), "inc": uuid4(), "p": uuid4()})
+        with pytest.raises(RuntimeError, match="MSSP history"):
+            await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before | names
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT quarantine FROM mf_runtime WHERE singleton=1"))
+            await conn.execute(text("DELETE FROM mf_runtime WHERE singleton=1"))
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT revoked FROM ops_access WHERE id=:id"), {"id": permit})
+            await conn.execute(text("DELETE FROM ops_access WHERE id=:id"), {"id": permit})
         await asyncio.to_thread(_run_migration, "upgrade", "head")
     finally:
         await engine.dispose()

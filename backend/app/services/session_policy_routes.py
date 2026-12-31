@@ -12,6 +12,11 @@ from app.models.session_policy import FamilyAssurance
 
 # Exact route templates, not client-supplied paths, labels or activity signals.
 _SAFE = frozenset({
+    *(("POST", "/" + mode + "/" + action) for mode in ("service-link", "provider")
+      for action in ("preview", "confirm", "apply")),
+    *(("GET", "/provider/" + page) for page in ("customers", "customers/{ref}", "capacity", "requests")),
+    ("GET", "/service-link/status"), ("GET", "/service-link/history"), ("GET", "/service-view/{grant_ref}"),
+    ("POST", "/service-link/isolate"), ("POST", "/service-link/session"), ("POST", "/provider/meeting"),
     *(("GET", "/operations/" + path) for path in ("status", "incidents/{id}", "policies")),
     *(("POST", "/operations/" + path) for path in (
         "queries", "queue", "signals", "incidents", "metrics", "reports", "assignees",
