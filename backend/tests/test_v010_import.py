@@ -27,7 +27,7 @@ def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
     out = tmp_path / "converted"
     m.publish(out, b"PGDMPfixture", {}, {})
     path = next(out.glob("*.manifest"))
-    assert m.read_bundle(path, version, "0012_audit_evidence")[0] == b"PGDMPfixture"
+    assert m.read_bundle(path, version, "0013_operations")[0] == b"PGDMPfixture"
     with pytest.raises(m.Refused):
         m.read_bundle(path)
 
@@ -173,6 +173,11 @@ def test_offline_import_classifies_all_access_management_tables():
             "eam_identity_mappings", "eam_identity_memberships", "eam_identity_sessions",
             "eam_session_policies", "eam_family_assurance", "eam_provider_assurance_profiles", "eam_session_proof_receipts"} <= tables
     assert m.EAM_TABLES == tables
+    assert m.EO_TABLES == {
+        name for name in AccessReview.metadata.tables if name.startswith("ops_")
+    }
+    assert "ops_read_clock" in m.EO_TABLES
+    assert len(m.EO_TABLES) == 16
 
 
 def test_snapshot_of_legacy_data_excludes_only_new_access_state(monkeypatch):

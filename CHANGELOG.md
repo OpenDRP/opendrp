@@ -11,6 +11,8 @@ with it.
 
 ## [Unreleased]
 
+- Add an isolated incident workflow with scoped tasks, independent review, UTC targets and internal notifications.
+
 - Add the local installation license foundation, Community defaults, signed document validation, administrator preview and activation, and audit-backed license replacement.
 
 ## [0.12.2] - 2026-12-23

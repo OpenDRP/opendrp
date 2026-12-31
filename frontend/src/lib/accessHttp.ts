@@ -32,6 +32,7 @@ export const accessHttp: AccessClient = {
         !Array.isArray(p.actions) || !Array.isArray(p.scopes) || typeof p.administrator !== "boolean") {
       throw new Error("Invalid access context");
     }
+    if (headers?.["x-operations"] === "1") p.operations = true;
     return headers?.["x-audit-evidence"] === "1" ? { ...p, evidence: true } : p;
   },
   choices: async signal =>
@@ -314,3 +315,59 @@ export function evidenceApply(kind:string,payload:{digest:string;preview_ref:str
     default: return api.post<EvidenceResult>("/audit/evidence/controls/apply",payload,options);
   }
 }
+
+// Operations belongs to the isolated access composition, never the public API.
+type OpsOptions = {signal: AbortSignal;headers?: Record<string,string>;timeout?:number};
+type OpsRows<T> = {items:T[];cursor?:string;total?:number};
+type OpsApplied = {ref:string;applied:boolean};
+type OpsId = {id:string;version:number};
+export const operationsClient = {
+  status:<T,>(config:OpsOptions)=>api.get<T>("/operations/status",config),
+  incidents:<T,>(queue:boolean,data:object,config:OpsOptions)=>queue
+    ? api.post<OpsRows<T>>("/operations/queue",data,config)
+    : api.post<OpsRows<T>>("/operations/queries",data,config),
+  signals:<T,>(data:object,config:OpsOptions)=>api.post<OpsRows<T>>("/operations/signals",data,config),
+  detail:<T,>(id:string,config:OpsOptions)=>api.get<T>(`/operations/incidents/${id}`,{...config,params:{include_timeline:true}}),
+  timeline:<T,>(id:string,data:object,config:OpsOptions)=>api.post<OpsRows<T>>(`/operations/incidents/${id}/timeline`,data,config),
+  metrics:(data:object,config:OpsOptions)=>api.post<{values:Record<string,unknown>}>("/operations/metrics",data,config),
+  reports:(data:object,config:OpsOptions)=>api.post<{values:Record<string,unknown>}>("/operations/reports",data,config),
+  policies:(config:OpsOptions)=>api.get<OpsRows<OpsId>>("/operations/policies",config),
+  assignees:(data:OpsId,config:OpsOptions)=>api.post<OpsRows<string>>("/operations/assignees",data,config),
+  change:(op:string,id:string|undefined,task:string|undefined,data:object,config:OpsOptions)=>{
+    if(op==="declare")return api.post<OpsId>("/operations/incidents",data,config);
+    if(!id)throw new Error("Missing incident");
+    if(op==="create")return api.post<OpsId>(`/operations/incidents/${id}/tasks`,data,config);
+    if(task)return api.post<OpsId>(`/operations/incidents/${id}/tasks/${task}/commands`,data,config);
+    return api.post<OpsId>(`/operations/incidents/${id}/commands`,data,config);
+  },
+  preview:<T,>(path:string,data:object,config:OpsOptions)=>{
+    switch(path){
+      case "assignments": return api.post<T>("/operations/assignments/preview",data,config);
+      case "links": return api.post<T>("/operations/links/preview",data,config);
+      case "priorities": return api.post<T>("/operations/priorities/preview",data,config);
+      case "decisions": return api.post<T>("/operations/decisions/preview",data,config);
+      case "cycles": return api.post<T>("/operations/cycles/preview",data,config);
+      case "policies": return api.post<T>("/operations/policies/preview",data,config);
+      case "access": return api.post<T>("/operations/access/preview",data,config);
+      case "batches": return api.post<T>("/operations/batches/preview",data,config);
+      case "exports": return api.post<T>("/operations/exports/preview",data,config);
+      case "recovery": return api.post<T>("/operations/recovery/preview",data,config);
+      default:throw new Error("Unknown Operations command");
+    }
+  },
+  apply:(path:string,data:object,config:OpsOptions)=>{
+    switch(path){
+      case "assignments": return api.post<OpsApplied>("/operations/assignments/apply",data,config);
+      case "links": return api.post<OpsApplied>("/operations/links/apply",data,config);
+      case "priorities": return api.post<OpsApplied>("/operations/priorities/apply",data,config);
+      case "decisions": return api.post<OpsApplied>("/operations/decisions/apply",data,config);
+      case "cycles": return api.post<OpsApplied>("/operations/cycles/apply",data,config);
+      case "policies": return api.post<OpsApplied>("/operations/policies/apply",data,config);
+      case "access": return api.post<OpsApplied>("/operations/access/apply",data,config);
+      case "batches": return api.post<OpsApplied>("/operations/batches/apply",data,config);
+      case "exports": return api.post<Blob>("/operations/exports/apply",data,{...config,responseType:"blob"});
+      case "recovery": return api.post<OpsApplied>("/operations/recovery/apply",data,config);
+      default:throw new Error("Unknown Operations command");
+    }
+  },
+};

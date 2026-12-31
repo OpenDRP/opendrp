@@ -10,6 +10,7 @@ export type LicenseState = "community" | "active" | "grace" | "expired" | "unava
 export type ActionsByAsset = Partial<Record<AccessAction, string[]>>;
 export interface OwnAccess {
   evidence?: boolean;
+  operations?: boolean;
   subject: string;
   installation: string;
   revision: number;

@@ -52,6 +52,7 @@ REQUIRED = {
         "backend/alembic/versions/0010_session_policies.py",
         "backend/alembic/versions/0011_scim_provisioning.py",
         "backend/alembic/versions/0012_audit_evidence.py",
+        "backend/alembic/versions/0013_operations.py",
     },
     "contributor-covenant": {"CODE_OF_CONDUCT.md"},
 }

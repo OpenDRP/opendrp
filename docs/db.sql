@@ -1,6 +1,6 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0012_audit_evidence.
+-- Schema baseline 0001_initial_schema through head 0013_operations.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
@@ -2140,3 +2140,292 @@ ALTER TABLE ONLY audit_segment_items
     ADD CONSTRAINT audit_segment_items_pkey PRIMARY KEY (epoch, event);
 
 CREATE INDEX ix_audit_segment_items_segment ON audit_segment_items (segment);
+
+-- Enterprise Operations (0013_operations)
+CREATE TABLE ops_access (
+    person UUID NOT NULL,
+    mode VARCHAR(12) NOT NULL,
+    asset UUID NOT NULL,
+    action VARCHAR(32) NOT NULL,
+    employment BIGINT NOT NULL,
+    revoked BOOLEAN NOT NULL,
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_access UNIQUE (person, asset, action)
+);
+
+ALTER TABLE ONLY ops_access
+    ADD CONSTRAINT ops_access_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_command (
+    epoch UUID NOT NULL,
+    actor UUID NOT NULL,
+    family UUID NOT NULL,
+    key UUID NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    challenge VARCHAR(64) NOT NULL,
+    payload JSON NOT NULL,
+    expires TIMESTAMP WITH TIME ZONE NOT NULL,
+    result JSON,
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_key UNIQUE (epoch, actor, key)
+);
+
+ALTER TABLE ONLY ops_command
+    ADD CONSTRAINT ops_command_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_incident (
+    code VARCHAR(35) NOT NULL,
+    version BIGINT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    created TIMESTAMP WITH TIME ZONE NOT NULL,
+    changed TIMESTAMP WITH TIME ZONE NOT NULL,
+    phase VARCHAR(32) NOT NULL,
+    priority INTEGER NOT NULL,
+    impact VARCHAR(12) NOT NULL,
+    urgency VARCHAR(12) NOT NULL,
+    owner UUID,
+    employment BIGINT,
+    team UUID,
+    archived BOOLEAN NOT NULL,
+    review BOOLEAN NOT NULL,
+    orphan BOOLEAN NOT NULL,
+    canonical UUID,
+    risk_until TIMESTAMP WITH TIME ZONE,
+    proposal JSON,
+    next_check TIMESTAMP WITH TIME ZONE,
+    id UUID NOT NULL,
+    CONSTRAINT ck_ops_incident CHECK (version>=1 AND ordinal>=1 AND priority BETWEEN 1 AND 4),
+    UNIQUE (code)
+);
+
+ALTER TABLE ONLY ops_incident
+    ADD CONSTRAINT ops_incident_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ops_incident
+    ADD CONSTRAINT ops_incident_canonical_fkey FOREIGN KEY (canonical) REFERENCES ops_incident (id);
+
+CREATE INDEX ix_ops_incident_risk_until ON ops_incident (risk_until);
+
+CREATE INDEX ix_ops_owner ON ops_incident (owner, created, id);
+
+CREATE INDEX ix_ops_registry ON ops_incident (phase, priority, created, id);
+
+CREATE TABLE ops_policy (
+    version INTEGER NOT NULL,
+    effective TIMESTAMP WITH TIME ZONE NOT NULL,
+    levels JSON NOT NULL,
+    author UUID NOT NULL,
+    id UUID NOT NULL,
+    UNIQUE (version)
+);
+
+ALTER TABLE ONLY ops_policy
+    ADD CONSTRAINT ops_policy_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_reconciliation (
+    "freeze" UUID NOT NULL,
+    epoch UUID NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    at TIMESTAMP WITH TIME ZONE NOT NULL,
+    actor UUID NOT NULL,
+    id UUID NOT NULL,
+    UNIQUE ("freeze")
+);
+
+ALTER TABLE ONLY ops_reconciliation
+    ADD CONSTRAINT ops_reconciliation_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_cycle (
+    incident UUID NOT NULL,
+    ordinal INTEGER NOT NULL,
+    policy UUID,
+    opened TIMESTAMP WITH TIME ZONE NOT NULL,
+    next_due TIMESTAMP WITH TIME ZONE,
+    seen TIMESTAMP WITH TIME ZONE,
+    ack TIMESTAMP WITH TIME ZONE,
+    started TIMESTAMP WITH TIME ZONE,
+    first TIMESTAMP WITH TIME ZONE,
+    submitted TIMESTAMP WITH TIME ZONE,
+    accepted TIMESTAMP WITH TIME ZONE,
+    verified TIMESTAMP WITH TIME ZONE,
+    ended TIMESTAMP WITH TIME ZONE,
+    outcome VARCHAR(32),
+    peak INTEGER NOT NULL,
+    rejects INTEGER NOT NULL,
+    waited DOUBLE PRECISION NOT NULL,
+    waiting TIMESTAMP WITH TIME ZONE,
+    participants JSON NOT NULL,
+    limits JSON NOT NULL,
+    original JSON NOT NULL,
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_cycle UNIQUE (incident, ordinal),
+    CONSTRAINT ck_ops_order CHECK (ordinal>0 AND (ack IS NULL OR ack>=opened) AND (started IS NULL OR started>=ack) AND (verified IS NULL OR verified>=accepted)),
+    FOREIGN KEY(incident) REFERENCES ops_incident (id),
+    FOREIGN KEY(policy) REFERENCES ops_policy (id)
+);
+
+ALTER TABLE ONLY ops_cycle
+    ADD CONSTRAINT ops_cycle_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_ops_cycle_next_due ON ops_cycle (next_due);
+
+CREATE INDEX ix_ops_cycle_opened ON ops_cycle (opened);
+
+CREATE UNIQUE INDEX uq_ops_current ON ops_cycle (incident) WHERE ended IS NULL;
+
+CREATE TABLE ops_link (
+    incident UUID NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    source UUID NOT NULL,
+    version VARCHAR(64) NOT NULL,
+    keys JSON NOT NULL,
+    active BOOLEAN NOT NULL,
+    missing BOOLEAN NOT NULL,
+    checked TIMESTAMP WITH TIME ZONE NOT NULL,
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_link UNIQUE (incident, kind, source),
+    FOREIGN KEY(incident) REFERENCES ops_incident (id)
+);
+
+ALTER TABLE ONLY ops_link
+    ADD CONSTRAINT ops_link_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_ops_link_checked ON ops_link (checked);
+
+CREATE UNIQUE INDEX uq_ops_active ON ops_link (kind, source) WHERE active;
+
+CREATE TABLE ops_scope (
+    incident UUID NOT NULL,
+    asset UUID NOT NULL,
+    FOREIGN KEY(incident) REFERENCES ops_incident (id)
+);
+
+ALTER TABLE ONLY ops_scope
+    ADD CONSTRAINT ops_scope_pkey PRIMARY KEY (incident, asset);
+
+CREATE INDEX ix_ops_assets ON ops_scope (asset, incident);
+
+CREATE TABLE ops_state (
+    id INTEGER NOT NULL,
+    installation UUID NOT NULL,
+    epoch UUID NOT NULL,
+    revision BIGINT NOT NULL,
+    frozen BOOLEAN NOT NULL,
+    policy UUID,
+    routing JSON NOT NULL,
+    "freeze" UUID,
+    CONSTRAINT ck_ops_state CHECK (id=1 AND revision>0),
+    FOREIGN KEY(policy) REFERENCES ops_policy (id)
+);
+
+ALTER TABLE ONLY ops_state
+    ADD CONSTRAINT ops_state_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_fact (
+    incident UUID NOT NULL,
+    cycle UUID NOT NULL,
+    seq BIGINT NOT NULL,
+    actor UUID,
+    at TIMESTAMP WITH TIME ZONE NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    decision JSON NOT NULL,
+    note VARCHAR(2000),
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_sequence UNIQUE (incident, seq),
+    FOREIGN KEY(incident) REFERENCES ops_incident (id),
+    FOREIGN KEY(cycle) REFERENCES ops_cycle (id)
+);
+
+ALTER TABLE ONLY ops_fact
+    ADD CONSTRAINT ops_fact_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_ops_fact_at ON ops_fact (at);
+
+CREATE TABLE ops_intent (
+    cycle UUID NOT NULL,
+    epoch UUID NOT NULL,
+    milestone VARCHAR(64) NOT NULL,
+    due TIMESTAMP WITH TIME ZONE NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    lease UUID,
+    attempts INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_intent UNIQUE (epoch, cycle, milestone),
+    FOREIGN KEY(cycle) REFERENCES ops_cycle (id)
+);
+
+ALTER TABLE ONLY ops_intent
+    ADD CONSTRAINT ops_intent_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_ops_ready ON ops_intent (status, due, id);
+
+CREATE TABLE ops_responsibility (
+    cycle UUID NOT NULL,
+    subject UUID NOT NULL,
+    person UUID,
+    team UUID,
+    employment BIGINT,
+    since TIMESTAMP WITH TIME ZONE NOT NULL,
+    until_at TIMESTAMP WITH TIME ZONE,
+    id UUID NOT NULL,
+    FOREIGN KEY(cycle) REFERENCES ops_cycle (id)
+);
+
+ALTER TABLE ONLY ops_responsibility
+    ADD CONSTRAINT ops_responsibility_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX uq_ops_responsible ON ops_responsibility (subject) WHERE until_at IS NULL;
+
+CREATE TABLE ops_task (
+    cycle UUID NOT NULL,
+    version INTEGER NOT NULL,
+    status VARCHAR(12) NOT NULL,
+    parent UUID,
+    required BOOLEAN NOT NULL,
+    owner UUID,
+    employment BIGINT,
+    due TIMESTAMP WITH TIME ZONE NOT NULL,
+    code VARCHAR(40) NOT NULL,
+    review TIMESTAMP WITH TIME ZONE,
+    id UUID NOT NULL,
+    CONSTRAINT uq_ops_task UNIQUE (cycle, id),
+    CONSTRAINT fk_ops_parent FOREIGN KEY(cycle, parent) REFERENCES ops_task (cycle, id),
+    CONSTRAINT ck_ops_task CHECK (id<>parent AND version>=1 AND status IN ('todo','doing','blocked','done','cancelled')),
+    FOREIGN KEY(cycle) REFERENCES ops_cycle (id)
+);
+
+ALTER TABLE ONLY ops_task
+    ADD CONSTRAINT ops_task_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_edge (
+    cycle UUID NOT NULL,
+    task UUID NOT NULL,
+    dependency UUID NOT NULL,
+    CONSTRAINT fk_ops_task FOREIGN KEY(cycle, task) REFERENCES ops_task (cycle, id),
+    CONSTRAINT fk_ops_dependency FOREIGN KEY(cycle, dependency) REFERENCES ops_task (cycle, id),
+    CONSTRAINT ck_ops_edge CHECK (task<>dependency)
+);
+
+ALTER TABLE ONLY ops_edge
+    ADD CONSTRAINT ops_edge_pkey PRIMARY KEY (cycle, task, dependency);
+
+CREATE TABLE ops_inbox (
+    intent UUID NOT NULL,
+    recipient UUID,
+    level INTEGER NOT NULL,
+    at TIMESTAMP WITH TIME ZONE NOT NULL,
+    id UUID NOT NULL,
+    UNIQUE (intent),
+    FOREIGN KEY(intent) REFERENCES ops_intent (id)
+);
+
+ALTER TABLE ONLY ops_inbox
+    ADD CONSTRAINT ops_inbox_pkey PRIMARY KEY (id);
+
+CREATE TABLE ops_read_clock (
+    nonce UUID NOT NULL
+);
+
+ALTER TABLE ONLY ops_read_clock
+    ADD CONSTRAINT ops_read_clock_pkey PRIMARY KEY (nonce);

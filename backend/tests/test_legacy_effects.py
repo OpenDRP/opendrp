@@ -1,5 +1,7 @@
 """HTTP and offline contracts on synthetic accounts only."""
+import asyncio
 from datetime import datetime, timedelta, timezone
+import time
 from uuid import UUID, uuid4
 
 from celery import Celery
@@ -77,6 +79,11 @@ async def regulated(db, user, client):
     rule.operations = sorted(PRIVILEGED_OPERATIONS)
     db.add(rule)
     await db.commit()
+    # Exercise the previous step at login and reserve the current one for
+    # confirmation. Leave time for password verification before rollover.
+    remaining = totp.STEP_SECONDS - time.time() % totp.STEP_SECONDS
+    if remaining < 2:
+        await asyncio.sleep(remaining + 0.05)
     reply = await client.post("auth/login", json={
         "email": user.email, "password": "TestPass123!",
         "totp_code": totp.code_at(secret, totp.current_step() - 1),
