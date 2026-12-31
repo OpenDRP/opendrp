@@ -22,6 +22,7 @@ AUDIT_FEATURES: Mapping[str, Edition] = {
 }
 FEATURES: Mapping[str, Edition] = {
     **AUDIT_FEATURES,
+    "incidents.case_management": "enterprise", "incidents.sla": "enterprise",
     EXECUTIVE_FEATURE: "enterprise", **ACCESS_FEATURES, SESSION_POLICY_FEATURE: "enterprise",
     SCIM_FEATURE: "enterprise",
 }

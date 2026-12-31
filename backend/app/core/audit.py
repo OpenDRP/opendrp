@@ -98,6 +98,41 @@ event.listen(Session, "after_rollback", _discard_deferred_audit_events)
 
 AUDIT_ALLOWED_ACTIONS = frozenset(
     {
+        "operation.preview",
+        "operation.view",
+        "operation.declare",
+        "operation.link",
+        "operation.note",
+        "operation.assign",
+        "operation.progress",
+        "operation.wait",
+        "operation.task",
+        "operation.priority",
+        "operation.risk_request",
+        "operation.risk_decide",
+        "operation.disposition",
+        "operation.policy",
+        "operation.escalate",
+        "operation.submit",
+        "operation.verify",
+        "operation.close",
+        "operation.cycle",
+        "operation.batch",
+        "operation.metrics",
+        "operation.export",
+        "operation.control",
+        "operation.recovery",
+        "operation.timer",
+        "operation.occurrence",
+        "operation.reassign_needed",
+        "operation.dispatch",
+        "operation.inbox",
+        "operation.delivery",
+        "operation.quarantine",
+        "operation.reconcile",
+        "operation.denied",
+        "operation.failed",
+        "operation.conflict",
         "evidence.preview", "evidence.applied", "evidence.view", "evidence.download",
         "evidence.sealed", "evidence.reconciled", "evidence.quarantine",
         "evidence.failed", "report.intent", "host.keys.rewrapped",
@@ -754,7 +789,7 @@ class AuditLogger:
 
         persisted = False
         try:
-            if (uid is not None and uid != service_actor.get() and not action.startswith(("access.","evidence."))
+            if (uid is not None and uid != service_actor.get() and not action.startswith(("access.","evidence.","operation."))
                     and not (action == "authz.denied" and "subject_id" in event["details"])
                     and "actor_email" not in event["details"]):
                 from app.models.user import User
@@ -806,6 +841,37 @@ class AuditLogger:
                 f"required audit event {normalized_action!r} was not persisted"
             )
         return persisted
+
+    @staticmethod
+    async def emit_operations_batch(
+        db: AsyncSession, actor: uuid.UUID, items: list[tuple[str, dict[str, Any]]]
+    ) -> None:
+        """Flush mandatory child events together. Publish only after the enclosing commit."""
+        if not items or len(items) > 50:
+            raise ValueError("invalid operation count")
+        events = []
+        rows = []
+        for name, details in items:
+            if name not in {"operation.assign", "operation.priority"} or name not in AUDIT_ALLOWED_ACTIONS:
+                raise ValueError("invalid operation")
+            ev, uid, ip, action, ts = AuditLogger._stdout_event(
+                datetime.now(timezone.utc), actor, name, None, details
+            )
+            payload = dict(ev["details"])
+            rows.append(AuditLog(timestamp=ts, user_id=uid, action=action, ip_address=ip,
+                                 details=payload, **envelope(action, payload, uid, True)))
+            ev["details"]["audit_persisted"] = True
+            events.append(ev)
+        try:
+            db.add_all(rows)
+            await db.flush()
+        except Exception as exc:
+            global _audit_degraded
+            _audit_degraded = True
+            await db.rollback()
+            raise AuditPersistenceError("required operations batch failed") from exc
+        sync = db.sync_session
+        sync.info.setdefault(("audit", sync.get_nested_transaction()), []).extend(events)
 
     @staticmethod
     async def emit_background(

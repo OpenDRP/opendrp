@@ -6,4 +6,6 @@ import { relayClosedOidcCallback } from "./components/Access/OidcContinuation";
 
 import { LegacyConfirmation } from "./components/Access/LegacyConfirmation";
 
-if (!relayClosedOidcCallback()) mount(accessHttp, <LegacyConfirmation />);
+import { Operations } from "./components/Access/Operations";
+
+if (!relayClosedOidcCallback()) mount(accessHttp, <><LegacyConfirmation /><Operations /></>);

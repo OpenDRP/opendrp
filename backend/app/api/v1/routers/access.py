@@ -93,6 +93,8 @@ async def profile(db: DB, actor: Human, binding: Binding, request: Request, resp
     result = await portal.profile(db, actor, binding)
     if result.administrator and result.mode != "managed" and hasattr(request.app.state, "evidence"):
         response.headers["X-Audit-Evidence"] = "1"
+    if hasattr(request.app.state, "operations"):
+        response.headers["X-Operations"] = "1"
     return result
 
 

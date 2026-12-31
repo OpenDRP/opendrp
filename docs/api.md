@@ -249,3 +249,5 @@ surface above, so they are documented where a connector author will look for the
 - [observability.md](observability.md) — what to watch while these routes run.
 
 See [Audit evidence](audit-evidence.md) for event semantics, protected handling and recovery in isolated integrations.
+
+See [Enterprise Operations](enterprise-operations.md) for the isolated incident workflow, confirmation and recovery contract.

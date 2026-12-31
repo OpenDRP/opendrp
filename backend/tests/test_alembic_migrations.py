@@ -1305,7 +1305,7 @@ async def test_evidence_upgrade_interruption_and_guard(monkeypatch):
         assert await _table_names(engine) == before
         assert "outcome" not in await _column_names(engine, "drp_audit_logs")
         for _ in range(2):
-            await asyncio.to_thread(_run_migration, "upgrade", "head")
+            await asyncio.to_thread(_run_migration, "upgrade", "0012_audit_evidence")
         assert await _table_names(engine) == before | names
         k = uuid4()
         async with engine.begin() as connection:
@@ -1320,6 +1320,69 @@ async def test_evidence_upgrade_interruption_and_guard(monkeypatch):
             await connection.execute(text("DELETE FROM audit_holds WHERE id=:k"), {"k": k})
         await asyncio.to_thread(_run_migration, "downgrade", parent)
         assert await _table_names(engine) == before
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+
+async def test_operations_interruption_retry_and_nonempty_guard(monkeypatch):
+    """The EAC baseline and all of its rows survive an interrupted EO upgrade."""
+    from alembic.operations import Operations
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    parent = "0012_audit_evidence"
+    names = {"ops_" + name for name in (
+        "read_clock",
+        "access", "command", "incident", "policy", "reconciliation", "cycle", "link",
+        "scope", "state", "fact", "intent", "responsibility", "task", "edge", "inbox",
+    )}
+    hold, permit = uuid4(), uuid4()
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        before = await _table_names(engine)
+        assert not (before & names)
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                INSERT INTO audit_holds(id,start,"end",version,released)
+                VALUES (:k,now(),now()+interval '1 day',1,false)
+            """), {"k": hold})
+        original = Operations.create_table
+
+        def interrupted(operations, name, *args, **kwargs):
+            result = original(operations, name, *args, **kwargs)
+            if name == "ops_task":
+                raise RuntimeError("synthetic operations interruption")
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Operations, "create_table", interrupted)
+            with pytest.raises(RuntimeError, match="synthetic operations interruption"):
+                await asyncio.to_thread(_run_migration, "upgrade", "head")
+        assert await _table_names(engine) == before
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == parent
+        for _ in range(2):
+            await asyncio.to_thread(_run_migration, "upgrade", "head")
+            assert await _table_names(engine) == before | names
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                INSERT INTO ops_access(id,person,asset,action,mode,employment,revoked)
+                VALUES (:id,:person,:asset,'incidents.read','legacy',1,true)
+            """), {"id": permit, "person": uuid4(), "asset": uuid4()})
+        with pytest.raises(RuntimeError, match="Enterprise Operations history"):
+            await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before | names
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT revoked FROM ops_access WHERE id=:id"), {"id": permit})
+            await conn.execute(text("DELETE FROM ops_access WHERE id=:id"), {"id": permit})
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT id FROM audit_holds WHERE id=:id"), {"id": hold}) == hold
+            await conn.execute(text("DELETE FROM audit_holds WHERE id=:id"), {"id": hold})
         await asyncio.to_thread(_run_migration, "upgrade", "head")
     finally:
         await engine.dispose()

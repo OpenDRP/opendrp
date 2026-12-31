@@ -52,18 +52,26 @@ def _key(column: Any) -> Any:
     return func.lower(func.rtrim(func.trim(column), "."))
 
 
-def _identities(scope: DataFilter, postgres: bool, triage: frozenset[UUID]) -> Any:
+def _identities(scope: DataFilter, postgres: bool, triage: frozenset[UUID], *, anonymous: bool = False) -> Any:
     # Check uniqueness against the whole installation BEFORE restricting by
     # membership. Otherwise an ambiguous key looks unique to a limited reader.
     key = _key(Asset.asset_value)
     unique = (select(key.label("key")).group_by(key).having(func.count() == 1)).subquery()
+    if anonymous:
+        # An internal anchor only carries identity and temporal evidence.
+        # Do not run display-name regexes, or derive editing rights, per key.
+        return select(
+            Asset.id, key.label("key"), Asset.updated_at, Asset.created_at,
+            cast(Asset.asset_type, String).label("type"),
+            (Asset.asset_value == Asset.normalized_value).label("canonical"),
+        ).join(unique, unique.c.key == key).where(_member(scope.asset_ids, postgres)).cte()
     return select(
         Asset.id, key.label("key"), Asset.updated_at, Asset.created_at,
         cast(Asset.asset_type, String).label("type"), _public_name().label("name"),
         (Asset.asset_value == Asset.normalized_value).label("canonical"),
         _member(scope.sensitive_asset_ids, postgres).label("sensitive"),
         _member(triage, postgres).label("triage"),
-    ).join(unique, unique.c.key == key).where(_member(scope.asset_ids, postgres)).cte("identities")
+    ).join(unique, unique.c.key == key).where(_member(scope.asset_ids, postgres)).cte(None if anonymous else "identities")
 
 
 def _links(dataset: str) -> tuple[list[tuple[Any, tuple[str, ...]]], list[Any]]:
@@ -99,7 +107,7 @@ def _links(dataset: str) -> tuple[list[tuple[Any, tuple[str, ...]]], list[Any]]:
 
 
 def projection(dataset: str, scope: DataFilter, postgres: bool, *, related: UUID | None = None,
-               triage: frozenset[UUID] | None = None) -> Any:
+               triage: frozenset[UUID] | None = None, anchors: bool = False) -> Any:
     """Single source for lists, detail, history, totals, export and write eligibility."""
     model = MODELS[dataset]
     fields = [model.id, model.created_at]
@@ -115,22 +123,27 @@ def projection(dataset: str, scope: DataFilter, postgres: bool, *, related: UUID
         ).where(_member(scope.asset_ids, postgres))
 
     keys, conditions = _links(dataset)
-    identities = _identities(scope, postgres, triage or frozenset())
+    identities = _identities(scope, postgres, triage or frozenset(), anonymous=anchors)
     stmt = select().select_from(model)
     linked, sensitive, editable = [], [], []
     for i, (column, types) in enumerate(keys):
-        ref = identities.alias(f"link_{i}")
+        ref = identities.alias(None if anchors else f"link_{i}")
         stmt = stmt.outerjoin(ref, ref.c.key == _key(column))
         # A re-created or edited asset is not evidence for an earlier row.
         valid = and_(ref.c.id.is_not(None), ref.c.canonical,
                      ref.c.type.in_(types), ref.c.created_at < model.created_at,
                      ref.c.updated_at <= model.created_at)
         conditions.append(or_(column.is_(None), valid) if i else valid)
-        sensitive.append(or_(column.is_(None), ref.c.sensitive))
         linked.append(ref.c.id)
+        if anchors:
+            continue
+        sensitive.append(or_(column.is_(None), ref.c.sensitive))
         editable.append(or_(column.is_(None), ref.c.triage))
         if i == 0:
             fields.append(ref.c.name.label("label"))
+    if anchors:
+        # Internal callers need the exact same conjunctive, unambiguous IDs.
+        return stmt.with_only_columns(model.id, *[item.label(f"asset_{n}") for n, item in enumerate(linked)]).where(*conditions)
     if related is not None:
         conditions.append(or_(*(column == related for column in linked)))
     if triage is not None:

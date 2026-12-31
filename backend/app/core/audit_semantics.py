@@ -39,7 +39,7 @@ KNOWN_STAGES = {
 }
 DENIED = frozenset(
     """
-access.denied authz.denied auth.login.locked auth.mfa.required outbound.blocked
+operation.denied access.denied authz.denied auth.login.locked auth.mfa.required outbound.blocked
 rate_limit.manual_action_blocked rate_limit.request_blocked report.artifact.rejected
 source_account.quota_denied license.rejected
 """.split()
@@ -51,7 +51,7 @@ auth.reauthentication.failure auth.refresh.failure alert.dispatch.failed
 connector.scan.failed report.generate.failed report.download.missing
 settings.telegram.validate_failed settings.test_email_failed settings.test_telegram_failed
 settings.test_webhook_failed task.failed user.invitation.failed user.notification.failed
-report.generate.abandoned evidence.failed
+report.generate.abandoned evidence.failed operation.failed
 """.split()
 )
 PENDING = frozenset(
@@ -175,7 +175,11 @@ def envelope(
         stage, outcome = "authorized", "success"
     elif outcome == "pending":
         stage = "requested"
-    if action == "evidence.preview":
+    if action == "operation.conflict":
+        stage, outcome = "rejected", "conflict"
+    elif action == "operation.export":
+        stage, outcome = "authorized", "unknown"
+    elif action in {"operation.preview", "evidence.preview"}:
         stage = "proposed"
     elif action == "report.generate.completed":
         stage = "published"
