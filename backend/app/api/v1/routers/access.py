@@ -93,6 +93,13 @@ async def profile(db: DB, actor: Human, binding: Binding, request: Request, resp
     result = await portal.profile(db, actor, binding)
     if result.administrator and result.mode != "managed" and hasattr(request.app.state, "evidence"):
         response.headers["X-Audit-Evidence"] = "1"
+    service = getattr(request.app.state, "mssp", None)
+    if service is not None:
+        if actor.mf_only:
+            response.headers["X-Service-Mode"] = "representative"
+            return result
+        if service.mode == "provider" or result.administrator:
+            response.headers["X-Service-Mode"] = service.mode
     if hasattr(request.app.state, "operations"):
         response.headers["X-Operations"] = "1"
     return result

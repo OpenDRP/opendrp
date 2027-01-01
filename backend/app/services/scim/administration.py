@@ -600,7 +600,7 @@ class Administration:
                 raise Error(409)
             check(len(c.targets) == 1 and (not b.link_id or link.id == b.link_id) and link.state != "revoked")
             user = await db.get(User, link.user_id, with_for_update=True)
-            if not user or user.access_mode != "managed" or user.role == "admin" or user.local_recovery_ready:
+            if not user or user.mf_only or user.access_mode != "managed" or user.role == "admin" or user.local_recovery_ready:
                 raise Error(409)
             if c.action == "resume":
                 check(

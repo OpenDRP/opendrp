@@ -311,8 +311,25 @@ async def get_current_user(
             family_id = uuid.UUID(str(payload.get("family_id")))
         except (ValueError, TypeError):
             family_id = None
+        current_family = None
+        if hasattr(request.app.state, "mssp"):
+            # A local recovery admin may have no policy floor. After
+            # quarantine the JWT alone must not reopen an old human family.
+            from app.models.token import RefreshTokenFamily
+
+            if family_id is None:
+                raise UnauthorizedException("Sign-in required")
+            current_family = await db.scalar(
+                select(RefreshTokenFamily).where(
+                    RefreshTokenFamily.user_id == user.id,
+                    RefreshTokenFamily.family_id == family_id,
+                ).with_for_update().execution_options(populate_existing=True)
+            )
+            if current_family is None or current_family.revoked:
+                raise UnauthorizedException("Sign-in required")
         assurance_result = await runtime_decision(
             db, user, family_id, method, datetime.now(timezone.utc), record_terminal=True,
+            locked_family=current_family,
         )
         # Persist the floor/terminal state before the handler acquires policy
         # write locks. Nothing from the handler has been staged yet.
@@ -356,6 +373,21 @@ async def get_current_user(
             require_classified(assurance, request.method, route)
             if assurance is not None and assurance.floor and request.state.access_session is None:
                 raise ForbiddenException("access_session_inactive")
+    if user.mf_only:
+        endpoint = request.scope.get("endpoint")
+        personal = (request.method, request.url.path) in {
+            ("GET", "/api/v1/auth/me"), ("GET", "/api/v1/auth/mfa"),
+            ("POST", "/api/v1/auth/mfa/setup"), ("GET", "/api/v1/auth/mfa/qr"),
+            ("POST", "/api/v1/auth/mfa/enable"), ("POST", "/api/v1/auth/password"),
+            ("POST", "/api/v1/auth/logout"), ("POST", "/api/v1/auth/sessions/revoke-others"),
+            ("GET", "/api/v1/auth/sessions"), ("GET", "/api/v1/auth/security-activity"),
+            ("POST", "/api/v1/access/reauth/oidc/start"), ("POST", "/api/v1/access/reauth/oidc/complete"),
+            ("POST", "/api/v1/access/reauth/oidc/enroll"),
+        }
+        if (request.method, request.url.path) == ("GET", "/api/v1/access/me"):
+            personal = hasattr(request.app.state, "mssp")
+        if not personal and endpoint not in getattr(request.app.state, "mssp_endpoints", ()):
+            await _refuse_role(request, db, user, required="restricted", detail="restricted_identity")
     await _enforce_request_rate_limit(request, user, db)
     await _enforce_credential_onboarding(request, user, db)
     return user

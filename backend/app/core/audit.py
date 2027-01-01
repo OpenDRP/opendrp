@@ -98,6 +98,7 @@ event.listen(Session, "after_rollback", _discard_deferred_audit_events)
 
 AUDIT_ALLOWED_ACTIONS = frozenset(
     {
+        "mssp.control", "mssp.access", "mssp.denied", "mssp.sync", "mssp.recovery",
         "operation.preview",
         "operation.view",
         "operation.declare",

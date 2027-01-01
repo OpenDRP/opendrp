@@ -244,7 +244,8 @@ def test_the_removed_machinery_is_not_back_under_the_same_name() -> None:
 def test_addon_revision_extends_the_published_baseline() -> None:
     versions = _ROOT / "backend" / "alembic" / "versions"
     revisions = sorted(path.stem for path in versions.glob("*.py") if not path.name.startswith("__"))
-    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive", "0007_delegation", "0008_access_reviews", "0009_external_identity", "0010_session_policies", "0011_scim_provisioning", "0012_audit_evidence", "0013_operations"]
+    assert revisions == [_BASELINE, "0002_connector_addon", "0003_installation_license", "0004_report_branding", "0005_access_management", "0006_report_archive", "0007_delegation", "0008_access_reviews", "0009_external_identity", "0010_session_policies", "0011_scim_provisioning", "0012_audit_evidence", "0013_operations", "0014_mssp_foundation"]
+    assert 'down_revision = "0013_operations"' in (versions / "0014_mssp_foundation.py").read_text()
     assert 'down_revision = "0012_audit_evidence"' in (versions / "0013_operations.py").read_text()
     assert 'down_revision = "0011_scim_provisioning"' in (versions / "0012_audit_evidence.py").read_text()
     assert 'down_revision = "0006_report_archive"' in (versions / "0007_delegation.py").read_text()

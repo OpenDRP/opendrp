@@ -30,8 +30,8 @@ def active(at):
             & (Assignment.starts_at.is_(None) | ((Assignment.starts_at <= at) & (Assignment.ends_at > at))))
 
 
-def ready(user):
-    return (user and user.access_mode == "managed" and user.role != "admin" and user.is_active
+def ready(user, *, projection=False):
+    return (user and (projection or not getattr(user, "mf_only", False)) and user.access_mode == "managed" and user.role != "admin" and user.is_active
             and not user.must_change_password and not user.must_enrol_mfa
             and not mfa_required_by_policy(user.role, user.totp_enabled_at))
 

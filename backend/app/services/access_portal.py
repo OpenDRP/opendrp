@@ -123,6 +123,8 @@ async def profile(db: AsyncSession, user: User, binding: SessionBinding) -> Prof
         license="unavailable" if status["state"] == "invalid" else status["state"],
         grace_end=status.get("grace_end") if status["state"] == "grace" else None,
     )
+    if user.mf_only:
+        return result
     if result.mode is AccessMode.LEGACY or not await _entitled(service):
         return result
     context = AccessContext(UUID(result.installation), policy.revision, True)

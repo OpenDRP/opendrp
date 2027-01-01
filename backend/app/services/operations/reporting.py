@@ -419,10 +419,10 @@ async def _postgres_metrics(g, q, stmt, at, start, end, window=None):
     # A moving window is reusable only if neither endpoint, an expiring
     # risk, an SLA target nor a follow-up cutoff can change any bucket.
     # K03 ages alone advance linearly. Exclude all boundary equalities.
-    from .read_window import WINDOW
+    from .read_window import PANEL_WINDOW
 
     def near(value, lower):
-        return value.between(lower, lower + WINDOW)
+        return value.between(lower, lower + PANEL_WINDOW)
 
     def crossing(value):
         return or_(near(value, start), near(value, end))

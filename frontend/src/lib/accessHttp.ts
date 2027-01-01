@@ -32,6 +32,8 @@ export const accessHttp: AccessClient = {
         !Array.isArray(p.actions) || !Array.isArray(p.scopes) || typeof p.administrator !== "boolean") {
       throw new Error("Invalid access context");
     }
+    const mode = headers?.["x-service-mode"];
+    if (mode === "provider" || mode === "customer" || mode === "representative") p.service = mode;
     if (headers?.["x-operations"] === "1") p.operations = true;
     return headers?.["x-audit-evidence"] === "1" ? { ...p, evidence: true } : p;
   },
@@ -370,4 +372,36 @@ export const operationsClient = {
       default:throw new Error("Unknown Operations command");
     }
   },
+};
+
+// Each client call has a corresponding server route in the isolated API inventory.
+type ServiceSummary = {ref:string;code:string;state:string;version:number};
+type ServiceRequest = {ref:string;operator:string;purpose:string;state:string;ends:string};
+type PlanReply = {preview:string;action:string;state:string;impact:string;expires:string};
+type ProofReply = {receipt:string;expires:string};
+type Applied = {version:number;state:string;person?:string;operator?:string;request?:string;secret?:string};
+type ServiceSession = {expires:string;code?:string};
+type ServiceProjection = {code:string;priority:number;state:string;due:string|null};
+type ServiceConfig = {signal:AbortSignal;headers?:Record<string,string>};
+export const serviceClient = {
+  projection:(grant:string,signal:AbortSignal)=>api.get<ServiceProjection>(`/service-view/${pathId(grant)}`,{signal,timeout:2500}),
+  customers:(next:string,signal:AbortSignal)=>api.get<{items:ServiceSummary[];cursor?:string}>("/provider/customers",{signal,params:{cursor:next||undefined}}),
+  customer:(ref:string,signal:AbortSignal)=>api.get<ServiceSummary>(`/provider/customers/${pathId(ref)}`,{signal}),
+  capacity:(signal:AbortSignal)=>api.get<{used:number;limit:number;reserved:number}>("/provider/capacity",{signal}),
+  status:(signal:AbortSignal)=>api.get<{link?:string;version:number;state:string;quarantine:boolean;requests?:ServiceRequest[]}>("/service-link/status",{signal}),
+  history:(signal:AbortSignal)=>api.get<{ref:string;at:string;version:number;result:string}[]>("/service-link/history",{signal}),
+  requests:(link:string,signal:AbortSignal)=>api.get<ServiceRequest[]>("/provider/requests",{signal,params:{link}}),
+  exchange:(local:boolean,data:object,signal:AbortSignal)=>local
+    ? api.post<ServiceSession>("/service-link/session",data,{signal})
+    : api.post<ServiceSession>("/provider/meeting",data,{signal}),
+  preview:(provider:boolean,data:object,signal:AbortSignal)=>provider
+    ? api.post<PlanReply>("/provider/preview",data,{signal})
+    : api.post<PlanReply>("/service-link/preview",data,{signal}),
+  confirm:(provider:boolean,data:object,signal:AbortSignal)=>provider
+    ? api.post<ProofReply>("/provider/confirm",data,{signal})
+    : api.post<ProofReply>("/service-link/confirm",data,{signal}),
+  apply:(provider:boolean,isolate:boolean,data:object,config:ServiceConfig)=>provider
+    ? api.post<Applied>("/provider/apply",data,config)
+    : isolate ? api.post<Applied>("/service-link/isolate",data,config)
+    : api.post<Applied>("/service-link/apply",data,config),
 };

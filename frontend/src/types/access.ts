@@ -11,6 +11,7 @@ export type ActionsByAsset = Partial<Record<AccessAction, string[]>>;
 export interface OwnAccess {
   evidence?: boolean;
   operations?: boolean;
+  service?: "provider" | "customer" | "representative";
   subject: string;
   installation: string;
   revision: number;
