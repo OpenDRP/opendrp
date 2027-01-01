@@ -1,10 +1,11 @@
 """Bindings for authenticated humans. Session claims never convey grants."""
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, bindparam
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -102,15 +103,7 @@ async def lock_effect_family(
     needs no additional policy reads. Never infer this from an earlier
     request. Even a retired rule can have left a sticky floor.
     """
-    from app.models.installation_license import InstallationLicense
-    from app.models.session_policy import FamilyAssurance, SessionPolicy
-
-    mode = legacy_subject(user).mode
-    if (user.id != binding.user_id or not user.is_active or user.access_version != binding.version
-            or binding.expires <= datetime.now(timezone.utc).timestamp()
-            or (mode is AccessMode.MANAGED and user.role == UserRole.admin)
-            or (mode is not AccessMode.MANAGED and (managed_only or mode is not AccessMode.LEGACY))):
-        raise ForbiddenException("access_session_inactive")
+    require_effect_subject(user, binding, managed_only=managed_only)
     if binding.method == "oidc":
         from app.services.identity import oidc_session_family
 
@@ -120,18 +113,55 @@ async def lock_effect_family(
         return family, True
     if binding.method != "password":
         raise ForbiddenException("access_session_inactive")
-    observed = (await db.execute(select(
-        RefreshTokenFamily,
-        select(InstallationLicense.deployment_id).where(InstallationLicense.id == 1).scalar_subquery(),
-        select(FamilyAssurance.family_id).where(FamilyAssurance.family_id == binding.family_id).exists(),
-        select(SessionPolicy.id).where(SessionPolicy.phase.in_(("scheduled", "enforced"))).exists(),
-    ).where(
-        RefreshTokenFamily.family_id == binding.family_id, RefreshTokenFamily.user_id == user.id,
-        RefreshTokenFamily.revoked.is_(False),
-    ).with_for_update(of=RefreshTokenFamily).execution_options(populate_existing=True))).one_or_none()
+    observed = (
+        await db.execute(_password_effect(), dict(fid=binding.family_id, uid=user.id))
+    ).one_or_none()
     if observed is None or binding.expires <= datetime.now(timezone.utc).timestamp():
         raise ForbiddenException("access_session_inactive")
     if not observed[1]:
         raise ForbiddenException("access_policy_unavailable")
     UUID(observed[1])
     return observed[0], bool(observed[2] or observed[3])
+
+
+@lru_cache(maxsize=1)
+def _password_effect():
+    """Only the parameterized SQL shape is reusable, never a row or decision."""
+    from app.models.installation_license import InstallationLicense
+    from app.models.session_policy import FamilyAssurance, SessionPolicy
+
+    return (
+        select(
+            RefreshTokenFamily,
+            select(InstallationLicense.deployment_id)
+            .where(InstallationLicense.id == 1)
+            .scalar_subquery(),
+            select(FamilyAssurance.family_id)
+            .where(FamilyAssurance.family_id == bindparam("fid"))
+            .exists(),
+            select(SessionPolicy.id)
+            .where(SessionPolicy.phase.in_(("scheduled", "enforced")))
+            .exists(),
+        )
+        .where(
+            RefreshTokenFamily.family_id == bindparam("fid"),
+            RefreshTokenFamily.user_id == bindparam("uid"),
+            RefreshTokenFamily.revoked.is_(False),
+        )
+        .with_for_update(of=RefreshTokenFamily)
+        .execution_options(populate_existing=True)
+    )
+
+
+def require_effect_subject(
+    user: User, binding: SessionBinding, *, managed_only: bool
+) -> None:
+    mode = legacy_subject(user).mode
+    if (
+        user.id != binding.user_id
+        or not user.is_active
+        or user.access_version != binding.version
+        or binding.expires <= datetime.now(timezone.utc).timestamp()
+        or (mode is AccessMode.MANAGED and user.role == UserRole.admin)
+        or (mode is not AccessMode.MANAGED and (managed_only or mode is not AccessMode.LEGACY))):
+        raise ForbiddenException("access_session_inactive")

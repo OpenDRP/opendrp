@@ -206,7 +206,7 @@ async def rights(g, user, manual_only=False, *, incident=None, actions=None):
     return dict(by)
 
 
-async def open_gate(db, b, rt, *, control=False, safety=False, read=False, load_teams=True, incident=None, actions=None):
+async def open_gate(db, b, rt, *, control=False, safety=False, read=False, load_teams=True, incident=None, actions=None, customer=False):
     if control:
         await lock_active_admin_set(db)
     elif db.get_bind().dialect.name == "postgresql":
@@ -227,7 +227,7 @@ async def open_gate(db, b, rt, *, control=False, safety=False, read=False, load_
     )
     require(policy and policy.protected_enrollment, 403)
     user = await db.get(User, b.user_id, with_for_update=True, populate_existing=True)
-    require(user, 403)
+    require(user and (not user.cx_only or (customer and actions == () and not control)), 403)
     await validate_family(db, user, b)
     if control:
         require(b.method == "password", 403)

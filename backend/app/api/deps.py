@@ -304,29 +304,57 @@ async def get_current_user(
         from app.services.family_assurance import lock_policy_read, runtime_decision
 
         await lock_policy_read(db)
-        await db.refresh(user, with_for_update={"read": True})
-        if not user.is_active:
-            raise UnauthorizedException("User is inactive")
-        try:
-            family_id = uuid.UUID(str(payload.get("family_id")))
-        except (ValueError, TypeError):
-            family_id = None
-        current_family = None
-        if hasattr(request.app.state, "mssp"):
-            # A local recovery admin may have no policy floor. After
-            # quarantine the JWT alone must not reopen an old human family.
+        # Reload both rows under the same policy fence before deciding.
+        if (
+            user.cx_only
+            and method == "password"
+            and hasattr(request.app.state, "mssp")
+            and getattr(request.state, "access_session", None) is not None
+        ):
             from app.models.token import RefreshTokenFamily
 
-            if family_id is None:
+            family_id = request.state.access_session.family_id
+            pair = (
+                await db.execute(
+                    select(User, RefreshTokenFamily)
+                    .join(RefreshTokenFamily, RefreshTokenFamily.user_id == User.id)
+                    .where(
+                        User.id == user_id, RefreshTokenFamily.family_id == family_id
+                    )
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).one_or_none()
+            if not pair or not pair[0].is_active or pair[1].revoked:
                 raise UnauthorizedException("Sign-in required")
-            current_family = await db.scalar(
-                select(RefreshTokenFamily).where(
-                    RefreshTokenFamily.user_id == user.id,
-                    RefreshTokenFamily.family_id == family_id,
-                ).with_for_update().execution_options(populate_existing=True)
-            )
-            if current_family is None or current_family.revoked:
-                raise UnauthorizedException("Sign-in required")
+            user, current_family = pair
+        else:
+            await db.refresh(user, with_for_update={"read": True})
+            if not user.is_active:
+                raise UnauthorizedException("User is inactive")
+            try:
+                family_id = uuid.UUID(str(payload.get("family_id")))
+            except (ValueError, TypeError):
+                family_id = None
+            current_family = None
+            if hasattr(request.app.state, "mssp"):
+                # A local recovery admin may have no policy floor. After
+                # quarantine the JWT alone must not reopen an old human family.
+                from app.models.token import RefreshTokenFamily
+
+                if family_id is None:
+                    raise UnauthorizedException("Sign-in required")
+                current_family = await db.scalar(
+                    select(RefreshTokenFamily)
+                    .where(
+                        RefreshTokenFamily.user_id == user.id,
+                        RefreshTokenFamily.family_id == family_id,
+                    )
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if current_family is None or current_family.revoked:
+                    raise UnauthorizedException("Sign-in required")
         assurance_result = await runtime_decision(
             db, user, family_id, method, datetime.now(timezone.utc), record_terminal=True,
             locked_family=current_family,
@@ -373,7 +401,7 @@ async def get_current_user(
             require_classified(assurance, request.method, route)
             if assurance is not None and assurance.floor and request.state.access_session is None:
                 raise ForbiddenException("access_session_inactive")
-    if user.mf_only:
+    if user.mf_only or user.cx_only:
         endpoint = request.scope.get("endpoint")
         personal = (request.method, request.url.path) in {
             ("GET", "/api/v1/auth/me"), ("GET", "/api/v1/auth/mfa"),
@@ -385,8 +413,9 @@ async def get_current_user(
             ("POST", "/api/v1/access/reauth/oidc/enroll"),
         }
         if (request.method, request.url.path) == ("GET", "/api/v1/access/me"):
-            personal = hasattr(request.app.state, "mssp")
-        if not personal and endpoint not in getattr(request.app.state, "mssp_endpoints", ()):
+            personal = not user.cx_only and hasattr(request.app.state, "mssp")
+        allowed = getattr(request.app.state, "customer_endpoints" if user.cx_only else "mssp_endpoints", ())
+        if not personal and endpoint not in allowed:
             await _refuse_role(request, db, user, required="restricted", detail="restricted_identity")
     await _enforce_request_rate_limit(request, user, db)
     await _enforce_credential_onboarding(request, user, db)

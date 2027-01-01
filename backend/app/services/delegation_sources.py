@@ -31,7 +31,7 @@ def active(at):
 
 
 def ready(user, *, projection=False):
-    return (user and (projection or not getattr(user, "mf_only", False)) and user.access_mode == "managed" and user.role != "admin" and user.is_active
+    return (user and (projection or not (getattr(user, "mf_only", False) or getattr(user, "cx_only", False))) and user.access_mode == "managed" and user.role != "admin" and user.is_active
             and not user.must_change_password and not user.must_enrol_mfa
             and not mfa_required_by_policy(user.role, user.totp_enabled_at))
 

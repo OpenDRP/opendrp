@@ -24,7 +24,24 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 OLD = "0001_initial_schema"
-NEW = "0014_mssp_foundation"
+NEW = "0015_customer_experience"
+CX_TABLES = {
+    "cx_state",
+    "cx_period",
+    "cx_mandate",
+    "cx_package",
+    "cx_theme",
+    "cx_member",
+    "cx_publication",
+    "cx_recipient",
+    "cx_ticket",
+    "cx_event",
+    "cx_goal",
+    "cx_command",
+    "cx_intent",
+    "cx_inbox",
+    "cx_checkpoint",
+}
 MF_TABLES = {
     "mf_runtime",
     "mf_customer",
@@ -437,7 +454,7 @@ def snapshot(cid, full=False):
     for table in tables:
         # New installation state has no counterpart in 0.10.0. Include every
         # new table and column in the exact restoration check (full=True).
-        if not full and table in ({"installation_license", "report_branding_profile", "report_branding_versions"} | EAM_TABLES | EAC_TABLES | EO_TABLES | MF_TABLES):
+        if not full and table in ({"installation_license", "report_branding_profile", "report_branding_versions"} | EAM_TABLES | EAC_TABLES | EO_TABLES | MF_TABLES | CX_TABLES):
             continue
         require(re.fullmatch("[a-z_]+", table), "Unknown table name")
         omit = [] if full else DIFF.get(table, [])
@@ -609,7 +626,8 @@ def verify_closed(cid):
         and sql(cid, "select count(*) from users where access_mode <> 'legacy' or access_version <> 1 or local_recovery_ready") == "0",
         "Expected disabled access management with legacy accounts",
     )
-    for table in sorted(MF_TABLES):
+    require(sql(cid, "select count(*) from users where cx_only") == "0", "Unexpected customer profile")
+    for table in sorted(MF_TABLES | CX_TABLES):
         require(sql(cid, f"select count(*) from {table}") == "0", "Unexpected MSSP data")
     for table in sorted(EO_TABLES):
         require(sql(cid, f"select count(*) from {table}") == "0", "Unexpected operations data")

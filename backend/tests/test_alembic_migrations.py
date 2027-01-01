@@ -1028,11 +1028,11 @@ async def test_access_migration_legacy_data_and_pristine_roundtrip(monkeypatch):
         await asyncio.to_thread(_run_migration, "upgrade", "head")
         async with engine.connect() as conn:
             after = (await conn.execute(text(
-                "SELECT to_jsonb(u)-'access_mode'-'access_version'-'local_recovery_ready'-'mf_only', "
-                "access_mode,access_version,local_recovery_ready,mf_only FROM users u WHERE id=ANY(:ids) ORDER BY id"
+                "SELECT to_jsonb(u)-'access_mode'-'access_version'-'local_recovery_ready'-'mf_only'-'cx_only', "
+                "access_mode,access_version,local_recovery_ready,mf_only,cx_only FROM users u WHERE id=ANY(:ids) ORDER BY id"
             ), {"ids": ids})).all()
             assert [row[0] for row in after] == before
-            assert all(tuple(row[1:]) == ("legacy", 1, False, False) for row in after)
+            assert all(tuple(row[1:]) == ("legacy", 1, False, False, False) for row in after)
             assert tuple((await conn.execute(text(
                 "SELECT id,revision,protected_enrollment FROM eam_policy"
             ))).one()) == (1, 1, False)
@@ -1387,6 +1387,12 @@ async def test_operations_interruption_retry_and_nonempty_guard(monkeypatch):
     finally:
         await engine.dispose()
 
+_CUSTOMER_TABLES = {"cx_" + name for name in (
+    "state", "period", "mandate", "package", "theme", "member", "publication",
+    "recipient", "ticket", "event", "goal", "command", "intent", "inbox", "checkpoint",
+)}
+
+
 async def test_mssp_interruption_retry_and_nonempty_guard(monkeypatch):
     """Failure after DDL must leave the EO database and its history intact."""
     from alembic.operations import Operations
@@ -1398,7 +1404,7 @@ async def test_mssp_interruption_retry_and_nonempty_guard(monkeypatch):
     names = {"mf_" + name for name in (
         "runtime", "customer", "link", "peer", "offer", "slot", "assignment", "actor",
         "request", "decision", "grant", "meeting", "command", "outbox", "inbox", "checkpoint",
-    )}
+    )} | _CUSTOMER_TABLES
     permit, employee = uuid4(), uuid4()
     try:
         await asyncio.to_thread(_run_migration, "upgrade", "head")
@@ -1448,6 +1454,59 @@ async def test_mssp_interruption_retry_and_nonempty_guard(monkeypatch):
         async with engine.begin() as conn:
             assert await conn.scalar(text("SELECT revoked FROM ops_access WHERE id=:id"), {"id": permit})
             await conn.execute(text("DELETE FROM ops_access WHERE id=:id"), {"id": permit})
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+    finally:
+        await engine.dispose()
+
+
+async def test_customer_interruption_upgrade_and_guard(monkeypatch):
+    """An interrupted workspace install cannot convert existing identities."""
+    from alembic.operations import Operations
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "DATABASE_URL", _DATABASE_URL)
+    engine = create_async_engine(_DATABASE_URL, poolclass=NullPool)
+    parent = "0014_mssp_foundation"
+    try:
+        await asyncio.to_thread(_run_migration, "upgrade", "head")
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        before = await _table_names(engine)
+        assert not before & _CUSTOMER_TABLES
+        original = Operations.create_table
+
+        def interrupted(operations, name, *args, **kwargs):
+            table = original(operations, name, *args, **kwargs)
+            if name == "cx_ticket":
+                raise RuntimeError("synthetic customer interruption")
+            return table
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Operations, "create_table", interrupted)
+            with pytest.raises(RuntimeError, match="synthetic customer interruption"):
+                await asyncio.to_thread(_run_migration, "upgrade", "head")
+        assert await _table_names(engine) == before
+        async with engine.begin() as conn:
+            assert not await conn.scalar(text("""
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema=current_schema() AND table_name='users' AND column_name='cx_only'
+            """))
+        for _ in range(2):
+            await asyncio.to_thread(_run_migration, "upgrade", "head")
+            assert await _table_names(engine) == before | _CUSTOMER_TABLES
+        async with engine.begin() as conn:
+            assert not await conn.scalar(text("SELECT 1 FROM users WHERE cx_only"))
+            await conn.execute(text("""
+                INSERT INTO cx_state(singleton,installation,incarnation,epoch,revision,frozen,journal_high)
+                VALUES (1,:id,:inc,1,1,true,7)
+            """), {"id": uuid4(), "inc": uuid4()})
+        with pytest.raises(RuntimeError, match="retained history"):
+            await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before | _CUSTOMER_TABLES
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT journal_high FROM cx_state WHERE singleton=1 AND frozen")) == 7
+            await conn.execute(text("DELETE FROM cx_state WHERE singleton=1"))
+        await asyncio.to_thread(_run_migration, "downgrade", parent)
+        assert await _table_names(engine) == before
         await asyncio.to_thread(_run_migration, "upgrade", "head")
     finally:
         await engine.dispose()

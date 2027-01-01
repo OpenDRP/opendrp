@@ -6,7 +6,7 @@ does not issue credentials, trust client assertions, or authorize data access.
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, bindparam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLogger
@@ -14,7 +14,7 @@ from app.core.exceptions import ForbiddenException
 from app.core.session_policy import Decision, Evidence, Factor, Limits, SessionStatus, decide_session, utc
 from app.licensing.service import LicenseService
 from app.models.installation_license import InstallationLicense
-from app.models.session_policy import FamilyAssurance, ProviderAssuranceProfile
+from app.models.session_policy import FamilyAssurance, SessionPolicy, ProviderAssuranceProfile
 from app.models.token import RefreshTokenFamily
 from app.models.user import User
 from app.services.session_policies import applicable_limits
@@ -102,9 +102,27 @@ async def stage_new_family(
     return row
 
 
+_CUSTOMER_ASSURANCE = (
+    select(
+        FamilyAssurance,
+        select(SessionPolicy.id)
+        .where(SessionPolicy.phase.in_(("scheduled", "enforced")))
+        .exists(),
+    )
+    .where(FamilyAssurance.family_id == bindparam("fid"))
+    .with_for_update(of=FamilyAssurance)
+    .execution_options(populate_existing=True)
+)
+
+
 async def decide_family(
-    db: AsyncSession, *, user: User, family_id: UUID, installation_id: UUID,
-    at: datetime, operation: str | frozenset[str] | None = None,
+    db: AsyncSession,
+    *,
+    user: User,
+    family_id: UUID,
+    installation_id: UUID,
+    at: datetime,
+    operation: str | frozenset[str] | None = None,
     locked_family: RefreshTokenFamily | None = None,
     license_service: LicenseService | None = None,
     locked_license: InstallationLicense | None = None,
@@ -114,10 +132,31 @@ async def decide_family(
     A pre-migration family in a new policy scope has unknown authentication
     evidence. Never derive it from token issue time or the user's enrolment flag.
     """
-    family = locked_family if locked_family is not None else await _family(db, user, family_id)
-    if family is not None and (family.user_id != user.id or family.family_id != family_id):
+    family = (
+        locked_family
+        if locked_family is not None
+        else await _family(db, user, family_id)
+    )
+    if family is not None and (
+        family.user_id != user.id or family.family_id != family_id
+    ):
         raise ValueError("session_family_mismatch")
-    row = await db.get(FamilyAssurance, family_id, populate_existing=True, with_for_update=True)
+    # Re-read both facts under the policy and account locks. A single
+    # scheduled rule anywhere, or a retained floor, requires full evaluation.
+    if getattr(user, "cx_only", False):
+        observed = (
+            await db.execute(_CUSTOMER_ASSURANCE, dict(fid=family_id))
+        ).one_or_none()
+        row, possible = observed if observed else (None, True)
+        if (
+            row
+            and not possible
+            and not row.floor
+            and row.installation_id == installation_id
+        ):
+            return None
+    else:
+        row = await db.get(FamilyAssurance, family_id, populate_existing=True, with_for_update=True)
     if row is not None and row.installation_id != installation_id:
         raise ValueError("session_installation_mismatch")
     previous = decode_limits(row.floor) if row is not None and row.floor else None

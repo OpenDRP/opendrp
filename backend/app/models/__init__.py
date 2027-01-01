@@ -1,4 +1,4 @@
-from app.models import scim, evidence, operations, mssp
+from app.models import scim, evidence, operations, mssp, customer
 from app.models.access import (
     AccessPolicy,
     AccessRole,
@@ -47,6 +47,7 @@ __all__ = [
     "evidence",
     "operations",
     "mssp",
+    "customer",
     "AccessPolicy",
     "AccessRole",
     "AccessUserGroup",

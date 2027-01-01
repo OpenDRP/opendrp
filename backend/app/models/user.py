@@ -35,6 +35,7 @@ class User(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("access_mode IN ('legacy', 'managed')", name="ck_users_access_mode"),
+        CheckConstraint("NOT cx_only OR (access_mode='managed' AND role='viewer' AND NOT local_recovery_ready AND NOT mf_only)", name="ck_cx_managed"),
         CheckConstraint("NOT mf_only OR (access_mode='managed' AND role='viewer' AND NOT local_recovery_ready)", name="ck_mf_managed"),
         CheckConstraint("access_version >= 1", name="ck_users_access_version"),
     )
@@ -48,6 +49,7 @@ class User(Base, UUIDMixin, TimestampMixin):
         default=UserRole.viewer,
         nullable=False,
     )
+    cx_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     mf_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     access_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="legacy", server_default="legacy")
     access_version: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1, server_default="1")

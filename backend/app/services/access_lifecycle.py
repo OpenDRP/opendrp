@@ -160,7 +160,7 @@ async def _transaction(
         revision = policy.revision
         user = await db.get(User, binding.user_id, populate_existing=True, with_for_update={"read": True})
         if (
-            settings.DEMO_MODE or user is None or user.must_change_password or user.must_enrol_mfa
+            settings.DEMO_MODE or user is None or user.cx_only or user.must_change_password or user.must_enrol_mfa
             or mfa_required_by_policy(user.role, user.totp_enabled_at)
         ):
             raise ForbiddenException("access_session_inactive")
