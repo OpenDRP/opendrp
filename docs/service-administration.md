@@ -50,3 +50,5 @@ link, host incarnation and certificate. The recovery administrator confirms
 and the independent record to \`handover\`. Stop old agents before switching.
 Check the old host and operator are rejected and start pairing from scratch.
 A missing or changing record must leave the old service closed.
+
+For an attached customer installation, follow the [customer workspace](customer-workspace.md) isolation and recovery steps as well.

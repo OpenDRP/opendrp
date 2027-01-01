@@ -148,7 +148,19 @@ function AccessShell() {
   return <AppLayout key={JSON.stringify([user?.id, user?.role, sessionVersion])} />;
 }
 
-export default function App({ accessClient, confirmation }: {accessClient?: AccessClient; confirmation?: React.ReactNode} = {}) {
+export default function App({ accessClient, confirmation, customer }: {accessClient?: AccessClient; confirmation?: React.ReactNode; customer?: React.ReactNode} = {}) {
+  if (customer) return <>
+    <UnauthorizedRedirect />
+    <OnboardingRedirect />
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+      <Route path="/logout" element={<LogoutHandler />} />
+      <Route path="/onboarding" element={<RequireAuth><OnboardingPage /></RequireAuth>} />
+      <Route path="/customer" element={<RequireAuth>{customer}</RequireAuth>} />
+      <Route path="*" element={<Navigate to="/customer" replace />} />
+    </Routes>
+  </>;
   return <AccessProvider client={accessClient}>{confirmation}<AppRoutes /></AccessProvider>;
 }
 

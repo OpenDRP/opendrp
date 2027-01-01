@@ -271,6 +271,7 @@ async def human(db, b, host, *, admin=False, safety=False, expansion=False):
         load_teams=False,
         actions=(),
     )
+    require(not g.actor.cx_only, 403)
     a = await mfa(db, b, host)
     if a.valid_until:
         g.deadlines.add(utc(a.valid_until))
@@ -300,7 +301,7 @@ async def assignment(db, link, person, permission):
         row
         and utc(row.starts) <= now() < utc(row.ends)
         and person.is_active
-        and not person.mf_only,
+        and not person.mf_only and not person.cx_only,
         403,
     )
     from app.models.access import AccessUserGroupMember, AccessUserGroup

@@ -22,6 +22,7 @@ AUDIT_FEATURES: Mapping[str, Edition] = {
 }
 MF_FEATURES: Mapping[str, Edition] = {
     "mssp.registry": "mssp", "mssp.service_access": "mssp",
+    "mssp.customer_portal": "mssp",
 }
 FEATURES: Mapping[str, Edition] = {
     **AUDIT_FEATURES,

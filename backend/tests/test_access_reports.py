@@ -581,3 +581,32 @@ async def test_report_worker_is_bound_to_consumed_confirmation(archive, expired)
                                              download_confirmation_target(rid), "TestPass123!",
                                              totp.code_at(secret, max(initial_step + 1, totp.current_step())))
         assert (await a.svc.download(binding, rid, receipt_token=token)).startswith(b"%PDF-")
+
+
+async def test_restricted_index_rechecks_each_proof_and_shared_source(archive):
+    from app.core.access import AccessContext
+    from app.models.asset import Asset
+
+    a = archive
+    first = await complete(a)
+    second = await complete(a, a.request.model_copy(update={"template": "executive_v1"}))
+    proof = await a.db.get(AccessReportProof, first)
+    context = AccessContext(proof.installation_id, proof.policy_revision, True)
+    both = {first, second}
+
+    async def visible(uid):
+        return await a.svc._page_proofs(both, uid, context)
+
+    shown = await visible(a.actor.user_id)
+    assert set(shown) == both
+    assert shown[first][1] == proof.artifact_sha256
+    assert not await visible(a.admin.user_id)
+    assert not await a.svc._page_proofs(both, a.actor.user_id, AccessContext(uuid4(), proof.policy_revision, True))
+    file = await a.db.get(AccessReportFile, first)
+    file.payload = b"%PDF-altered"
+    await a.db.commit()
+    assert set(await visible(a.actor.user_id)) == {second}
+    asset = await a.db.get(Asset, a.world.ids[N])
+    asset.updated_at += timedelta(seconds=10)
+    await a.db.commit()
+    assert not await visible(a.actor.user_id)

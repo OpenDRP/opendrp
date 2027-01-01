@@ -124,6 +124,26 @@ def _brand_hash(value: ExecutivePresentation | None) -> str | None:
     return data.digest(asdict(value)) if value else None
 
 
+def _matches(
+    p: AccessReportProof, r: Report, m: _Manifest, profile: ExecutivePresentation | None,
+    seal: str, phase: str, digest: str,
+) -> bool:
+    """The page and the single-file loader use the same proof and metadata rules."""
+    return (
+        p.format_version == 1 and p.action == Action.REPORTS_GENERATE.value
+        and seal == _seal(p, phase) and m.report == r.id == p.report_id
+        and p.installation_id == m.installation and m.revision == p.policy_revision
+        and p.actor_id == m.binding.user_id == r.created_by
+        and p.asset_group_id == m.request.group and m.request.sensitive == p.sensitive
+        and r.status == "restricted" and not r.file_path and r.template == m.request.template
+        and (profile is not None) == (r.template == "executive_v1")
+        and m.branding == _brand_hash(profile)
+        and r.sections == (list(EXECUTIVE_SECTIONS) if profile else None)
+        and set(m.sources) == set(data.SECTIONS) and bool(m.assets)
+        and digest == p.artifact_sha256
+    )
+
+
 def _session(binding: SessionBinding) -> bool:
     return (isinstance(binding, SessionBinding) and binding.method in ("password", "oidc")
             and binding.expires > datetime.now(timezone.utc).timestamp())
@@ -312,6 +332,93 @@ class Archive:
                 await self.brand.require_feature()
         return rid
 
+    async def _page_proofs(
+        self, report_ids: set[UUID], uid: UUID, context: AccessContext
+    ) -> dict[UUID, tuple[_Manifest, str]]:
+        """Verify ready, non-sensitive index entries without releasing PDF bytes."""
+        if not report_ids:
+            return {}
+        db = self.db
+        pg = db.get_bind().dialect.name == "postgresql"
+        scope = decide_scoped(
+            Subject(uid, SubjectKind.HUMAN, AccessMode.MANAGED, installation_id=context.installation_id),
+            context, Action.REPORTS_READ, await _grants(db, uid, context),
+        )
+        if not scope.allowed or not scope.data_filter:
+            return {}
+        f = AccessReportFile
+        p = AccessReportProof
+        brand = ReportBrandingVersion
+        # On PostgreSQL check the payload in the locked query. A page must not
+        # materialize 50 potentially large files just to display their dates.
+        payload = f.payload
+        digest = func.sha256(payload) if pg else payload
+        prefix = func.substr(payload, 1, 5)
+        stmt = (
+            select(p, Report, brand, f.seal, digest, prefix)
+            .select_from(p).join(f, f.report_id == p.report_id)
+            .join(Report, Report.id == p.report_id)
+            .outerjoin(brand, brand.version == Report.branding_version)
+            .where(p.report_id.in_(report_ids), f.phase == "ready",
+                   p.installation_id == context.installation_id, p.sensitive.is_(False))
+            .order_by(p.report_id)
+            .execution_options(populate_existing=True)
+            .with_for_update(of=f, read=True)
+        )
+        items = (await db.execute(stmt)).tuples().all()
+        if not items:
+            return {}
+        assets: dict[UUID, set[UUID]] = {}
+        audience: dict[UUID, set[UUID]] = {}
+        areas: dict[UUID, set[UUID]] = {}
+        for rid, aid in await db.execute(select(
+            AccessReportAsset.report_id, AccessReportAsset.asset_id
+        ).where(AccessReportAsset.report_id.in_(report_ids))):
+            assets.setdefault(rid, set()).add(aid)
+        for rid, person in await db.execute(select(
+            AccessReportRecipient.report_id, AccessReportRecipient.user_id
+        ).where(AccessReportRecipient.report_id.in_(report_ids))):
+            audience.setdefault(rid, set()).add(person)
+        for gid, aid in await db.execute(select(
+            AccessAssetGroupMember.group_id, AccessAssetGroupMember.asset_id
+        ).join(AccessAssetGroup, AccessAssetGroup.id == AccessAssetGroupMember.group_id).where(
+            AccessAssetGroup.id.in_({item[0].asset_group_id for item in items}),
+            AccessAssetGroup.is_active.is_(True)
+        )):
+            areas.setdefault(gid, set()).add(aid)
+        artifacts: dict[UUID, str] = {}
+        candidates: dict[UUID, _Manifest] = {}
+        for proof, report, profile, seal, value, header in items:
+            if not value or bytes(header) != b"%PDF-":
+                continue
+            try:
+                presentation = (
+                    ExecutivePresentation(tuple(EXECUTIVE_SECTIONS), profile.version, profile.display_name,
+                                          profile.accent_color, profile.logo_png)
+                    if profile else None
+                )
+                m = _Manifest.model_validate(proof.source_manifest)
+                if not (
+                    m.report == proof.report_id == report.id
+                    and m.installation == context.installation_id
+                    and not m.request.sensitive and uid in m.request.recipients
+                    and m.request.recipients == audience.get(m.report)
+                    and m.assets == assets.get(m.report)
+                    and m.assets <= areas.get(m.request.group, set())
+                    and scope.data_filter.permits(m.assets)
+                    and (report.branding_version is None) == (profile is None)
+                    and _matches(proof, report, m, presentation, seal, "ready",
+                                 bytes(value).hex() if pg else sha256(value).hexdigest())
+                ):
+                    continue
+                candidates[m.report] = m
+                artifacts[m.report] = proof.artifact_sha256
+            except (ValueError, TypeError, KeyError):
+                continue
+        valid = await data.verified_indexes(db, {rid: (item.assets, item.sources)
+                                                for rid, item in candidates.items()})
+        return {rid: (candidates[rid], artifacts[rid]) for rid in valid}
+
     async def _load(self, rid: UUID, *, write: bool = False) -> _Stored:
         db = self.db
         f = await db.get(AccessReportFile, rid, populate_existing=True, with_for_update={"read": not write})
@@ -323,21 +430,12 @@ class Archive:
             m = _Manifest.model_validate(p.source_manifest)
             profile = await self._presentation(r.branding_version)
             _require(
-                p.format_version == 1 and p.action == Action.REPORTS_GENERATE.value
-                and f.seal == _seal(p, f.phase) and m.report == rid
-                and p.installation_id == m.installation and m.revision == p.policy_revision
-                and p.actor_id == m.binding.user_id == r.created_by
-                and p.asset_group_id == m.request.group and m.request.sensitive == p.sensitive
-                and r.status == "restricted" and not r.file_path and r.template == m.request.template
-                and (profile is not None) == (r.template == "executive_v1")
-                and m.branding == _brand_hash(profile)
-                and r.sections == (list(EXECUTIVE_SECTIONS) if profile else None)
-                and set(m.sources) == set(data.SECTIONS) and bool(m.assets)
+                _matches(p, r, m, profile, f.seal, f.phase, sha256(f.payload or b"").hexdigest())
+                and m.report == rid
                 and m.assets == frozenset(await db.scalars(select(AccessReportAsset.asset_id).where(
                     AccessReportAsset.report_id == rid)))
                 and m.request.recipients == frozenset(await db.scalars(select(AccessReportRecipient.user_id).where(
                     AccessReportRecipient.report_id == rid)))
-                and sha256(f.payload or b"").hexdigest() == p.artifact_sha256
                 and ((f.phase == "ready" and bool(f.payload and f.payload.startswith(b"%PDF-")))
                      or (f.phase in ("queued", "cancelled") and f.payload is None))
             )
@@ -426,7 +524,7 @@ class Archive:
                 await db.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": ACTIVE_ADMIN_LOCK_KEY})
             policy = await db.get(AccessPolicy, 1, populate_existing=True)
             user = await db.get(User, binding.user_id, populate_existing=True, with_for_update={"read": True})
-            if not policy or not user or not _active(user) or user.access_version != binding.version:
+            if not policy or not user or user.cx_only or not _active(user) or user.access_version != binding.version:
                 raise NotFoundException("access_object_not_found")
             admin = (legacy_subject(user).mode is AccessMode.LEGACY and user.role == UserRole.admin)
             if admin:

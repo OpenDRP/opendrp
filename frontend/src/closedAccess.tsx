@@ -9,4 +9,9 @@ import { LegacyConfirmation } from "./components/Access/LegacyConfirmation";
 import { ServicePanel } from "./components/Access/ServicePanel";
 import { Operations } from "./components/Access/Operations";
 
-if (!relayClosedOidcCallback()) mount(accessHttp, <><LegacyConfirmation /><ServicePanel /><Operations /></>);
+import { CustomerWorkspace } from "./components/Access/CustomerWorkspace";
+
+if (!relayClosedOidcCallback()) {
+  if (import.meta.env.VITE_CUSTOMER_WORKSPACE === "1") mount(undefined, undefined, <CustomerWorkspace />);
+  else mount(accessHttp, <><LegacyConfirmation /><ServicePanel /><Operations /></>);
+}

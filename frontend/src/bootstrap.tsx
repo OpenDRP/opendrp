@@ -13,7 +13,7 @@ import "./index.css";
 
 import type { AccessClient } from "@/types/access";
 
-export function mount(accessClient?: AccessClient, confirmation?: React.ReactNode) {
+export function mount(accessClient?: AccessClient, confirmation?: React.ReactNode, customer?: React.ReactNode) {
   const canonicalOrigin = String(import.meta.env.VITE_CANONICAL_ORIGIN || "");
   const canonicalUrl = canonicalNavigationUrl(window.location, canonicalOrigin);
   if (canonicalUrl) {
@@ -63,7 +63,7 @@ export function mount(accessClient?: AccessClient, confirmation?: React.ReactNod
           <TooltipProvider delayDuration={150}>
             <BrowserRouter>
               <ErrorBoundary>
-                <App accessClient={accessClient} confirmation={confirmation} />
+                <App accessClient={accessClient} confirmation={confirmation} customer={customer} />
                 <Toaster />
               </ErrorBoundary>
             </BrowserRouter>

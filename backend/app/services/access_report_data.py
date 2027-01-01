@@ -31,6 +31,79 @@ def evidence(rows: Rows) -> dict[str, dict[str, str]]:
     return {key: {str(row["id"]): digest(row) for row in items} for key, items in rows.items()}
 
 
+def _source_query(key: str, scope: DataFilter, pg: bool):
+    stmt = projection(key, scope, pg)
+    if key == "breaches":
+        stmt = stmt.add_columns((Breach.source_id == "hibp").label("hibp"))
+    if key == "assets":
+        stmt = stmt.add_columns(Asset.updated_at.label("modified"))
+    return stmt
+
+
+def _item(key: str, row: Any) -> dict[str, Any]:
+    item = _dto(row)
+    if key == "breaches":
+        item["hibp"] = bool(row["hibp"])
+    if key == "assets":
+        item["modified"] = row["modified"]
+    return item
+
+
+async def verified_indexes(
+    db: AsyncSession, candidates: dict[UUID, tuple[frozenset[UUID], dict[str, dict[str, str]]]]
+) -> set[UUID]:
+    """Validate exactly the source rows named in each non-sensitive manifest.
+
+    Keep scopes disjoint even when two reports cover intersecting asset sets.
+    Matching snapshots share a statement, never a decision about a recipient.
+    """
+    from sqlalchemy import literal, union_all
+
+    pg = db.get_bind().dialect.name == "postgresql"
+    scopes: dict[frozenset[UUID], list[UUID]] = {}
+    for rid, (assets, declared) in candidates.items():
+        if (not assets or set(declared) != set(SECTIONS)
+                or sum(map(len, declared.values())) > MAX_RENDERED_REPORT_ROWS
+                or any(len(rows) > settings.REPORT_MAX_ROWS for rows in declared.values())):
+            continue
+        try:
+            if any(str(UUID(value)) != value for rows in declared.values() for value in rows):
+                continue
+        except ValueError:
+            continue
+        scopes.setdefault(assets, []).append(rid)
+    groups = list(scopes.items())
+    valid = {rid for _, ids in groups for rid in ids}
+    for key in SECTIONS:
+        queries = []
+        for number, (assets, ids) in enumerate(groups):
+            targets = {UUID(r) for rid in ids if rid in valid for r in candidates[rid][1][key]}
+            if not targets:
+                continue
+            stmt = _source_query(key, DataFilter(assets, frozenset()), pg)
+            queries.append(stmt.add_columns(literal(number).label("cx_scope")).where(
+                MODELS[key].id.in_(targets)
+            ))
+        if not queries:
+            continue
+        actual: dict[int, dict[str, str]] = {}
+        seen: set[tuple[int, str]] = set()
+        for row in (await db.execute(union_all(*queries))).mappings():
+            index = row["cx_scope"]
+            item = _item(key, row)
+            source = str(item["id"])
+            by_scope = actual.setdefault(index, {})
+            by_scope[source] = "" if (index, source) in seen else digest(item)
+            seen.add((index, source))
+        for number, (_, ids) in enumerate(groups):
+            facts = actual.get(number, {})
+            for rid in ids:
+                if any(not expected or facts.get(source) != expected
+                       for source, expected in candidates[rid][1][key].items()):
+                    valid.discard(rid)
+    return valid
+
+
 async def snapshot(
     db: AsyncSession, assets: frozenset[UUID], sensitive: bool,
     sources: dict[str, dict[str, str]] | None = None,
@@ -47,23 +120,14 @@ async def snapshot(
     for key in SECTIONS:
         limit = min(settings.REPORT_MAX_ROWS, remaining)
         model = MODELS[key]
-        stmt = projection(key, scope, pg)
-        if key == "breaches":
-            stmt = stmt.add_columns((Breach.source_id == "hibp").label("hibp"))
-        if key == "assets":
-            stmt = stmt.add_columns(Asset.updated_at.label("modified"))
+        stmt = _source_query(key, scope, pg)
         if sources is not None:
             stmt = stmt.where(model.id.in_([UUID(item) for item in sources[key]]))
         # Do not silently turn a truncated sample into executive totals.
         result = await db.execute(stmt.order_by(model.id).limit(limit + 1))
         items = []
         for row in result.mappings():
-            item = _dto(row)
-            if key == "breaches":
-                item["hibp"] = bool(row["hibp"])
-            if key == "assets":
-                item["modified"] = row["modified"]
-            items.append(item)
+            items.append(_item(key, row))
         if len(items) > limit:
             raise ValueError("restricted_report_too_large")
         remaining -= len(items)

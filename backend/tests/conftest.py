@@ -129,6 +129,9 @@ def _enable_sqlite_foreign_keys(engine) -> None:
     why the difference only showed up in the SQLite run.
     """
 
+    if engine.dialect.name != "sqlite":
+        return
+
     @event.listens_for(engine.sync_engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, connection_record):
         try:

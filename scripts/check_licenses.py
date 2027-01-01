@@ -54,6 +54,7 @@ REQUIRED = {
         "backend/alembic/versions/0012_audit_evidence.py",
         "backend/alembic/versions/0013_operations.py",
         "backend/alembic/versions/0014_mssp_foundation.py",
+        "backend/alembic/versions/0015_customer_experience.py",
     },
     "contributor-covenant": {"CODE_OF_CONDUCT.md"},
 }

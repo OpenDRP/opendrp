@@ -87,6 +87,7 @@ Retain the MIT notice for the template and any retained scaffolding. The migrati
 - `backend/alembic/versions/0012_audit_evidence.py`
 - `backend/alembic/versions/0013_operations.py`
 - `backend/alembic/versions/0014_mssp_foundation.py`
+- `backend/alembic/versions/0015_customer_experience.py`
 
 ## Contributor Covenant 2.1
 

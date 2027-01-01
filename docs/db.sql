@@ -1,6 +1,6 @@
 -- OpenDRP PostgreSQL reference schema
 --
--- Schema baseline 0001_initial_schema through head 0014_mssp_foundation.
+-- Schema baseline 0001_initial_schema through head 0015_customer_experience.
 -- The Alembic chain includes delegated access, review history, restricted
 -- reports, identity and sessions, monitored assets,
 -- phishing, breaches and the incident catalogue, the module and connector registries, jobs, connector
@@ -533,6 +533,8 @@ CREATE TABLE system_settings (
 );
 
 CREATE TABLE users (
+    cx_only boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_cx_managed CHECK (NOT cx_only OR (access_mode='managed' AND role='viewer' AND NOT local_recovery_ready AND NOT mf_only)),
     mf_only boolean DEFAULT false NOT NULL,
     CONSTRAINT ck_mf_managed CHECK (NOT mf_only OR (access_mode='managed' AND role='viewer' AND NOT local_recovery_ready)),
     id uuid DEFAULT uuid_generate_v4() NOT NULL,
@@ -2745,3 +2747,304 @@ CREATE TABLE mf_meeting (
 
 ALTER TABLE ONLY mf_meeting
     ADD CONSTRAINT mf_meeting_pkey PRIMARY KEY (id);
+
+-- Customer experience (0015_customer_experience)
+CREATE TABLE cx_state (
+    singleton SERIAL NOT NULL,
+    installation UUID NOT NULL,
+    incarnation UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    frozen BOOLEAN NOT NULL,
+    journal_high BIGINT NOT NULL,
+    CONSTRAINT ck_cx_state CHECK (singleton=1 AND epoch>0 AND revision>0 AND journal_high>=0)
+);
+ALTER TABLE ONLY cx_state
+    ADD CONSTRAINT cx_state_pkey PRIMARY KEY (singleton);
+CREATE TABLE cx_command (
+    id UUID NOT NULL,
+    generation UUID NOT NULL,
+    actor UUID NOT NULL,
+    family UUID NOT NULL,
+    key UUID NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    action VARCHAR(32) NOT NULL,
+    version BIGINT NOT NULL,
+    result_ref UUID,
+    audit_ref UUID NOT NULL,
+    expires TIMESTAMP WITH TIME ZONE NOT NULL,
+    applied TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT ck_cx_command CHECK (version>=0),
+    UNIQUE (actor, generation, key),
+    FOREIGN KEY(actor) REFERENCES users (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_command
+    ADD CONSTRAINT cx_command_pkey PRIMARY KEY (id);
+CREATE TABLE cx_period (
+    id UUID NOT NULL,
+    link_id UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    started TIMESTAMP WITH TIME ZONE NOT NULL,
+    ended TIMESTAMP WITH TIME ZONE,
+    status VARCHAR(24) NOT NULL,
+    version BIGINT NOT NULL,
+    package_version BIGINT,
+    theme_version BIGINT,
+    contact_code VARCHAR(32),
+    CONSTRAINT ck_cx_period CHECK (epoch>0 AND version>0 AND (ended IS NULL OR ended>=started)),
+    UNIQUE (link_id, epoch),
+    CONSTRAINT ck_cx_period_state CHECK ((status='open' AND ended IS NULL) OR (status='closed' AND ended IS NOT NULL)),
+    FOREIGN KEY(link_id) REFERENCES mf_link (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_period
+    ADD CONSTRAINT cx_period_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX ix_cx_period_status ON cx_period (status) WHERE ended IS NULL;
+CREATE TABLE cx_checkpoint (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    seq BIGINT NOT NULL,
+    inventory_digest VARCHAR(64) NOT NULL,
+    verified_by UUID NOT NULL,
+    witness_ref UUID NOT NULL,
+    result VARCHAR(16) NOT NULL,
+    checked_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_checkpoint CHECK (epoch>0 AND seq>=0),
+    UNIQUE (period, epoch, seq, result),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT,
+    FOREIGN KEY(verified_by) REFERENCES users (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_checkpoint
+    ADD CONSTRAINT cx_checkpoint_pkey PRIMARY KEY (id);
+CREATE TABLE cx_mandate (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    category VARCHAR(20) NOT NULL,
+    evidence_ref UUID NOT NULL,
+    valid_from TIMESTAMP WITH TIME ZONE NOT NULL,
+    valid_until TIMESTAMP WITH TIME ZONE NOT NULL,
+    revoked_at TIMESTAMP WITH TIME ZONE,
+    digest VARCHAR(64) NOT NULL,
+    version BIGINT NOT NULL,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_mandate CHECK (valid_until>valid_from AND version>0),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_mandate
+    ADD CONSTRAINT cx_mandate_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_mandate_period_category_valid_until ON cx_mandate (period, category, valid_until);
+CREATE TABLE cx_member (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    person UUID NOT NULL,
+    employment BIGINT NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    approved_by UUID NOT NULL,
+    starts TIMESTAMP WITH TIME ZONE NOT NULL,
+    ends TIMESTAMP WITH TIME ZONE NOT NULL,
+    revoked TIMESTAMP WITH TIME ZONE,
+    version BIGINT NOT NULL,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_member CHECK (starts<ends AND version>0 AND person<>approved_by AND kind IN ('member','coordinator')),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT,
+    FOREIGN KEY(person) REFERENCES users (id) ON DELETE RESTRICT,
+    FOREIGN KEY(approved_by) REFERENCES users (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_member
+    ADD CONSTRAINT cx_member_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_member_period_kind_revoked ON cx_member (period, kind, revoked);
+CREATE UNIQUE INDEX ix_cx_member_period_person ON cx_member (period, person) WHERE revoked IS NULL;
+CREATE INDEX ix_cx_member_person_period ON cx_member (person, period);
+CREATE TABLE cx_package (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    version BIGINT NOT NULL,
+    code VARCHAR(20) NOT NULL,
+    targets JSON NOT NULL,
+    effective_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    supersedes BIGINT,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_package CHECK (version>0 AND code IN ('monitoring','support')),
+    UNIQUE (period, version),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_package
+    ADD CONSTRAINT cx_package_pkey PRIMARY KEY (id);
+CREATE TABLE cx_publication (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    ref UUID NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    object_ref UUID NOT NULL,
+    source_digest VARCHAR(64) NOT NULL,
+    field_set VARCHAR(24) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    revision BIGINT NOT NULL,
+    expires TIMESTAMP WITH TIME ZONE NOT NULL,
+    mandate UUID NOT NULL,
+    approved_by UUID NOT NULL,
+    approved_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_publication CHECK (revision>0 AND kind IN ('asset','finding','case','report')),
+    UNIQUE (period, ref),
+    FOREIGN KEY(period, mandate) REFERENCES cx_mandate (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT,
+    FOREIGN KEY(approved_by) REFERENCES users (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_publication
+    ADD CONSTRAINT cx_publication_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_publication_period_state_kind_id ON cx_publication (period, state, kind, id);
+CREATE TABLE cx_theme (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    version BIGINT NOT NULL,
+    mandate UUID NOT NULL,
+    client_mandate UUID,
+    safe_name VARCHAR(60) NOT NULL,
+    palette VARCHAR(16) NOT NULL,
+    brand BYTEA,
+    client BYTEA,
+    brand_hash VARCHAR(64),
+    client_hash VARCHAR(64),
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_theme CHECK (version>0),
+    UNIQUE (period, version),
+    FOREIGN KEY(period, mandate) REFERENCES cx_mandate (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, client_mandate) REFERENCES cx_mandate (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_theme
+    ADD CONSTRAINT cx_theme_pkey PRIMARY KEY (id);
+CREATE TABLE cx_recipient (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    publication UUID NOT NULL,
+    member UUID NOT NULL,
+    employment BIGINT NOT NULL,
+    ended TIMESTAMP WITH TIME ZONE,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_recipient CHECK (employment>0),
+    FOREIGN KEY(period, publication) REFERENCES cx_publication (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, member) REFERENCES cx_member (period, id) ON DELETE RESTRICT,
+    UNIQUE (publication, member, employment),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_recipient
+    ADD CONSTRAINT cx_recipient_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_recipient_member_ended_publication ON cx_recipient (member, ended, publication);
+CREATE TABLE cx_ticket (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    ref UUID NOT NULL,
+    author UUID NOT NULL,
+    publication UUID,
+    coordinator UUID,
+    package_version BIGINT NOT NULL,
+    priority VARCHAR(16) NOT NULL,
+    category VARCHAR(20) NOT NULL,
+    state VARCHAR(24) NOT NULL,
+    previous VARCHAR(24),
+    version BIGINT NOT NULL,
+    created TIMESTAMP WITH TIME ZONE NOT NULL,
+    last_seq BIGINT NOT NULL,
+    predecessor UUID,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_ticket CHECK (version>0 AND last_seq>=0),
+    FOREIGN KEY(period, author) REFERENCES cx_member (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, coordinator) REFERENCES cx_member (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, publication) REFERENCES cx_publication (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, predecessor) REFERENCES cx_ticket (period, id) ON DELETE RESTRICT,
+    UNIQUE (period, ref),
+    FOREIGN KEY(period, package_version) REFERENCES cx_package (period, version) ON DELETE RESTRICT,
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_ticket
+    ADD CONSTRAINT cx_ticket_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_ticket_period_author_state_created_id ON cx_ticket (period, author, state, created, id);
+CREATE INDEX ix_cx_ticket_period_coordinator_state_created_id ON cx_ticket (period, coordinator, state, created, id);
+CREATE TABLE cx_event (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    ticket UUID NOT NULL,
+    seq BIGINT NOT NULL,
+    code VARCHAR(32) NOT NULL,
+    reason_code VARCHAR(32) NOT NULL,
+    actor UUID NOT NULL,
+    authority_version BIGINT NOT NULL,
+    recorded_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    attestation_ref UUID,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_event CHECK (seq>0),
+    FOREIGN KEY(period, ticket) REFERENCES cx_ticket (period, id) ON DELETE RESTRICT,
+    UNIQUE (ticket, seq),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT,
+    FOREIGN KEY(actor) REFERENCES users (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_event
+    ADD CONSTRAINT cx_event_pkey PRIMARY KEY (id);
+CREATE TABLE cx_goal (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    ticket UUID NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    target_seconds INTEGER NOT NULL,
+    due TIMESTAMP WITH TIME ZONE NOT NULL,
+    achieved TIMESTAMP WITH TIME ZONE,
+    breached_at TIMESTAMP WITH TIME ZONE,
+    version BIGINT NOT NULL,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_goal CHECK (version>0 AND target_seconds>0 AND kind IN ('reaction','result')),
+    FOREIGN KEY(period, ticket) REFERENCES cx_ticket (period, id) ON DELETE RESTRICT,
+    UNIQUE (ticket, kind),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_goal
+    ADD CONSTRAINT cx_goal_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_goal_due_ticket ON cx_goal (due, ticket) WHERE achieved IS NULL;
+CREATE TABLE cx_intent (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    event_id UUID,
+    goal_id UUID,
+    stage VARCHAR(20) NOT NULL,
+    recipient UUID NOT NULL,
+    epoch BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    available TIMESTAMP WITH TIME ZONE NOT NULL,
+    lease TIMESTAMP WITH TIME ZONE,
+    status VARCHAR(16) NOT NULL,
+    UNIQUE (period, id),
+    CONSTRAINT ck_cx_intent CHECK ((event_id IS NULL) <> (goal_id IS NULL)),
+    FOREIGN KEY(period, event_id) REFERENCES cx_event (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, goal_id) REFERENCES cx_goal (period, id) ON DELETE RESTRICT,
+    FOREIGN KEY(period, recipient) REFERENCES cx_member (period, id) ON DELETE RESTRICT,
+    UNIQUE (event_id, stage, recipient),
+    UNIQUE (goal_id, stage, recipient),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_intent
+    ADD CONSTRAINT cx_intent_pkey PRIMARY KEY (id);
+CREATE INDEX ix_cx_intent_status_available_id ON cx_intent (status, available, id);
+CREATE TABLE cx_inbox (
+    id UUID NOT NULL,
+    period UUID NOT NULL,
+    intent UUID NOT NULL,
+    seen TIMESTAMP WITH TIME ZONE,
+    delivered TIMESTAMP WITH TIME ZONE NOT NULL,
+    UNIQUE (period, id),
+    FOREIGN KEY(period, intent) REFERENCES cx_intent (period, id) ON DELETE RESTRICT,
+    UNIQUE (intent),
+    FOREIGN KEY(period) REFERENCES cx_period (id) ON DELETE RESTRICT
+);
+ALTER TABLE ONLY cx_inbox
+    ADD CONSTRAINT cx_inbox_pkey PRIMARY KEY (id);
+
+CREATE FUNCTION cx_require_profile() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.cx_only IS DISTINCT FROM OLD.cx_only THEN
+  RAISE EXCEPTION 'Immutable customer profile';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER cx_profile BEFORE UPDATE OF cx_only ON users FOR EACH ROW EXECUTE FUNCTION cx_require_profile();

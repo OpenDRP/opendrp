@@ -125,6 +125,26 @@ async def handover(db, current, following, b, witness, receipt):
     )))
     s.fence(following)
     await g.confirm("identity", handover_target(current, following, record, r.revision), receipt)
+    # This host command owns both generation fences. It cannot silently
+    # end a customer period, lift quarantine or establish a new pairing.
+    from app.models import customer as cx
+    from app.services.customer_experience.security import audit as customer_audit
+
+    state = await db.get(cx.State, 1, with_for_update=True, populate_existing=True)
+    if state is not None:
+        require(
+            not state.frozen
+            and state.installation == r.deployment
+            and state.incarnation == r.incarnation
+            and state.epoch == r.epoch
+            and not await db.scalar(select(cx.Period.id).where(cx.Period.ended.is_(None)))
+            and not await db.scalar(select(cx.Member.id).where(cx.Member.revoked.is_(None)))
+        )
+        state.incarnation = following.incarnation
+        state.epoch = following.epoch
+        state.revision += 1
+        state.journal_high += 1
+        await customer_audit(db, "recovery", b.user_id, previous.id, "handover", state.revision)
     await s.close_access(db, previous, "transfer", terminal=True)
     r.provider = following.provider
     r.incarnation = following.incarnation
@@ -180,7 +200,7 @@ async def initialize(db, host):
     await db.commit()
 
 
-async def quarantine(db, host):
+async def quarantine(db, host, *, customer_workspace=None):
     isolated()
     from app.models.access import AccessPolicy
     from app.services.session_recovery import quarantine_restored_session_state
@@ -193,6 +213,11 @@ async def quarantine(db, host):
         db, host.evidence.installation, policy.revision
     )
     r = await s.runtime(db, host, safety=True)
+    if customer_workspace is not None:
+        require(customer_workspace.host is host and host.mode == "customer", 403)
+        from app.services.customer_experience.recovery import quarantine as close_workspace
+
+        await close_workspace(db, host)
     r.quarantine = True
     r.revision += 1
     for link in await db.scalars(

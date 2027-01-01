@@ -27,7 +27,7 @@ def test_supported_checkout_and_output_version(tmp_path, monkeypatch, version):
     out = tmp_path / "converted"
     m.publish(out, b"PGDMPfixture", {}, {})
     path = next(out.glob("*.manifest"))
-    assert m.read_bundle(path, version, "0014_mssp_foundation")[0] == b"PGDMPfixture"
+    assert m.read_bundle(path, version, "0015_customer_experience")[0] == b"PGDMPfixture"
     with pytest.raises(m.Refused):
         m.read_bundle(path)
 

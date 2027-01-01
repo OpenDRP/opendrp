@@ -98,6 +98,7 @@ event.listen(Session, "after_rollback", _discard_deferred_audit_events)
 
 AUDIT_ALLOWED_ACTIONS = frozenset(
     {
+        "customer.control", "customer.view", "customer.denied", "customer.support", "customer.delivery", "customer.recovery",
         "mssp.control", "mssp.access", "mssp.denied", "mssp.sync", "mssp.recovery",
         "operation.preview",
         "operation.view",
@@ -790,7 +791,7 @@ class AuditLogger:
 
         persisted = False
         try:
-            if (uid is not None and uid != service_actor.get() and not action.startswith(("access.","evidence.","operation."))
+            if (uid is not None and uid != service_actor.get() and not action.startswith(("access.","evidence.","operation.","customer."))
                     and not (action == "authz.denied" and "subject_id" in event["details"])
                     and "actor_email" not in event["details"]):
                 from app.models.user import User

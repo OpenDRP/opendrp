@@ -307,3 +307,5 @@ also require the existing independent recovery checks. Never restore
 external group evidence directly into manual membership.
 
 See [Audit evidence](audit-evidence.md) for event semantics, protected handling and recovery in isolated integrations.
+
+For an attached customer installation, follow the [customer workspace](customer-workspace.md) isolation and recovery steps as well.
