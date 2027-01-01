@@ -236,6 +236,13 @@ api.interceptors.request.use((config) => {
 
 let refreshInFlight: { context: string; promise: Promise<TokenResponse | null> } | null = null;
 
+// A frozen page may still have a rotation in flight. Let it settle before
+// rechecking the current cookie, without adopting its pre-freeze result.
+export async function waitForPendingRefresh(): Promise<void> {
+  await refreshInFlight?.promise;
+}
+
+
 /**
  * Ask the API whether this browser still has a session, at most once at a time.
  *
