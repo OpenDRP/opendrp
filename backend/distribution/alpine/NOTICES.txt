@@ -6535,7 +6535,7 @@ X Consortium.
 ----------------------------------------
 
 musl@1.2.5-r23 / musl-1.2.5/COPYRIGHT
-musl@1.2.5-r24 / musl-1.2.5/COPYRIGHT
+musl@1.2.5-r25 / musl-1.2.5/COPYRIGHT
 
 musl as a whole is licensed under the following standard MIT license:
 
