@@ -166,7 +166,7 @@ RUN chmod 0755 \
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 # Default port exposed by nginx
-FROM python:3.12-slim AS image-notices
+FROM python:3.15-slim AS image-notices
 RUN --network=none --mount=type=bind,from=web,target=/image \
     --mount=type=bind,source=backend/distribution,target=/kit \
     python /kit/bundle.py --install frontend --root /image --output /out
