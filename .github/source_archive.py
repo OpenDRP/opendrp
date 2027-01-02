@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 PACK = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/pack_image_sources.py"))
 # Update only after reviewing the new source groups and reproducing the ZIP.
-SOURCE_SHA = "12b4ac9a13d225733e5183b5d839b61367a983c11c300e6722ae9a57b623db21"
+SOURCE_SHA = "7eab28dc1d081212a42088f0abdbf92ceec2ab0a640d2a31dfbfd778a3b27f9a"
 ATTEMPTS = 5
 
 

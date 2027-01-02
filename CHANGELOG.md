@@ -11,6 +11,8 @@ with it.
 
 ## [Unreleased]
 
+- Update Pillow to 13.1.0 for [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9).
+  Remove the temporary runtime audit exception and check the full development lock alongside runtime and build dependencies.
 - Add an isolated incident workflow with scoped tasks, independent review, UTC targets and internal notifications.
 
 - Add the local installation license foundation, Community defaults, signed document validation, administrator preview and activation, and audit-backed license replacement.

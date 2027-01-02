@@ -29,7 +29,12 @@ software that the default service does not execute.
   backend/DATABASE.txt alongside the psycopg2-binary licence and exception.
   This product includes software developed by Computing Services at
   Carnegie Mellon University (http://www.cmu.edu/computing/). For codecs,
-  retain Pillow's installed LICENSE and backend/CODECS.txt.
+  retain Pillow's installed LICENSE, both SBOMs and backend/CODECS.txt.
+  The Pillow 13.1.0 source distribution and the tagged source archive
+  pillow.tgz serve different purposes. The tag supplies the dependency
+  versions and Linux wheel build scripts omitted from the distribution.
+  Keep the three upstream patches and the sources for statically linked
+  zlib-ng with the matching wheel.
 * Where present, extensions/NETWORK.txt covers the c-ares and libffi copies
   inside Python extensions. python/LAUNCHERS.txt covers Windows launchers
   included in Linux tooling. Keep the launcher sources with their build files.
