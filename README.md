@@ -822,18 +822,16 @@ A `repo-hygiene` job runs the repository gates where the checkout is complete: `
 
 The rest of the workflow covers the same ground from other angles: the `frontend` job runs the SPA suite with its coverage floors and a production build; `production-integration` runs the PostgreSQL-only suites and the migration round trip against a real database; `compose` validates the Compose configuration without starting it; `release-image-coverage` resolves every Compose profile and fails if an image the stack can ask for is not one the release publishes, and checks that the release creates its tags (`<version>`, `latest`) only from the digest the scan approved; `secrets` scans the whole history with gitleaks (`.gitleaks.toml` allowlists test fixtures by path and nothing else); and `codeql` starts analysing the day the repository is public, because it needs GitHub Advanced Security while it is private.
 
-### Backend dependency under review
+### Backend dependency audits
 
-Pillow 13.0.0 remains in the backend runtime. Certain ImageMath operations
-can terminate the process. See [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9).
-The OpenDRP maintainer accepts the availability risk for this finding alone
-in the 0.12.2 backend runtime lock. CI prints the full audit and warns on
-deferral. The maintainer will recheck PyPI before distribution. The exception
-ends at the first fixed release or 2027-01-03T00:00:00Z, whichever comes
-first. We will remove the exception, update the lock, verify the package
-and rerun the checks. Trivy still checks every candidate image.
+The backend pins Pillow 13.1.0 to address
+[CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9).
+The temporary exception for 13.0.0 ended when the fix shipped.
+CI runs strict audits of the runtime, development and build locks and prints
+the raw reports. A finding, failed audit, skipped dependency or incomplete
+report fails the job. Trivy still checks every candidate image.
 
-The security job also audits build dependencies and connector locks. The
+The security job also audits connector locks. The
 frontend production audit blocks high and critical findings. The full npm
 audit also reports development dependencies.
 

@@ -757,11 +757,7 @@ jobs:
           languages: ${{ matrix.language }}
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
 
-  # Supply-chain gate. Pinned dependencies only help if someone notices when a
-  # pinned version becomes vulnerable, so this job fails on a known advisory in
-  # either dependency tree. If an advisory has no released fix, add it here as
-  # an explicit `--ignore-vuln <ID>` with the reason in a comment — never by
-  # dropping the gate.
+  # Run every backend audit, retain the raw reports and fail on incomplete results.
   security:
     runs-on: ubuntu-latest
     steps:
@@ -769,38 +765,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Audit backend dependencies for known vulnerabilities
+      - name: Audit backend runtime, development and build dependencies
         working-directory: backend
-        # requirements.txt is the runtime set, i.e. exactly what the production
-        # image installs — that is the surface a CVE here can actually reach.
-        # This check must stay green: if an advisory has no released fix, add an
-        # explicit `--ignore-vuln <ID>` line with the reason in a comment rather
-        # than dropping the step.
-        # OpenDRP 0.12.2 runtime only, Pillow 13.0.0, CVE-2026-137940.
-        # https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9
-        # No fixed release yet. Remove when a fix ships or by 2027-01-03T00:00:00Z.
         run: |
           python -m pip install --upgrade pip pip-audit
-          python ../scripts/test_pillow_deferral.py
-          reports=$(mktemp -d)
-          raw="$reports/runtime.json"
-          filtered="$reports/deferred.json"
-          status=0
-          pip-audit --strict --requirement requirements.txt \
-            -f json -o "$raw" || status=$?
-          # Keep the unfiltered finding in the log even if the deferral applies.
-          if ! test -s "$raw" || ! cat "$raw"; then
-            status=2
-          elif [[ "$status" == 1 ]] && python ../scripts/check_pillow_deferral.py requirements.txt "$raw"; then
-            echo
-            echo "::warning::OpenDRP 0.12.2 temporarily defers Pillow 13.0.0 CVE-2026-137940 until a fix ships or 2027-01-03T00:00:00Z."
-            if pip-audit --strict --requirement requirements.txt --ignore-vuln CVE-2026-137940 \
-                -f json -o "$filtered" && python ../scripts/check_pillow_deferral.py requirements.txt "$raw" "$filtered"; then
-              status=0
-            fi
-          fi
-          pip-audit --strict --requirement requirements-build.txt || status=$?
-          exit "${status}"
+          python ../scripts/test_audit_backend.py
+          python ../scripts/audit_backend.py
 
       - name: Audit every connector lock for known vulnerabilities
         # Each connector ships its own image, built with `pip install

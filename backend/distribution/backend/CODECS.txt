@@ -1,3 +1,17 @@
+Pillow 13.1.0 / Linux amd64, CPython 3.12
+==================================================
+
+Keep the installed Pillow LICENSE and both CycloneDX files in its dist-info
+directory with these notices. The Pillow component list includes optional
+features. This wheel contains the FriBiDi loader. It does not bundle the
+FriBiDi library. The FreeType Project provides the font rendering library.
+This software is based in part on the work of the Independent JPEG Group.
+
+The wheel links zlib-ng 2.3.3 statically into PIL._imaging, FreeType, libpng
+and TIFF. Its licence follows below. The upstream Pillow build includes
+patches for libavif 1.4.2, TIFF 4.7.2 and OpenJPEG 2.5.4. See patches/ and
+.github/workflows/wheels-dependencies.sh in the tagged source archive.
+
 libXau-1.0.9-3.el8.x86_64.rpm / COPYING
 ==================================================
 
